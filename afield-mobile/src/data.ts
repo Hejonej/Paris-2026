@@ -50,6 +50,10 @@ export type MoveHistory = {
   }[];
 };
 export type Trip = {
+  /** IANA zone for "now" in Live Replanning. Optional; inferred from city when absent. */
+  timeZone?: string;
+  /** Live Replanning bookkeeping (held/dropped places, log, persisted undo). */
+  liveReplan?: import("./liveReplan").LiveReplanState;
   replanHistory?: MoveHistory[];
   journal?: JournalEntry[];
   coverUri?: string;

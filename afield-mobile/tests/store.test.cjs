@@ -17,7 +17,7 @@ function moduleFor(path, storage) {
     },
   }).outputText;
   const resolver = (name) =>
-    ["./routeChecks", "./routeFacts", "./visitTiming"].includes(name)
+    ["./routeChecks", "./routeFacts", "./visitTiming", "./liveReplan", "./localTime"].includes(name)
       ? moduleFor("src/" + name.slice(2) + ".ts", storage)
       : name === "@react-native-async-storage/async-storage"
         ? storage
@@ -582,4 +582,52 @@ test("manual edits persist atomically, can undo immediately and refuse undo over
     "cafe",
   );
   await restarted.close();
+});
+test("live replanning: approved change and its undo persist across a restart; old data still loads", async () => {
+  const L = (q) => ({ label: q, query: q, description: "" });
+  const legacy = {
+    id: "mel",
+    name: "Melbourne",
+    city: "Melbourne",
+    start: "2099-01-01",
+    end: "2099-01-03",
+    candidates: [],
+    days: [
+      { date: "2099-01-01", items: [{ id: "book", time: "15:30", name: "Bookshop", location: L("Bookshop") }] },
+      { date: "2099-01-02", items: [] },
+      { date: "2099-01-03", items: [] },
+    ],
+  };
+  let raw = JSON.stringify([legacy]);
+  const storage = { getItem: async () => raw, setItem: async (_k, v) => { raw = v; } };
+  const first = await mount(storage);
+  assert.equal(first.current.loadFailed, false);
+  const live = moduleFor("src/liveReplan.ts", storage);
+  const proposal = live.buildLiveProposal(first.current.trips.find((t) => t.id === "mel"), {
+    intent: "prefer_later",
+    entryId: "book",
+    date: "2099-01-01",
+  });
+  let r;
+  await act(async () => {
+    r = first.current.applyLiveReplan("mel", proposal, live.defaultSelection(proposal));
+  });
+  assert.equal(r.ok, true, r.message);
+  await first.close();
+  const second = await mount(storage);
+  assert.equal(second.current.loadFailed, false);
+  const moved = second.current.trips.find((t) => t.id === "mel");
+  assert.equal(moved.days[0].items.length, 0);
+  assert.equal(second.current.canUndoLiveReplan("mel"), true);
+  await act(async () => {
+    r = second.current.undoLiveReplan("mel");
+  });
+  assert.equal(r.ok, true);
+  await second.close();
+  const third = await mount(storage);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(third.current.trips.find((t) => t.id === "mel").days)),
+    legacy.days,
+  );
+  await third.close();
 });

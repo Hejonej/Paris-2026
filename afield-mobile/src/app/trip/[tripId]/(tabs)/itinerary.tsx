@@ -1,6 +1,14 @@
 import { dayVisits, visitEligible } from "../../../../visits";
 import { Sheet } from "../../../../sheet";
 import { lockReason } from "../../../../manualEditing";
+import {
+  liveState,
+  protection,
+  intentLabels,
+  type LiveIntent,
+} from "../../../../liveReplan";
+import { tripNow } from "../../../../localTime";
+import { minutes as toMinutes } from "../../../../planner";
 import { RouteTime } from "../../../../routeTimeUI";
 import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
@@ -42,8 +50,15 @@ import {
 } from "../../../../routing";
 import { ui } from "../../../../theme";
 export default function Itinerary() {
-  const { tripId, date, updatedEntry, addedPlace, planApplied, manualEdited } =
-    useTripParams();
+  const {
+    tripId,
+    date,
+    updatedEntry,
+    addedPlace,
+    planApplied,
+    manualEdited,
+    liveApplied,
+  } = useTripParams();
   const {
     trips,
     setMode,
@@ -51,6 +66,8 @@ export default function Itinerary() {
     undoManualEdit,
     canUndoManualEdit,
     setVisit,
+    canUndoLiveReplan,
+    undoLiveReplan,
   } = useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const japanTransit =
@@ -64,6 +81,8 @@ export default function Itinerary() {
   );
   const [editNotice, setEditNotice] = useState("");
   const [reviewDay, setReviewDay] = useState(false);
+  const [failItem, setFailItem] = useState<Entry | null>(null);
+  const [liveNotice, setLiveNotice] = useState("");
   const [error, setError] = useState("");
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -80,6 +99,34 @@ export default function Itinerary() {
     setReviewDay(false);
   }, [selection]);
   const day = trip?.days.find((d) => d.date === selection) || trip?.days[0];
+  // Live Replanning: destination-local "now", last change, held places.
+  const now = trip ? tripNow(trip) : null;
+  const live = trip ? liveState(trip) : null;
+  const liveUndo = canUndoLiveReplan(tripId) ? live?.undo : undefined;
+  const lastLive = live?.log[live.log.length - 1];
+  const justChanged = new Set(
+    liveUndo && lastLive?.id === liveUndo.proposalId
+      ? lastLive.transitions.map((t) => t.entryId)
+      : [],
+  );
+  const canRepair = (item: Entry) =>
+    !!trip &&
+    !!day &&
+    !!now &&
+    day.date >= now.date &&
+    !protection(trip, day.date, item, { ...now, minutes: -1 });
+  const nowIndex =
+    day && now && day.date === now.date
+      ? day.items.findIndex((e) => toMinutes(e.time) > now.minutes)
+      : -2;
+  const openRepair = (item: Entry, intent: LiveIntent) => {
+    setFailItem(null);
+    editHaptic();
+    router.push({
+      pathname: "/trip/[tripId]/live-replan",
+      params: { tripId, date: day!.date, entryId: item.id, intent },
+    });
+  };
   const visits = trip && day ? dayVisits(trip, day) : null;
   function toggleVisit(item: Entry) {
     if (!day) return;
@@ -262,6 +309,51 @@ export default function Itinerary() {
           style={{ color: "#A23C2B", marginBottom: 12 }}
         >
           {error}
+        </Text>
+      )}
+      {!!liveUndo && (
+        <View style={styles.liveBar} accessibilityRole="summary">
+          <Ionicons name="checkmark-circle" size={18} color={ui.ink} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 14, fontWeight: "600", color: ui.ink }}>
+              {liveUndo.summary || "변경을 적용했어요"}
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, marginTop: 1 }}>
+              {liveUndo.changedDates.map((d) => (
+                <Pressable
+                  key={d}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${dateLabel(d)} 일정 보기`}
+                  onPress={() => setSelection(d)}
+                  hitSlop={{ top: 8, bottom: 8 }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: d === day?.date ? ui.muted : ui.blue }}>
+                    {Number(d.slice(5, 7))}/{Number(d.slice(8))}
+                  </Text>
+                </Pressable>
+              ))}
+              <Text style={{ fontSize: 12, color: ui.muted }}>· 기기에 저장됨</Text>
+            </View>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="방금 변경 되돌리기"
+            onPress={() => {
+              const r = undoLiveReplan(tripId);
+              if (r.ok) {
+                editHaptic();
+                setLiveNotice(r.message);
+              } else setError(r.message);
+            }}
+            style={styles.textButton}
+          >
+            <Text style={styles.link}>되돌리기</Text>
+          </Pressable>
+        </View>
+      )}
+      {!liveUndo && !!liveNotice && (
+        <Text accessibilityRole="alert" style={{ fontSize: 14, color: ui.muted, marginBottom: 12 }}>
+          {liveNotice}
         </Text>
       )}
       {manualEdited === "1" && (
@@ -593,6 +685,12 @@ export default function Itinerary() {
               directionsUrl(stop.entry, nextStop.entry, mode);
             return (
               <View key={item.id}>
+                {index === nowIndex && now && (
+                  <View style={styles.nowLine} accessibilityLabel={`현재 시각 ${now.time}`}>
+                    <Text style={styles.nowText}>지금 {now.time}</Text>
+                    <View style={{ flex: 1, height: 1, backgroundColor: ui.ink }} />
+                  </View>
+                )}
                 <View style={styles.entry}>
                   <View style={{ width: 44, alignItems: "center" }}>
                     <Text style={[styles.time, { width: undefined }]}>
@@ -625,7 +723,20 @@ export default function Itinerary() {
                       </Pressable>
                     )}
                   </View>
-                  <View style={styles.content}>
+                  <View
+                    style={[
+                      styles.content,
+                      justChanged.has(item.id) && {
+                        borderLeftWidth: 2,
+                        borderColor: ui.blue,
+                      },
+                    ]}
+                  >
+                    {justChanged.has(item.id) && (
+                      <Text style={{ fontSize: 12, fontWeight: "600", color: ui.blue, marginTop: 4 }}>
+                        방금 옮긴 일정
+                      </Text>
+                    )}
                     {!!item.visitedOn && (
                       <View
                         style={{
@@ -862,6 +973,22 @@ export default function Itinerary() {
                             {isMaraisWalk(item, trip!)
                               ? "시작점 바꾸기"
                               : "장소 변경"}
+                          </Text>
+                        </Pressable>
+                      )}
+                      {canRepair(item) && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${placeText(item.name)} 못 가게 됐어요 · 다시 계획`}
+                          onPress={() => {
+                            editHaptic();
+                            setFailItem(item);
+                          }}
+                          hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                          style={styles.textButton}
+                        >
+                          <Text style={[styles.mutedLink, { color: ui.ink, fontWeight: "600" }]}>
+                            못 가요
                           </Text>
                         </Pressable>
                       )}
@@ -1109,6 +1236,84 @@ export default function Itinerary() {
           }
         />
       )}
+      {!!live?.held.length && (
+        <View style={{ marginTop: 16 }}>
+          <Text style={styles.heldHeader}>
+            보류·제외한 곳 {live.held.length}
+          </Text>
+          {live.held.map((h) => (
+            <View key={h.entry.id} style={styles.heldRow}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ fontSize: 15, color: ui.ink }} numberOfLines={1}>
+                  {placeText(h.entry.name)}
+                </Text>
+                <Text style={{ fontSize: 12, color: ui.muted }}>
+                  {h.status === "DROPPED" ? "이번 여행에서 제외" : "날짜 미정 보류"}{" "}
+                  · 원래 {Number(h.fromDate.slice(5, 7))}/{Number(h.fromDate.slice(8))} {h.entry.time}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${placeText(h.entry.name)} 다시 배치`}
+                onPress={() =>
+                  router.push({
+                    pathname: "/trip/[tripId]/live-replan",
+                    params: { tripId, entryId: h.entry.id, intent: "prefer_later" },
+                  })
+                }
+                style={styles.textButton}
+              >
+                <Text style={styles.link}>다시 배치</Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      )}
+      <Sheet
+        visible={!!failItem}
+        title={failItem ? `${placeText(failItem.name)} · 못 가게 됐어요` : ""}
+        onClose={() => setFailItem(null)}
+      >
+        {failItem && day && (
+          <View>
+            <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 6 }}>
+              고르면 변경안을 먼저 보여드려요. 승인 전에는 일정이 바뀌지 않아요.
+            </Text>
+            {(
+              [
+                "must_other_day",
+                "prefer_later",
+                ...(now && day.date === now.date ? ["reoptimize_today"] : []),
+                "drop",
+              ] as LiveIntent[]
+            ).map((intent) => (
+              <Pressable
+                key={intent}
+                accessibilityRole="button"
+                onPress={() => openRepair(failItem, intent)}
+                style={styles.sheetRow}
+              >
+                <Text style={{ fontSize: 17, color: intent === "drop" ? ui.danger : ui.ink }}>
+                  {intentLabels[intent]}
+                </Text>
+                <Ionicons name="chevron-forward" size={16} color={ui.muted} />
+              </Pressable>
+            ))}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                const item = failItem;
+                setFailItem(null);
+                manualEdit(item.id);
+              }}
+              style={styles.sheetRow}
+            >
+              <Text style={{ fontSize: 17, color: ui.ink }}>직접 날짜·시간 정하기</Text>
+              <Ionicons name="chevron-forward" size={16} color={ui.muted} />
+            </Pressable>
+          </View>
+        )}
+      </Sheet>
       {!!visits?.places.length && (
         <Action
           title="하루 정리 · 다녀온 곳과 남은 곳"
@@ -1245,6 +1450,36 @@ export default function Itinerary() {
   );
 }
 const styles = StyleSheet.create({
+  liveBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingLeft: 12,
+    paddingRight: 4,
+    minHeight: 52,
+    backgroundColor: ui.subtle,
+    borderRadius: 8,
+    marginBottom: 12,
+  },
+  nowLine: { flexDirection: "row", alignItems: "center", gap: 8, marginVertical: 2 },
+  nowText: { fontSize: 12, fontWeight: "700", color: ui.ink, fontVariant: ["tabular-nums"] },
+  heldHeader: { fontSize: 13, fontWeight: "700", color: ui.muted, marginBottom: 4 },
+  heldRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 52,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: ui.line,
+  },
+  sheetRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 52,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: ui.line,
+  },
   entry: { flexDirection: "row", gap: 12, paddingTop: 12, paddingBottom: 12 },
   time: {
     width: 44,
