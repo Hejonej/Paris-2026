@@ -22,6 +22,8 @@ import {
   confirmCandidates,
   updateImportedPlace,
   addManualCandidate,
+  setCandidatesSkipped,
+  finishPostReview,
 } from "./instagram";
 import type { InspirationPost } from "./data";
 import { bindEntryLocation, setLegMode } from "./routing";
@@ -116,7 +118,19 @@ type Store = {
       query: string;
       address: string;
       googlePlaceId?: string;
+      mapsUrl?: string;
     },
+  ) => Result;
+  skipCandidates: (
+    tripId: string,
+    postId: string,
+    candidateIds: string[],
+    skipped: boolean,
+  ) => Result;
+  finishPost: (
+    tripId: string,
+    postId: string,
+    remainingCandidateIds: string[],
   ) => Result;
   edit: (tripId: string, details: TripDetails) => Result;
   setTag: (
@@ -553,6 +567,22 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     },
     confirmPlace: (id, p, details) => {
       const result = updateImportedPlace(current.current, id, p, details);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    skipCandidates: (id, postId, candidateIds, skipped) => {
+      const result = setCandidatesSkipped(
+        current.current,
+        id,
+        postId,
+        candidateIds,
+        skipped,
+      );
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    finishPost: (id, postId, remaining) => {
+      const result = finishPostReview(current.current, id, postId, remaining);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
     },

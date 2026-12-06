@@ -71,6 +71,7 @@ const key = (s: string) =>
     .normalize("NFKC")
     .toLocaleLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "");
+export const nameKey = key;
 export function guessCategory(text: string): string {
   if (/hotel|airbnb|숙소|호텔|hostel/i.test(text)) return "숙소";
   if (/museum|gallery|exhibition|concert|미술관|박물관|전시|공연/i.test(text))
@@ -361,15 +362,31 @@ export function confirmCandidates(
       (c) => c.id === selection.candidateId,
     );
     if (!post || !candidate) continue;
-    const existing = custom.find((p) => key(p.name) === key(candidate.name));
+    const existing = custom.find(
+      (p) =>
+        key(p.name) === key(candidate.name) ||
+        (Array.isArray(p.sourceCandidateIds) &&
+          p.sourceCandidateIds.includes(candidate.id)),
+    );
     if (existing) {
       if (!placeIds.includes(existing.id)) placeIds.push(existing.id);
-      if (!existing.sourcePostIds.includes(post.id)) {
+      const known = Array.isArray(existing.sourceCandidateIds)
+        ? existing.sourceCandidateIds
+        : [];
+      if (
+        !existing.sourcePostIds.includes(post.id) ||
+        !known.includes(candidate.id)
+      ) {
+        if (!existing.sourcePostIds.includes(post.id)) linked++;
         custom[custom.indexOf(existing)] = {
           ...existing,
-          sourcePostIds: [...existing.sourcePostIds, post.id],
+          sourcePostIds: existing.sourcePostIds.includes(post.id)
+            ? existing.sourcePostIds
+            : [...existing.sourcePostIds, post.id],
+          sourceCandidateIds: known.includes(candidate.id)
+            ? known
+            : [...known, candidate.id],
         };
-        linked++;
       }
       continue;
     }
@@ -387,6 +404,7 @@ export function confirmCandidates(
       image: "",
       query: candidate.name + " " + trip.city,
       sourcePostIds: [post.id],
+      sourceCandidateIds: [candidate.id],
       matchStatus: "needs_confirmation",
     };
     custom.push(place);
@@ -413,6 +431,7 @@ export function updateImportedPlace(
     query: string;
     address: string;
     googlePlaceId?: string;
+    mapsUrl?: string;
   },
 ) {
   const trip = trips.find((t) => t.id === tripId);
@@ -422,7 +441,8 @@ export function updateImportedPlace(
   if (
     update.name.length > 300 ||
     update.query.length > 1000 ||
-    update.address.length > 1000
+    update.address.length > 1000 ||
+    (update.mapsUrl !== undefined && update.mapsUrl.length > 2000)
   )
     return { trips, ok: false, message: "장소 이름이나 주소가 너무 길어요." };
   if (!update.name.trim() || !update.query.trim())
@@ -484,6 +504,82 @@ export function addManualCandidate(
               p.id === postId
                 ? { ...p, candidates: [...p.candidates, candidate] }
                 : p,
+            ),
+          }
+        : t,
+    ),
+  };
+}
+
+// Marks extracted names as "not a place" (or restores them) for one post.
+// Never touches saved places, schedules or the original post content.
+export function setCandidatesSkipped(
+  trips: Trip[],
+  tripId: string,
+  postId: string,
+  candidateIds: string[],
+  skipped: boolean,
+) {
+  const trip = trips.find((t) => t.id === tripId);
+  const post = trip?.inspirations?.find((p) => p.id === postId);
+  if (!post) return { trips, ok: false, message: "게시물을 찾을 수 없어요." };
+  const valid = candidateIds.filter((id) =>
+    post.candidates.some((c) => c.id === id),
+  );
+  const current = Array.isArray(post.skippedCandidateIds)
+    ? post.skippedCandidateIds
+    : [];
+  const next = skipped
+    ? [...new Set([...current, ...valid])]
+    : current.filter((id) => !valid.includes(id));
+  return {
+    ok: true,
+    message: skipped
+      ? `${valid.length}개 이름을 장소 아님으로 표시했어요.`
+      : "다시 고를 수 있게 되돌렸어요.",
+    trips: trips.map((t) =>
+      t.id === tripId
+        ? {
+            ...t,
+            inspirations: t.inspirations!.map((p) =>
+              p.id === postId
+                ? {
+                    ...p,
+                    skippedCandidateIds: next,
+                    reviewed: skipped ? p.reviewed : false,
+                  }
+                : p,
+            ),
+          }
+        : t,
+    ),
+  };
+}
+// Finishes choosing from a post: names that were not chosen are marked as
+// "not a place". Saved places keep their own address status.
+export function finishPostReview(
+  trips: Trip[],
+  tripId: string,
+  postId: string,
+  remainingCandidateIds: string[],
+) {
+  const result = setCandidatesSkipped(
+    trips,
+    tripId,
+    postId,
+    remainingCandidateIds,
+    true,
+  );
+  if (!result.ok) return result;
+  return {
+    ok: true,
+    message: "이 게시물에서 장소 고르기를 마쳤어요.",
+    trips: result.trips.map((t) =>
+      t.id === tripId
+        ? {
+            ...t,
+            inspirations: t.inspirations!.map((p) =>
+              p.id === postId ? { ...p, reviewed: true } : p,
             ),
           }
         : t,

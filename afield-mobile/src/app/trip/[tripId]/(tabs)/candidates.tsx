@@ -18,7 +18,22 @@ export default function Candidates() {
   const { trips } = useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const list = tripPlaces(trip).filter((p) => trip?.candidates.includes(p.id));
-  const { posts, pendingPosts, completedPostIds } = inspirationProgress(trip);
+  const {
+    posts,
+    pendingPosts,
+    completedPostIds,
+    donePostIds,
+    reviews,
+    unconfirmedPlaces,
+    untouchedPosts,
+    confirmedPlaces,
+  } = inspirationProgress(trip);
+  const remainingNames = [...reviews.values()].reduce(
+    (n, r) => n + r.remaining.length,
+    0,
+  );
+  const placeTotal =
+    confirmedPlaces + unconfirmedPlaces.length + remainingNames;
   const [filter, setFilter] = useState(
     postFilter === "all" ? "all" : "pending",
   );
@@ -74,8 +89,18 @@ export default function Candidates() {
                     : confirmed(p) && !scheduled(p.id).length)),
           )
           .map((place) => ({ kind: "place", id: place.id, place }));
+  // Choosing names comes first so a large import can be triaged quickly;
+  // address checks can be done in their own queue.
+  const choosable = pendingPosts.filter(
+    (p) =>
+      (reviews.get(p.id)?.remaining.length || 0) > 0 ||
+      untouchedPosts.includes(p),
+  );
   const nextPost =
-    pendingPosts.find((p) => p.id === startPost) || pendingPosts[0];
+    choosable.find((p) => p.id === startPost) ||
+    pendingPosts.find((p) => p.id === startPost) ||
+    choosable[0];
+  const nextAddress = unconfirmedPlaces[0];
   const importMore = (
     <Action
       title={
@@ -212,24 +237,78 @@ export default function Candidates() {
               </Pressable>
             ))}
           </View>
-          {tab === "posts" && nextPost && !q && (
-            <View
-              style={{
-                borderLeftWidth: 2,
-                borderColor: ui.ink,
-                paddingLeft: 14,
-                marginBottom: 16,
-              }}
-            >
-              <Label>다음 게시물</Label>
-              <Text style={s.title} numberOfLines={2}>
-                {nextPost.name}
+          {tab === "posts" && !!posts.length && !q && (
+            <View style={{ marginBottom: 16 }}>
+              <Text
+                accessibilityLabel="가져온 게시물 진행 상태"
+                style={{ fontSize: 13, lineHeight: 20, color: ui.muted }}
+              >
+                게시물 {posts.length}개 중 정리 완료 {donePostIds.size} · 장소{" "}
+                {placeTotal}개 중 주소 확인 {confirmedPlaces}
               </Text>
-              <Action
-                title="게시물 열고 장소 고르기 →"
-                tone="link"
-                onPress={() => openPost(nextPost.id)}
-              />
+              <View
+                style={{
+                  height: 3,
+                  backgroundColor: ui.line,
+                  marginTop: 6,
+                  marginBottom: 12,
+                }}
+              >
+                <View
+                  style={{
+                    height: 3,
+                    width: `${posts.length ? Math.round((donePostIds.size / posts.length) * 100) : 0}%`,
+                    backgroundColor: ui.ink,
+                  }}
+                />
+              </View>
+              {nextPost && (
+                <View
+                  style={{
+                    borderLeftWidth: 2,
+                    borderColor: ui.ink,
+                    paddingLeft: 14,
+                    marginBottom: 8,
+                  }}
+                >
+                  <Label>다음 게시물 · 고를 게시물 {choosable.length}개</Label>
+                  <Text style={s.title} numberOfLines={2}>
+                    {nextPost.name}
+                  </Text>
+                  <Action
+                    title="게시물 열고 장소 고르기 →"
+                    tone="link"
+                    onPress={() => openPost(nextPost.id)}
+                  />
+                </View>
+              )}
+              {nextAddress && (
+                <View
+                  style={{
+                    borderLeftWidth: 2,
+                    borderColor: ui.line,
+                    paddingLeft: 14,
+                  }}
+                >
+                  <Label>주소 확인 대기 {unconfirmedPlaces.length}곳</Label>
+                  <Action
+                    title={`${placeText(nextAddress.place.name)} 주소 확인 →`}
+                    tone="link"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/trip/[tripId]/place/[placeId]",
+                        params: {
+                          tripId,
+                          placeId: nextAddress.place.id,
+                          postId: nextAddress.post.id,
+                          returnTo,
+                          date,
+                        },
+                      })
+                    }
+                  />
+                </View>
+              )}
             </View>
           )}
           {tab === "places" && ready.length > 0 && (
@@ -265,7 +344,7 @@ export default function Candidates() {
                   ? "조건에 맞는 장소가 없어요. 검색어나 필터를 바꿔 보세요."
                   : tab === "posts"
                     ? posts.length
-                      ? "모든 게시물의 장소를 일정에 연결했어요. 전체 목록에서 다시 볼 수 있어요."
+                      ? "모든 게시물의 장소를 정리했어요. 전체 목록에서 다시 볼 수 있어요."
                       : "가져온 게시물이 없어요. 저장 컬렉션 JSON을 선택해 주세요."
                     : "아직 저장한 장소가 없어요. Instagram 저장 목록을 가져오거나 장소를 직접 추가하세요."}
               </P>
@@ -334,19 +413,25 @@ export default function Candidates() {
                 marginTop: 6,
               }}
             >
-              추출된 이름 {r.post.candidates.length}개 · 저장한 장소{" "}
-              {trip?.importedPlaces?.filter((p) =>
-                p.sourcePostIds.includes(r.post.id),
-              ).length || 0}
-              곳
+              {(() => {
+                const rv = reviews.get(r.post.id);
+                if (!rv) return "";
+                if (rv.status === "new")
+                  return `미검토 · 추출된 이름 ${r.post.candidates.length}개`;
+                return `주소 확인 ${rv.confirmed.length}/${rv.saved.length + rv.remaining.length}${rv.unconfirmed.length ? ` · 확인 대기 ${rv.unconfirmed.length}` : ""}${rv.remaining.length ? ` · 미선택 ${rv.remaining.length}` : ""}${rv.skipped.length ? ` · 장소 아님 ${rv.skipped.length}` : ""}`;
+              })()}
             </Text>
             <StatusLine
               label={
-                completedPostIds.has(r.post.id)
-                  ? "일정에 연결됨 · 장소 더 고르기 가능"
-                  : "장소 선택 가능 · 게시물 자체는 일정에 들어가지 않아요"
+                donePostIds.has(r.post.id)
+                  ? completedPostIds.has(r.post.id)
+                    ? "정리 완료 · 일정에 연결됨"
+                    : "정리 완료 · 게시물 자체는 일정에 들어가지 않아요"
+                  : completedPostIds.has(r.post.id)
+                    ? "일정에 연결됨 · 장소 더 고르기 가능"
+                    : "장소 선택 가능 · 게시물 자체는 일정에 들어가지 않아요"
               }
-              verified={completedPostIds.has(r.post.id)}
+              verified={donePostIds.has(r.post.id)}
             />
           </Pressable>
         ) : (
