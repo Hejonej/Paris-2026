@@ -1,7 +1,7 @@
 import { normalizeExtraction } from "./capture";
 import type { ExtractionResult, buildExtractPayload } from "./capture";
 
-// Proposed Worker route (see SCREEN_CAPTURE_IMPORT.md). The API key stays in the Worker; the app
+// Proposed Worker route (see SCREEN_CAPTURE_IMPORT.md), using the Worker's OpenAI key. The key stays in the Worker; the app
 // only sends downscaled JPEGs of the screenshots / sampled frames the user chose.
 export const EXTRACT_ENDPOINT =
   "https://travel-ai.luckyjungheywon.workers.dev/extract-places";

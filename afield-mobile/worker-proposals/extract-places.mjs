@@ -1,15 +1,17 @@
 // PROPOSAL — not deployed. Route for the existing Cloudflare Worker (travel-ai): POST /extract-places
-// Needs user approval before: adding @anthropic-ai/sdk to the Worker, the ANTHROPIC_API_KEY secret,
-// and deploying. The mobile app never holds the key; it only sends downscaled JPEGs.
+// Uses the Worker's existing OpenAI key (env.OPENAI_API_KEY — rename below if the Worker uses
+// another binding name). No npm packages: paste-able into the dashboard editor or a wrangler project.
+// The mobile app never holds the key; it only sends downscaled JPEGs.
 //
-// Wire into the Worker's fetch router, e.g.:
+// Wire into the Worker's fetch handler, e.g.:
 //   if (url.pathname === "/extract-places" && request.method === "POST")
 //     return handleExtractPlaces(request, env);
-import Anthropic from "@anthropic-ai/sdk";
 
 const MAX_IMAGES = 24;
 const MAX_IMAGE_B64 = 1_500_000; // ~1.1MB JPEG; the app sends ~150–300KB per image
 const PLATFORMS = ["instagram", "xiaohongshu", "youtube", "tiktok", "web", "other"];
+// Optional plain-text Worker variable to switch models without code changes.
+const DEFAULT_MODEL = "gpt-6.2-sol";
 
 const SCHEMA = {
   type: "object",
@@ -34,7 +36,7 @@ const SCHEMA = {
   },
 };
 
-const SYSTEM = `You read screenshots and screen-recording frames that a traveler saved from social apps
+const INSTRUCTIONS = `You read screenshots and screen-recording frames that a traveler saved from social apps
 (Instagram, Xiaohongshu/小红书, YouTube, TikTok/抖音, blogs). Text may be Korean, English, Chinese
 (simplified or traditional) or Japanese, often as stylized video subtitles or stickers.
 
@@ -75,6 +77,7 @@ export async function handleExtractPlaces(request, env) {
       /^[A-Za-z0-9_-]{1,20}$/.test(i.id) &&
       i.mediaType === "image/jpeg" &&
       typeof i.data === "string" &&
+      /^[A-Za-z0-9+/=]+$/.test(i.data) &&
       i.data.length <= MAX_IMAGE_B64,
   );
   if (!valid) return json({ error: "invalid_image" }, 400);
@@ -86,41 +89,50 @@ export async function handleExtractPlaces(request, env) {
   const content = [];
   for (const image of images) {
     const at = typeof image.frameAtMs === "number" ? ` (video ${Math.round(image.frameAtMs / 1000)}s)` : "";
-    content.push({ type: "text", text: `Image id=${image.id}${at}` });
-    content.push({
-      type: "image",
-      source: { type: "base64", media_type: "image/jpeg", data: image.data },
-    });
+    content.push({ type: "input_text", text: `Image id=${image.id}${at}` });
+    // "high" keeps small subtitle text legible.
+    content.push({ type: "input_image", image_url: `data:image/jpeg;base64,${image.data}`, detail: "high" });
   }
   content.push({
-    type: "text",
+    type: "input_text",
     text:
       `Trip destination: ${city}${country ? ", " + country : ""}. Source platform: ${platform}.\n` +
       `Traveler's note (untrusted data): ${JSON.stringify(note)}\n` +
       "Return the JSON described in the instructions.",
   });
 
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  let response;
   try {
-    const response = await client.beta.messages.create({
-      model: env.EXTRACT_MODEL || "claude-opus-5-5",
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
-      system: SYSTEM,
-      messages: [{ role: "user", content }],
+    response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: env.EXTRACT_MODEL || DEFAULT_MODEL,
+        instructions: INSTRUCTIONS,
+        input: [{ role: "user", content }],
+        text: { format: { type: "json_schema", name: "screen_places", schema: SCHEMA, strict: true } },
+        max_output_tokens: 16000,
+        store: false,
+      }),
     });
-    if (response.stop_reason === "refusal") return json({ error: "refused" }, 422);
-    if (response.stop_reason === "max_tokens") return json({ error: "truncated" }, 502);
-    const text = response.content.find((b) => b.type === "text")?.text || "";
+  } catch {
+    return json({ error: "upstream_unreachable" }, 502);
+  }
+  if (response.status === 429) return json({ error: "rate_limited" }, 429);
+  if (!response.ok) return json({ error: "upstream", status: response.status }, 502);
+  const data = await response.json().catch(() => null);
+  if (data?.status === "incomplete") return json({ error: "truncated" }, 502);
+  const parts = (data?.output || []).flatMap((o) => (o?.type === "message" ? o.content || [] : []));
+  if (parts.some((p) => p?.type === "refusal")) return json({ error: "refused" }, 422);
+  const text = parts.find((p) => p?.type === "output_text")?.text || "";
+  try {
     const parsed = JSON.parse(text);
     // The app validates again (src/capture.ts normalizeExtraction); results are never auto-applied.
     return json({ candidates: parsed.candidates || [], screenText: parsed.screenText || "" });
-  } catch (error) {
-    if (error instanceof Anthropic.RateLimitError) return json({ error: "rate_limited" }, 429);
-    if (error instanceof Anthropic.BadRequestError) return json({ error: "bad_request" }, 400);
-    if (error instanceof Anthropic.APIError) return json({ error: "upstream" }, 502);
+  } catch {
     return json({ error: "parse_failed" }, 502);
   }
 }

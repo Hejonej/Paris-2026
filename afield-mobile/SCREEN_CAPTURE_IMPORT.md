@@ -19,16 +19,17 @@
 - `ExtractedCandidate.kind`에 `screen`, `confidence`에 `low`, `evidence`·`mediaIds` 추가. 로더 검증기를 이에 맞게 넓혔다(`validSourceFields`, `validCandidate`).
 
 ## 서버 변경안 (미배포, 승인 필요)
-`worker-proposals/extract-places.mjs` — 기존 Worker 라우터에 붙이는 핸들러.
-- 필요한 변경: Worker에 `@anthropic-ai/sdk` 추가, 시크릿 `ANTHROPIC_API_KEY` 추가, 배포. 선택: `EXTRACT_MODEL`.
-- 모델 기본값 `claude-opus-5-5`, effort `low`, JSON schema 구조화 출력, 거절 시 서버측 fallback.
+`worker-proposals/extract-places.mjs` — 기존 Worker 라우터에 붙이는 핸들러. npm 패키지 없이 `fetch`만 써서 대시보드 편집기에도 붙여 넣을 수 있다.
+- 기존 Worker의 OpenAI 키(`env.OPENAI_API_KEY`, 이름이 다르면 맞춰 바꿈)를 그대로 쓴다. 새 시크릿 불필요.
+- OpenAI Responses API, 이미지 `detail: "high"`, JSON schema(strict) 구조화 출력, `store: false`.
+- 모델 기본값 `gpt-6.2-sol`($2/$10 per 1M). Worker 변수 `EXTRACT_MODEL`로 변경 가능(예: 더 싼 `gpt-6-luna`).
 - 이미지 최대 24장, 장당 base64 1.5MB 이하, 이미지·메모 속 글은 지시가 아닌 데이터로 취급.
-- 대략 비용(이미지 1장 ≈ 1.2K 토큰 기준): 24장면 영상 1개 ≈ 입력 30K 토큰 → Opus 5.5 약 $0.15, Haiku 5.5(`EXTRACT_MODEL=claude-haiku-5-5`) 약 $0.005. 정확도 비교는 실제 샘플로 해 봐야 한다.
+- 비용은 이미지 토큰 계산 방식에 따라 달라 실제 호출 후 OpenAI 사용량에서 확인 필요.
 
 ## 음성 인식 (이번 범위 아님, 제안)
 Expo Go에서는 영상에서 오디오만 뽑을 수 없어 영상 전체를 올려야 한다(수십 MB). 서버에서 Whisper류로 받아쓰기 → 같은 추출 프롬프트에 텍스트로 넣는 방식이 가능하지만 업로드 크기·시간·비용이 커진다. 화면 글자 인식으로 놓치는 사례가 실제로 많을 때 2단계로 검토한다.
 
 ## 검증 상태
 - 단위 테스트: `tests/capture.test.cjs`, 저장/복원은 `tests/store.test.cjs`.
-- Worker 핸들러: SDK 호출을 가짜 fetch로 바꿔 요청·응답 형태만 확인. 실제 API 호출과 인식 정확도는 미검증.
+- Worker 핸들러: OpenAI 호출을 가짜 fetch로 바꿔 요청·응답 형태와 입력 검증만 확인. 실제 API 호출과 인식 정확도는 미검증.
 - 실기기(사진 선택, 프레임 추출, 이미지 축소)는 미검증.
