@@ -79,8 +79,44 @@ export type Place = {
 export type ExtractedCandidate = {
   id: string;
   name: string;
-  kind: "mention" | "caption" | "manual";
-  confidence: "high" | "medium";
+  // "screen": read from screenshot / screen-recording text by the extraction service.
+  kind: "mention" | "caption" | "manual" | "screen";
+  confidence: "high" | "medium" | "low";
+  // Text actually seen on screen that suggested this name (screen candidates only).
+  evidence?: string;
+  mediaIds?: string[];
+};
+// Where an inspiration came from. Missing means Instagram (posts saved before sources were generalized).
+export type SourcePlatform =
+  | "instagram"
+  | "xiaohongshu"
+  | "youtube"
+  | "tiktok"
+  | "web"
+  | "other";
+export type CaptureMedia = {
+  id: string;
+  // Durable private copy under the app document directory (file://).
+  uri: string;
+  width?: number;
+  height?: number;
+  // Present for frames sampled from a screen recording.
+  frameAtMs?: number;
+};
+export type CaptureExtraction = {
+  status: "not_requested" | "done" | "failed" | "unavailable";
+  at?: string;
+  message?: string;
+};
+export type CaptureSource = {
+  kind: "screenshots" | "screen_recording";
+  media: CaptureMedia[];
+  note: string;
+  createdAt: string;
+  videoDurationMs?: number;
+  // Raw on-screen text returned by the extraction service, kept for review.
+  screenText?: string;
+  extraction: CaptureExtraction;
 };
 export type InspirationPost = {
   id: string;
@@ -92,6 +128,8 @@ export type InspirationPost = {
   collection: string;
   category: string;
   candidates: ExtractedCandidate[];
+  platform?: SourcePlatform;
+  capture?: CaptureSource;
 };
 export type ImportedPlace = Place & {
   sourcePostIds: string[];

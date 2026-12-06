@@ -1,0 +1,98 @@
+import * as ImagePicker from "expo-image-picker";
+import * as FileSystem from "expo-file-system/legacy";
+import * as VideoThumbnails from "expo-video-thumbnails";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { frameTimes } from "./capture";
+import type { CaptureMedia } from "./data";
+import type { ExtractImage } from "./capture";
+
+export type PickedCapture = {
+  kind: "screenshots" | "screen_recording";
+  media: CaptureMedia[];
+  videoDurationMs?: number;
+};
+const rid = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+
+// Screenshots: keep a private copy of each original (picker URIs live in a cache that iOS clears).
+// Screen recordings: sample frames on-device and keep those frames; the video itself stays in Photos.
+export async function pickCapture(
+  onProgress?: (label: string) => void,
+): Promise<PickedCapture | undefined> {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ["images", "videos"],
+    allowsMultipleSelection: true,
+    selectionLimit: 20,
+    quality: 1,
+    exif: false,
+  });
+  if (result.canceled || !result.assets?.length) return undefined;
+  if (!FileSystem.documentDirectory)
+    throw Error("이 기기에서 파일을 저장할 수 없어요.");
+  const folder = FileSystem.documentDirectory + "capture-sources/" + rid() + "/";
+  await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+  const media: CaptureMedia[] = [];
+  let videoDurationMs: number | undefined;
+  let hasVideo = false;
+  for (const asset of result.assets) {
+    if (asset.type === "video") {
+      hasVideo = true;
+      const duration = asset.duration || 0;
+      videoDurationMs = (videoDurationMs || 0) + duration;
+      const times = frameTimes(duration, {
+        maxFrames: Math.max(6, 24 - media.length),
+      });
+      for (let i = 0; i < times.length; i++) {
+        onProgress?.(`영상 프레임 추출 중 ${i + 1}/${times.length}`);
+        try {
+          const frame = await VideoThumbnails.getThumbnailAsync(asset.uri, {
+            time: times[i],
+            quality: 0.8,
+          });
+          const to = folder + "frame-" + media.length + ".jpg";
+          await FileSystem.copyAsync({ from: frame.uri, to });
+          media.push({
+            id: "m" + media.length,
+            uri: to,
+            width: frame.width,
+            height: frame.height,
+            frameAtMs: times[i],
+          });
+        } catch {
+          // A frame past the real end or an undecodable keyframe is skipped; others still count.
+        }
+      }
+      if (!media.some((m) => m.frameAtMs !== undefined))
+        throw Error("영상에서 화면을 꺼내지 못했어요. 다른 영상이나 스크린샷을 선택해 주세요.");
+    } else {
+      if (asset.fileSize && asset.fileSize > 25 * 1024 * 1024)
+        throw Error("25MB 이하 이미지를 선택해 주세요.");
+      onProgress?.(`이미지 저장 중 ${media.length + 1}`);
+      const ext =
+        asset.uri.split(/[?#]/)[0].match(/\.(jpg|jpeg|png|heic|webp)$/i)?.[1] || "jpg";
+      const to = folder + "image-" + media.length + "." + ext.toLowerCase();
+      await FileSystem.copyAsync({ from: asset.uri, to });
+      media.push({ id: "m" + media.length, uri: to, width: asset.width, height: asset.height });
+    }
+  }
+  if (!media.length) return undefined;
+  return { kind: hasVideo ? "screen_recording" : "screenshots", media, videoDurationMs };
+}
+
+// Downscaled JPEG copies for upload only; the stored originals are untouched.
+// 1280px on the long edge keeps small caption text legible while each image stays ~150–300KB.
+export async function uploadImages(media: CaptureMedia[]): Promise<ExtractImage[]> {
+  const out: ExtractImage[] = [];
+  for (const m of media.slice(0, 24)) {
+    const context = ImageManipulator.manipulate(m.uri);
+    const long = Math.max(m.width || 0, m.height || 0);
+    if (long > 1280)
+      context.resize(
+        (m.height || 0) > (m.width || 0) ? { height: 1280 } : { width: 1280 },
+      );
+    const ref = await context.renderAsync();
+    const saved = await ref.saveAsync({ compress: 0.7, format: SaveFormat.JPEG, base64: true });
+    if (saved.base64)
+      out.push({ id: m.id, mediaType: "image/jpeg", data: saved.base64, frameAtMs: m.frameAtMs });
+  }
+  return out;
+}

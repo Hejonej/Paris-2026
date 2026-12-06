@@ -1,11 +1,12 @@
 import { placeText } from "../../../../placeText";
 import React, { useState } from "react";
 import { View, Text, Pressable, Linking } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { Page, H, P, Label, Action, Field, s } from "../../../../ui";
 import { useTripParams } from "../../../../route";
 import { useTrips } from "../../../../store";
-import { instagramUrl } from "../../../../instagram";
+import { platformOf, platformLabel, postLink } from "../../../../capture";
+import { CapturePanel, candidateSource } from "../../../../captureUI";
 import { ui } from "../../../../theme";
 export default function Inspiration() {
   const { tripId, postId, returnTo, date } = useTripParams();
@@ -15,7 +16,8 @@ export default function Inspiration() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [manual, setManual] = useState("");
   const [showOriginal, setShowOriginal] = useState(false);
-  const [message, setMessage] = useState("");
+  const { notice } = useLocalSearchParams<{ notice?: string }>();
+  const [message, setMessage] = useState(typeof notice === "string" ? notice : "");
   const router = useRouter();
   if (!post)
     return (
@@ -46,7 +48,10 @@ export default function Inspiration() {
   }
   return (
     <Page>
-      <Label>Instagram에서 발견</Label>
+      <Label>
+        {platformLabel(platformOf(post))}
+        {post.capture ? " 캡처에서 발견" : "에서 발견"}
+      </Label>
       <Label>
         {post.collection} · {post.category}
       </Label>
@@ -62,6 +67,7 @@ export default function Inspiration() {
         {post.name}
       </Text>
       <P>장소를 골라 주소를 확인하세요. 일정은 나중에 AI가 제안해요.</P>
+      <CapturePanel tripId={tripId} post={post} onMessage={setMessage} />
       {!!alreadySaved.length && (
         <View style={{ marginBottom: 14 }}>
           <Text style={s.title}>이 게시물에서 저장한 장소</Text>
@@ -114,17 +120,19 @@ export default function Inspiration() {
           ))}
         </View>
       )}
-      <Action
-        title="Instagram 원본 보기 ↗"
-        tone="link"
-        onPress={() => {
-          const url = instagramUrl(post.url);
-          if (url)
-            Linking.openURL(url).catch(() =>
-              setMessage("원본 링크를 열지 못했어요."),
-            );
-        }}
-      />
+      {!!postLink(post) && (
+        <Action
+          title={`${platformLabel(platformOf(post))} 원본 보기 ↗`}
+          tone="link"
+          onPress={() => {
+            const url = postLink(post);
+            if (url)
+              Linking.openURL(url).catch(() =>
+                setMessage("원본 링크를 열지 못했어요."),
+              );
+          }}
+        />
+      )}
       <P>{post.username ? "@" + post.username : ""}</P>
       <Action
         title={showOriginal ? "원본 내용 접기" : "원본 내용 펼쳐보기"}
@@ -142,14 +150,16 @@ export default function Inspiration() {
           }}
         >
           {post.caption ||
-            "내보내기 파일에 캡션이 없어요. 원본을 확인하고 장소 후보를 직접 추가할 수 있어요."}
+            (post.capture
+              ? "붙여 넣은 글이 없어요. 위 이미지를 보고 장소 후보를 직접 추가할 수 있어요."
+              : "내보내기 파일에 캡션이 없어요. 원본을 확인하고 장소 후보를 직접 추가할 수 있어요.")}
         </Text>
       )}
       {!!availableCandidates.length && (
         <>
           <Text style={s.title}>어디에 가고 싶나요?</Text>
           <P>
-            아래 이름은 캡션에서 찾은 제안이에요. 실제 장소 이름만 고르세요.
+            아래 이름은 {post.capture ? "화면 글자나 붙여 넣은 글" : "캡션"}에서 찾은 제안이에요. 실제 장소 이름만 고르세요.
             없는 장소는 아래에 직접 적을 수 있어요.
           </P>
         </>
@@ -178,13 +188,13 @@ export default function Inspiration() {
             {selected.has(c.id) ? "☑" : "□"} {c.name}
           </Text>
           <Text style={{ fontSize: 13, color: ui.muted, marginTop: 5 }}>
-            {c.kind === "manual"
-              ? "직접 추가"
-              : c.kind === "mention"
-                ? "@mention에서 발견"
-                : "캡션에서 발견"}{" "}
-            · 위치 확인 필요
+            {candidateSource(c)} · 위치 확인 필요
           </Text>
+          {!!c.evidence && (
+            <Text numberOfLines={2} style={{ fontSize: 12, color: ui.muted, marginTop: 3 }}>
+              화면 글자 “{c.evidence}”
+            </Text>
+          )}
         </Pressable>
       ))}
       <View style={{ marginVertical: 20 }}>
