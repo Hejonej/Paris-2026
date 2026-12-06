@@ -43,6 +43,10 @@ function moduleFor(path, storage) {
                             ? moduleFor("src/instagram.ts", storage)
                             : name === "./capture"
                               ? moduleFor("src/capture.ts", storage)
+                            : name === "./backup"
+                              ? moduleFor("src/backup.ts", storage)
+                            : name === "./inbox"
+                              ? moduleFor("src/inbox.ts", storage)
                             : name === "./routing"
                               ? moduleFor("src/routing.ts", storage)
                               : name === "./tripEditing"
