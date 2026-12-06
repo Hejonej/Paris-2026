@@ -711,6 +711,19 @@ export default function Itinerary() {
                         }}
                       />
                     </View>
+                    {trip && day && !item.visitedOn && visitEligible(item, trip) && !lockReason(trip,day.date,item) && trip.days.some(d=>d.date>day.date) && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${placeText(item.name)} 못 가게 됐을 때 재배치`}
+                        onPress={() => router.push({
+                          pathname:"/trip/[tripId]/replan",
+                          params:{tripId,date:day.date,entryId:item.id}
+                        })}
+                        style={{alignSelf:"flex-start",paddingVertical:10,minHeight:44,justifyContent:"center"}}
+                      >
+                        <Text style={{fontSize:13,fontWeight:"600",color:ui.blue}}>못 가게 됐어요 · 다시 배치 ↗</Text>
+                      </Pressable>
+                    )}
                     {!!item.visitedOn && (
                       <Pressable
                         accessibilityRole="button"

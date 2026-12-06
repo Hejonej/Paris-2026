@@ -14,6 +14,7 @@ import { useTrips } from "../../../store";
 import { dayVisits } from "../../../visits";
 import { lockReason } from "../../../manualEditing";
 import { prepareReplan, type ReplanProposal } from "../../../replanning";
+import { suggestQuickMove, type QuickMove } from "../../../quickReplan";
 import { planningRoutes } from "../../../liveRoutes";
 import { generatePlan } from "../../../aiPlanner";
 import { collectPendingTransfers } from "../../../routeChecks";
@@ -22,14 +23,15 @@ import { dateLabel } from "../../../data";
 import { placeText } from "../../../placeText";
 import { ui } from "../../../theme";
 export default function Replan() {
-  const { tripId, date } = useTripParams(),
+  const { tripId, date, entryId } = useTripParams(),
     store = useTrips(),
     router = useRouter();
   const trip = store.trips.find((t) => t.id === tripId),
     day = trip?.days.find((d) => d.date === date);
   const remaining = trip && day ? dayVisits(trip, day).remaining : [];
   const eligible = remaining.filter((e) => !lockReason(trip!, date, e));
-  const [ids, setIds] = useState<Set<string>>(new Set());
+  const [ids, setIds] = useState<Set<string>>(() => entryId ? new Set([entryId]) : new Set());
+  const [quick, setQuick] = useState<QuickMove | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [proposal, setProposal] = useState<ReplanProposal | null>(null),
     [busy, setBusy] = useState(false),
@@ -45,12 +47,20 @@ export default function Replan() {
     [],
   );
   const future =
-    trip?.days.filter((d) => d.date > date && d.date > localToday()) || [];
+    trip?.days.filter((d) => d.date > date && d.date >= localToday()) || [];
+  function quickSuggest() {
+    if (!trip || ids.size !== 1) return;
+    setError("");
+    setProposal(null);
+    try { setQuick(suggestQuickMove(trip, date, [...ids][0])); }
+    catch (e) { setQuick(null); setError(e instanceof Error ? e.message : "빈 시간을 찾지 못했어요."); }
+  }
   async function generate() {
     if (!trip || running.current) return;
     running.current = true;
     setBusy(true);
     setError("");
+    setQuick(null);
     controller.current = new AbortController();
     try {
       const work = prepareReplan(trip, date, [...ids]);
@@ -110,7 +120,19 @@ export default function Replan() {
           {error}
         </Text>
       )}
-      {proposal ? (
+      {quick ? (
+        <>
+          <Text style={s.title}>{placeText(quick.name)}</Text>
+          <P>{dateLabel(quick.fromDate)} {quick.fromTime} → {dateLabel(quick.toDate)} {quick.toTime}</P>
+          {quick.notes.map((note, i) => <P key={i}>· {note}</P>)}
+          <Action title="이 임시 재배치 적용" onPress={() => {
+            const r = store.applyManualEdit(tripId, quick.days, quick.base);
+            if (!r.ok) { setError(r.message); return; }
+            router.replace({pathname:"/trip/[tripId]/itinerary",params:{tripId,date:quick.toDate,manualEdited:"1"}});
+          }} />
+          <Action title="취소하고 원래 일정 유지" secondary onPress={() => {setQuick(null); setError("");}} />
+        </>
+      ) : proposal ? (
         <>
           {JSON.stringify(trip) !== proposal.base && (
             <P>
@@ -293,6 +315,9 @@ export default function Replan() {
             </>
           )}
           {!remaining.length && <P>아직 체크하지 않은 장소가 없어요.</P>}
+          {ids.size === 1 && !!future.length && (
+            <Action title="빠르게 빈 시간 찾기 · 오프라인 가능" onPress={quickSuggest} />
+          )}
           {remaining.map((e) => {
             const locked = lockReason(trip!, date, e);
             return (
