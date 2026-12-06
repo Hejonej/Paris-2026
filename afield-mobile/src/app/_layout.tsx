@@ -87,6 +87,10 @@ function Shell() {
           options={{ title: "Instagram 가져오기" }}
         />
         <Stack.Screen
+          name="trip/[tripId]/capture"
+          options={{ title: "캡처에서 장소 찾기" }}
+        />
+        <Stack.Screen
           name="trip/[tripId]/inspiration/[postId]"
           options={{ title: "저장한 게시물" }}
         />

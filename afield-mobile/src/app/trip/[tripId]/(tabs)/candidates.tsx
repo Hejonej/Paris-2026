@@ -11,6 +11,7 @@ import { imageSource } from "../../../../images";
 import { useTripParams } from "../../../../route";
 import { useTrips } from "../../../../store";
 import { ui } from "../../../../theme";
+import { platformOf, platformLabel } from "../../../../capture";
 export default function Candidates() {
   const { tripId, section, startPost, postFilter, returnTo, date } =
     useTripParams();
@@ -77,6 +78,17 @@ export default function Candidates() {
   const nextPost =
     pendingPosts.find((p) => p.id === startPost) || pendingPosts[0];
   const importMore = (
+    <>
+    <Action
+      title="스크린샷·화면 녹화에서 장소 찾기"
+      tone="secondary"
+      onPress={() =>
+        router.push({
+          pathname: "/trip/[tripId]/capture",
+          params: { tripId, returnTo, date },
+        })
+      }
+    />
     <Action
       title={
         posts.length
@@ -91,6 +103,7 @@ export default function Candidates() {
         })
       }
     />
+    </>
   );
   return (
     <FlatList
@@ -266,7 +279,7 @@ export default function Candidates() {
                   : tab === "posts"
                     ? posts.length
                       ? "모든 게시물의 장소를 일정에 연결했어요. 전체 목록에서 다시 볼 수 있어요."
-                      : "가져온 게시물이 없어요. 저장 컬렉션 JSON을 선택해 주세요."
+                      : "가져온 게시물이 없어요. Instagram JSON이나 스크린샷·화면 녹화를 올려 주세요."
                     : "아직 저장한 장소가 없어요. Instagram 저장 목록을 가져오거나 장소를 직접 추가하세요."}
               </P>
             )
@@ -310,9 +323,20 @@ export default function Candidates() {
                 marginBottom: 8,
               }}
             >
-              <Ionicons name="logo-instagram" size={16} color={ui.muted} />
+              <Ionicons
+                name={
+                  r.post.capture
+                    ? "images-outline"
+                    : platformOf(r.post) === "instagram"
+                      ? "logo-instagram"
+                      : "link-outline"
+                }
+                size={16}
+                color={ui.muted}
+              />
               <Text style={{ fontSize: 12, color: ui.muted }}>
-                출처 · {r.post.collection}
+                {r.post.capture ? "" : platformLabel(platformOf(r.post)) + " · "}
+                {r.post.collection}
               </Text>
             </View>
             <Text
@@ -400,7 +424,7 @@ export default function Candidates() {
               >
                 {r.place.category} ·{" "}
                 {"sourcePostIds" in r.place && r.place.sourcePostIds.length
-                  ? `Instagram 출처 ${r.place.sourcePostIds.length}개`
+                  ? `출처 ${r.place.sourcePostIds.length}개`
                   : "직접 저장"}
               </Text>
               <StatusLine

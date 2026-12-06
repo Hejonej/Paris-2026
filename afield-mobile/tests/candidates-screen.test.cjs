@@ -112,6 +112,26 @@ function harness(params, initialRaw = null, options = {}) {
           launchImageLibraryAsync: async () =>
             options.photoResult || { canceled: true },
         };
+      if (name === "expo-video-thumbnails")
+        return {
+          getThumbnailAsync: async (uri, o) => ({
+            uri: "file:///cache/thumb-" + o.time + ".jpg",
+            width: 720,
+            height: 1280,
+          }),
+        };
+      if (name === "expo-image-manipulator")
+        return {
+          SaveFormat: { JPEG: "jpeg" },
+          ImageManipulator: {
+            manipulate: () => ({
+              resize() {},
+              renderAsync: async () => ({
+                saveAsync: async () => ({ base64: "AAAA" }),
+              }),
+            }),
+          },
+        };
       if (name === "expo-document-picker")
         return {
           getDocumentAsync: async () =>
@@ -2726,4 +2746,58 @@ test("arrival-day hotel preference and confirmed luggage storage save with the s
     true,
   );
   await act(async () => resumed.tree.unmount());
+});
+test("screen recording import keeps sampled frames, records an undeployed server, and re-runs into needs-confirmation candidates", async () => {
+  let calls = 0;
+  const options = {
+    photoResult: {
+      canceled: false,
+      assets: [{ type: "video", uri: "file:///picker/rec.mov", duration: 4000, width: 720, height: 1280 }],
+    },
+    fetcher: async (url, config) => {
+      calls++;
+      assert.ok(String(url).endsWith("/extract-places"));
+      const body = JSON.parse(config.body);
+      assert.equal(body.source.platform, "xiaohongshu");
+      assert.equal(body.images[0].data, "AAAA");
+      return calls === 1
+        ? { ok: false, status: 404, json: async () => ({}) }
+        : {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidates: [{ name: "Seesaw Coffee 外滩", evidence: "📍Seesaw Coffee 外滩", confidence: "high", imageIds: ["m1"] }],
+              screenText: "Seesaw Coffee 外滩",
+            }),
+          };
+    },
+  };
+  const h = harness({ tripId: "paris" }, null, options);
+  const view = await mountScreen(h, "src/app/trip/[tripId]/capture.tsx");
+  const before = JSON.stringify(view.store.trips[0].days);
+  await act(async () => tapText(view, "스크린샷·화면 녹화 선택"));
+  assert.ok(words(view.tree).includes("장면 "));
+  await act(async () => tapText(view, "저장하고 장소 인식"));
+  const post = view.store.trips[0].inspirations[0];
+  assert.equal(post.platform, "xiaohongshu");
+  assert.equal(post.capture.kind, "screen_recording");
+  assert.equal(post.capture.media.length, 3);
+  assert.ok(post.capture.media.every((m) => m.uri.startsWith("file:///test-documents/capture-sources/")));
+  assert.equal(post.capture.extraction.status, "unavailable");
+  assert.equal(post.candidates.length, 0);
+  const nav = h.navigation.at(-1);
+  assert.ok(nav.pathname.endsWith("/inspiration/[postId]"));
+  assert.match(nav.params.notice, /아직 연결되지 않았어요/);
+  await act(async () => view.tree.unmount());
+  const next = harness({ tripId: "paris", postId: post.id }, h.raw, options);
+  const reviewed = await mountScreen(next, "src/app/trip/[tripId]/inspiration/[postId].tsx");
+  assert.ok(words(reviewed.tree).includes("샤오홍슈"));
+  await act(async () => tapText(reviewed, "다시 인식"));
+  const saved = reviewed.store.trips[0].inspirations[0];
+  assert.equal(saved.capture.extraction.status, "done");
+  assert.equal(saved.candidates[0].kind, "screen");
+  assert.equal(reviewed.store.trips[0].importedPlaces, undefined);
+  assert.equal(JSON.stringify(reviewed.store.trips[0].days), before);
+  assert.ok(words(reviewed.tree).includes("Seesaw Coffee 外滩"));
+  await act(async () => reviewed.tree.unmount());
 });

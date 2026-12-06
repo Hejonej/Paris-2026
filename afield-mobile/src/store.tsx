@@ -24,6 +24,12 @@ import {
   addManualCandidate,
 } from "./instagram";
 import type { InspirationPost } from "./data";
+import {
+  addCapturePost,
+  applyExtraction,
+  validCandidate,
+  validSourceFields,
+} from "./capture";
 import { bindEntryLocation, setLegMode } from "./routing";
 import type { EntryLocation, TravelMode } from "./data";
 import { editTrip, TripDetails } from "./tripEditing";
@@ -108,6 +114,12 @@ type Store = {
     tripId: string,
     selections: { postId: string; candidateId: string }[],
   ) => Result;
+  addCapture: (tripId: string, post: InspirationPost) => Result;
+  applyCaptureExtraction: (
+    tripId: string,
+    postId: string,
+    outcome: Parameters<typeof applyExtraction>[3],
+  ) => Result & { added?: number };
   confirmPlace: (
     tripId: string,
     placeId: string,
@@ -205,15 +217,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
                         typeof p.collection === "string" &&
                         typeof p.owner === "string" &&
                         typeof p.username === "string" &&
+                        validSourceFields(p) &&
                         Array.isArray(p.candidates) &&
-                        p.candidates.every(
-                          (c: any) =>
-                            c &&
-                            typeof c.id === "string" &&
-                            typeof c.name === "string" &&
-                            ["mention", "caption", "manual"].includes(c.kind) &&
-                            ["high", "medium"].includes(c.confidence),
-                        ),
+                        p.candidates.every(validCandidate),
                     ))) &&
                 (t.importedPlaces === undefined ||
                   (Array.isArray(t.importedPlaces) &&
@@ -550,6 +556,16 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         message: result.message,
         placeIds: "placeIds" in result ? result.placeIds : undefined,
       };
+    },
+    addCapture: (id, post) => {
+      const result = addCapturePost(current.current, id, post);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    applyCaptureExtraction: (id, postId, outcome) => {
+      const result = applyExtraction(current.current, id, postId, outcome);
+      if (result.trips !== current.current) update(result.trips);
+      return { ok: result.ok, message: result.message, added: result.added };
     },
     confirmPlace: (id, p, details) => {
       const result = updateImportedPlace(current.current, id, p, details);

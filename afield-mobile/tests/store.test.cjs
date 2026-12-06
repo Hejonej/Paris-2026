@@ -41,6 +41,8 @@ function moduleFor(path, storage) {
                           ? moduleFor("src/activities.ts", storage)
                           : name === "./instagram"
                             ? moduleFor("src/instagram.ts", storage)
+                            : name === "./capture"
+                              ? moduleFor("src/capture.ts", storage)
                             : name === "./routing"
                               ? moduleFor("src/routing.ts", storage)
                               : name === "./tripEditing"
@@ -582,4 +584,51 @@ test("manual edits persist atomically, can undo immediately and refuse undo over
     "cafe",
   );
   await restarted.close();
+});
+
+test("screen capture sources persist with candidates and old Instagram data still loads", async () => {
+  let raw = null;
+  const storage = {
+    getItem: async () => raw,
+    setItem: async (key, value) => {
+      raw = value;
+    },
+  };
+  const { createCapturePost } = moduleFor("src/capture.ts", storage);
+  const first = await mount(storage);
+  let id;
+  const post = createCapturePost({
+    platform: "xiaohongshu",
+    link: "",
+    title: "",
+    note: "메모",
+    pastedText: "",
+    kind: "screenshots",
+    media: [{ id: "m0", uri: "file:///doc/capture-sources/a/image-0.png" }],
+    now: "2026-11-14T00:00:00.000Z",
+  });
+  await act(async () => {
+    id = first.current.create("상하이", "Shanghai", "2026-12-24", "2026-12-27");
+    assert.equal(first.current.addCapture(id, post).ok, true);
+  });
+  await act(async () => {
+    const r = first.current.applyCaptureExtraction(id, post.id, {
+      ok: true,
+      at: "2026-11-14T00:01:00.000Z",
+      result: {
+        screenText: "豫园",
+        candidates: [{ id: "candidate-x", name: "豫园", kind: "screen", confidence: "low", evidence: "豫园" }],
+      },
+    });
+    assert.equal(r.added, 1);
+  });
+  await first.close();
+  const restored = await mount(storage);
+  assert.equal(restored.current.loadFailed, false);
+  const saved = restored.current.trips.find((t) => t.id === id).inspirations[0];
+  assert.equal(saved.platform, "xiaohongshu");
+  assert.equal(saved.capture.media[0].uri, "file:///doc/capture-sources/a/image-0.png");
+  assert.equal(saved.candidates[0].kind, "screen");
+  assert.equal(saved.capture.extraction.status, "done");
+  await restored.close();
 });

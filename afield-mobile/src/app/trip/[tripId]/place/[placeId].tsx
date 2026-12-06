@@ -9,7 +9,7 @@ import { ActivityBadge } from "../../../../activityUI";
 import { inferActivity } from "../../../../activities";
 import { suggestedVisitTime } from "../../../../planning";
 import { navigationUrl } from "../../../../routing";
-import { instagramUrl } from "../../../../instagram";
+import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
 import { useTrips } from "../../../../store";
@@ -321,22 +321,29 @@ export default function Place() {
         <View
           style={{ paddingTop: 20, borderTopWidth: 1, borderColor: ui.line }}
         >
-          <Label>발견한 출처 · Instagram {sources.length}개</Label>
+          <Label>발견한 출처 · {sources.length}개</Label>
           {sources.map((post) => (
             <Pressable
               key={post.id}
               accessibilityRole="link"
               onPress={() => {
-                const url = instagramUrl(post.url);
+                const url = postLink(post);
                 if (url)
                   Linking.openURL(url).catch(() =>
                     setMessage("원본 링크를 열지 못했어요."),
                   );
+                // Captures without a link open their saved screenshots instead.
+                else if (post.capture)
+                  router.push({
+                    pathname: "/trip/[tripId]/inspiration/[postId]",
+                    params: { tripId, postId: post.id },
+                  });
               }}
               style={{ minHeight: 48, paddingVertical: 12 }}
             >
               <Text style={{ fontSize: 14, lineHeight: 22, color: ui.blue }}>
-                {post.name} ↗
+                {platformLabel(platformOf(post))} · {post.name}
+                {postLink(post) ? " ↗" : ""}
               </Text>
             </Pressable>
           ))}
