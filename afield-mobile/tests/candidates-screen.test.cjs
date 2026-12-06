@@ -174,7 +174,7 @@ function harness(params, initialRaw = null, options = {}) {
             (props) => React.createElement("Tabs", props, props.children),
             { Screen: (props) => React.createElement("TabScreen", props) },
           ),
-          useLocalSearchParams: () => params,
+          useLocalSearchParams: () => options.localParams || params,
           useGlobalSearchParams: () => params,
           useRouter: () => router,
           useNavigation: () => stackNavigation,
@@ -2996,5 +2996,17 @@ test("restoring a skipped name and finishing a post with no places are reversibl
   assert.equal(JSON.stringify(saved.skippedCandidateIds), JSON.stringify([]));
   assert.equal(saved.reviewed, false);
   assert.equal(view.store.trips[0].importedPlaces?.length || 0, 0);
+  await act(async () => view.tree.unmount());
+});
+
+test("tab opened from the tab bar keeps the trip even without a local tripId param", async () => {
+  // expo-router gives tabs no local [tripId]; the URL (global params) still has it.
+  const h = harness({ tripId: "paris" }, null, { localParams: {} });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  assert.ok(!words(view.tree).includes("여행 · 저장과 계획"));
+  await act(async () => tapText(view, "Instagram JSON 가져오기"));
+  const nav = h.navigation.at(-1);
+  assert.ok(nav.pathname.endsWith("/instagram"));
+  assert.equal(nav.params.tripId, "paris");
   await act(async () => view.tree.unmount());
 });
