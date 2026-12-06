@@ -6,6 +6,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { Page, Action, H, P } from "../ui";
 import { cover, tripState } from "../data";
 import { useTrips } from "../store";
+import { useInbox } from "../inboxStore";
+import { inboxCounts } from "../inbox";
 import { ui } from "../theme";
 export default function Chapters() {
   const router = useRouter();
@@ -25,6 +27,8 @@ export default function Chapters() {
     setMessage("");
   }
   const planned = trips.filter((t) => t.start).length;
+  const inbox = useInbox();
+  const inboxInfo = inboxCounts(inbox.state);
   return (
     <View style={{ flex: 1, backgroundColor: ui.bg }}>
       <Page>
@@ -97,6 +101,21 @@ export default function Chapters() {
           >
             {message}
           </Text>
+        )}
+        {!editing && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`보관함 열기, 확인할 장소 ${inboxInfo.places}곳, 내 보관함 ${inbox.state.library.length}곳`}
+            onPress={() => router.push("/inbox")}
+            style={({ pressed }) => [styles.summary, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Ionicons name="file-tray-outline" size={20} color={ui.accent} />
+            <Text style={styles.summaryText}>
+              보관함 · 확인할 장소 {inboxInfo.places} · 내 보관함 {inbox.state.library.length}
+              {inboxInfo.needs_screenshot ? ` · 스크린샷 필요 ${inboxInfo.needs_screenshot}` : ""}
+            </Text>
+            <Ionicons name="chevron-forward" size={18} color={ui.muted} />
+          </Pressable>
         )}
         <View style={styles.summary}>
           <Ionicons name="compass-outline" size={20} color={ui.accent} />
@@ -205,6 +224,9 @@ export default function Chapters() {
             tone="primary"
             onPress={() => router.push("/new-trip")}
           />
+        )}
+        {!editing && (
+          <Action title="백업·다른 버전으로 옮기기" tone="link" onPress={() => router.push("/backup")} />
         )}
         {!editing && !!deletedTrips.length && (
           <>

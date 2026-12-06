@@ -26,6 +26,40 @@ export async function pickCapture(
     exif: false,
   });
   if (result.canceled || !result.assets?.length) return undefined;
+  return persistAssets(result.assets, onProgress);
+}
+type AssetLike = {
+  type?: string | null;
+  uri: string;
+  duration?: number | null;
+  fileSize?: number;
+  width?: number;
+  height?: number;
+};
+// Files handed over by the OS share sheet (expo-share-intent). They live in a shared container
+// the OS may clean, so they get the same private copy as picked screenshots.
+export async function persistSharedFiles(
+  files: { path: string; mimeType?: string; size?: number | null; width?: number | null; height?: number | null; duration?: number | null }[],
+  onProgress?: (label: string) => void,
+): Promise<PickedCapture | undefined> {
+  const assets: AssetLike[] = files
+    .filter((f) => /^(image|video)\//.test(f.mimeType || "") || /\.(jpe?g|png|heic|webp|mov|mp4)$/i.test(f.path))
+    .slice(0, 20)
+    .map((f) => ({
+      type: /^video\//.test(f.mimeType || "") || /\.(mov|mp4)$/i.test(f.path) ? "video" : "image",
+      uri: /^file:\/\//.test(f.path) ? f.path : "file://" + f.path,
+      fileSize: f.size || undefined,
+      width: f.width || undefined,
+      height: f.height || undefined,
+      duration: f.duration || undefined,
+    }));
+  if (!assets.length) return undefined;
+  return persistAssets(assets, onProgress);
+}
+async function persistAssets(
+  assets: AssetLike[],
+  onProgress?: (label: string) => void,
+): Promise<PickedCapture | undefined> {
   if (!FileSystem.documentDirectory)
     throw Error("이 기기에서 파일을 저장할 수 없어요.");
   const folder = FileSystem.documentDirectory + "capture-sources/" + rid() + "/";
@@ -33,7 +67,7 @@ export async function pickCapture(
   const media: CaptureMedia[] = [];
   let videoDurationMs: number | undefined;
   let hasVideo = false;
-  for (const asset of result.assets) {
+  for (const asset of assets) {
     if (asset.type === "video") {
       hasVideo = true;
       const duration = asset.duration || 0;

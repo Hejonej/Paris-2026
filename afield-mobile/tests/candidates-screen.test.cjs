@@ -16,10 +16,13 @@ function harness(params, initialRaw = null, options = {}) {
   const stackNavigation = {
     setOptions: (options) => Object.assign(headerOptions, options),
   };
+  // Trips key keeps the original single-value behaviour; other keys (share inbox) are separate.
+  const other = new Map();
   const storage = {
-    getItem: async () => raw,
+    getItem: async (k) => (k === "afield:sprint2:trips:v1" ? raw : other.get(k) ?? null),
     setItem: async (k, v) => {
-      raw = v;
+      if (k === "afield:sprint2:trips:v1") raw = v;
+      else other.set(k, v);
     },
   };
   const native = Object.fromEntries(
@@ -102,6 +105,8 @@ function harness(params, initialRaw = null, options = {}) {
           },
           __esModule: true,
         };
+      if (name === "expo-clipboard")
+        return { getStringAsync: async () => options.clipboard || "" };
       if (name === "expo-haptics")
         return {
           impactAsync: async () => {},
@@ -430,11 +435,14 @@ test("edit form blocks removing scheduled dates and stays open", async () => {
 
 async function mountScreen(h, file) {
   const { TripProvider, useTrips } = h.load("src/store.tsx");
+  const { InboxProvider, useInbox } = h.load("src/inboxStore.tsx");
   const Screen = h.load(file).default;
   let store;
+  let inbox;
   let tree;
   function Watch() {
     store = useTrips();
+    inbox = useInbox();
     return null;
   }
   await act(async () => {
@@ -442,8 +450,12 @@ async function mountScreen(h, file) {
       React.createElement(
         TripProvider,
         null,
-        React.createElement(Watch),
-        React.createElement(Screen),
+        React.createElement(
+          InboxProvider,
+          null,
+          React.createElement(Watch),
+          React.createElement(Screen),
+        ),
       ),
     );
   });
@@ -451,6 +463,9 @@ async function mountScreen(h, file) {
     tree,
     get store() {
       return store;
+    },
+    get inbox() {
+      return inbox;
     },
   };
 }
@@ -2812,4 +2827,65 @@ test("tab opened from the tab bar keeps the trip even without a local tripId par
   assert.ok(nav.pathname.endsWith("/instagram"));
   assert.equal(nav.params.tripId, "paris");
   await act(async () => view.tree.unmount());
+});
+
+test("share inbox: paste a link, review candidates, save to a trip without touching its days", async () => {
+  const h = harness({}, null, {
+    clipboard: "멜버른 카페\nMarket Lane Coffee\nPatricia Coffee Brewers\nhttps://example.com/mel",
+  });
+  const view = await mountScreen(h, "src/app/inbox/index.tsx");
+  const press = async (text) =>
+    act(async () =>
+      view.tree.root
+        .findAll((n) => n.type === "Text" && n.children.join("").includes(text))[0]
+        .parent.props.onPress(),
+    );
+  await press("복사한 링크 붙여넣기");
+  assert.equal(view.inbox.state.items.length, 1);
+  assert.match(words(view.tree), /확인할 장소/);
+  const item = view.inbox.state.items[0];
+  const daysBefore = JSON.stringify(view.store.trips.find((t) => t.id === "paris").days);
+  const ids = item.post.candidates.filter((c) => /Coffee/.test(c.name)).map((c) => c.id);
+  let r;
+  await act(async () => {
+    r = view.inbox.toTrip(item.id, ids, "paris");
+  });
+  assert.equal(r.ok, true);
+  const paris = view.store.trips.find((t) => t.id === "paris");
+  assert.equal(JSON.stringify(paris.days), daysBefore);
+  assert.equal(paris.importedPlaces.filter((p) => p.matchStatus === "needs_confirmation").length, 2);
+  await act(async () => {
+    view.inbox.toLibrary(item.id, item.post.candidates.filter((c) => !ids.includes(c.id)).map((c) => c.id), "멜버른");
+  });
+  assert.equal(view.inbox.state.library.length, 1);
+  await act(async () => view.tree.unmount());
+});
+
+test("share review screen lists candidates, saves to 내 보관함 and offers screenshots for link-only shares", async () => {
+  const options = { clipboard: "https://www.instagram.com/reel/C9abcDEF123/?igsh=x" };
+  const h = harness({}, null, options);
+  const home = await mountScreen(h, "src/app/inbox/index.tsx");
+  await act(async () => {
+    await home.inbox.receive({ text: "Tokyo cafes\nGlitch Coffee\nKoffee Mameya", via: "typed" });
+    await home.inbox.receive({ text: options.clipboard, via: "share" });
+  });
+  const [linkOnly, textItem] = home.inbox.state.items;
+  await act(async () => home.tree.unmount());
+  options.localParams = { itemId: textItem.id };
+  const view = await mountScreen(h, "src/app/inbox/[itemId].tsx");
+  const text = words(view.tree);
+  assert.match(text, /Glitch Coffee/);
+  assert.match(text, /내 보관함 \(여행 미정\)/);
+  const saveButton = view.tree.root.findAll(
+    (n) => n.type === "Text" && /곳 → 내 보관함에 저장/.test(n.children.join("")),
+  )[0];
+  await act(async () => saveButton.parent.props.onPress());
+  assert.equal(view.inbox.state.library.length, 3);
+  assert.match(words(view.tree), /모든 후보를 정리했어요/);
+  await act(async () => view.tree.unmount());
+  options.localParams = { itemId: linkOnly.id };
+  const second = await mountScreen(h, "src/app/inbox/[itemId].tsx");
+  assert.match(words(second.tree), /스크린샷·화면 녹화 추가/);
+  assert.match(words(second.tree), /SNS 페이지를 대신 열어 읽지 않아요/);
+  await act(async () => second.tree.unmount());
 });

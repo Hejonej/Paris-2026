@@ -30,6 +30,8 @@ import {
   validCandidate,
   validSourceFields,
 } from "./capture";
+import { addPostToTrip } from "./inbox";
+import { mergeTrips } from "./backup";
 import { bindEntryLocation, setLegMode } from "./routing";
 import type { EntryLocation, TravelMode } from "./data";
 import { editTrip, TripDetails } from "./tripEditing";
@@ -115,6 +117,15 @@ type Store = {
     selections: { postId: string; candidateId: string }[],
   ) => Result;
   addCapture: (tripId: string, post: InspirationPost) => Result;
+  // Backup: every saved trip (including deleted ones) and an add-only restore.
+  exportTrips: () => Trip[];
+  restoreTrips: (incoming: Trip[]) => Result & { added?: number; copies?: number };
+  // Share inbox / 내 보관함 → trip's 가고 싶은 곳 (needs_confirmation, same as Instagram import).
+  importShared: (
+    tripId: string,
+    post: InspirationPost,
+    candidateIds: string[],
+  ) => Result;
   applyCaptureExtraction: (
     tripId: string,
     postId: string,
@@ -160,27 +171,10 @@ type Store = {
     time: string,
   ) => Result;
 };
-const Context = createContext<Store | null>(null);
-const KEY = "afield:sprint2:trips:v1";
-export function TripProvider({ children }: { children: React.ReactNode }) {
-  const [list, setList] = useState<Trip[]>(trips);
-  const current = useRef(list);
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState("");
-  const [loadFailed, setLoadFailed] = useState(false);
-  const editUndo = useRef<
-    Record<
-      string,
-      { before: Day[]; beforeHistory?: Trip["replanHistory"]; after: string }
-    >
-  >({});
-  const queue = useRef(Promise.resolve());
-  useEffect(() => {
-    AsyncStorage.getItem(KEY)
-      .then((raw) => {
-        if (raw) {
-          const parsed: unknown = JSON.parse(raw);
-          if (
+
+// Shape check for the saved trips list. Also used to validate a backup before restoring it.
+export function validTripList(parsed: any): parsed is Trip[] {
+  return !(
             !Array.isArray(parsed) ||
             !parsed.every(
               (t) =>
@@ -294,7 +288,29 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
                     ),
                 ),
             )
-          )
+  );
+}
+const Context = createContext<Store | null>(null);
+const KEY = "afield:sprint2:trips:v1";
+export function TripProvider({ children }: { children: React.ReactNode }) {
+  const [list, setList] = useState<Trip[]>(trips);
+  const current = useRef(list);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
+  const editUndo = useRef<
+    Record<
+      string,
+      { before: Day[]; beforeHistory?: Trip["replanHistory"]; after: string }
+    >
+  >({});
+  const queue = useRef(Promise.resolve());
+  useEffect(() => {
+    AsyncStorage.getItem(KEY)
+      .then((raw) => {
+        if (raw) {
+          const parsed: unknown = JSON.parse(raw);
+          if (!validTripList(parsed))
             throw Error("invalid");
           current.current = parsed;
           setList(parsed);
@@ -561,6 +577,33 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const result = addCapturePost(current.current, id, post);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
+    },
+    exportTrips: () => current.current,
+    restoreTrips: (incoming) => {
+      if (loadFailed || !validTripList(incoming))
+        return { ok: false, message: "백업을 복원할 수 없어요." };
+      const r = mergeTrips(
+        current.current,
+        incoming,
+        new Date().toISOString().slice(0, 10).replace(/-/g, ""),
+      );
+      if (r.added || r.copies) update(r.trips);
+      return {
+        ok: true,
+        added: r.added,
+        copies: r.copies,
+        message:
+          r.added || r.copies
+            ? `여행 ${r.added + r.copies}개를 가져왔어요.${r.copies ? ` 이 기기에도 같은 여행이 있어 ${r.copies}개는 ‘(백업)’ 사본으로 더했어요.` : ""}`
+            : "가져올 새 여행이 없어요. 이미 같은 내용이 있어요.",
+      };
+    },
+    importShared: (id, post, candidateIds) => {
+      if (loadFailed)
+        return { ok: false, message: "여행 데이터를 불러오지 못해 저장을 멈췄어요." };
+      const result = addPostToTrip(current.current, id, post, candidateIds);
+      if (result.ok && result.trips !== current.current) update(result.trips);
+      return { ok: result.ok, message: result.message, placeIds: result.placeIds };
     },
     applyCaptureExtraction: (id, postId, outcome) => {
       const result = applyExtraction(current.current, id, postId, outcome);

@@ -1,0 +1,196 @@
+import React, { createContext, useContext, useRef, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  INBOX_KEY,
+  emptyInbox,
+  validInbox,
+  createInboxItem,
+  sharedError,
+  addInboxItem,
+  addInboxCandidate,
+  attachInboxMedia,
+  applyInboxExtraction,
+  rejectCandidates,
+  undoDecision,
+  archiveItem,
+  deleteItem,
+  saveToLibrary,
+  markSavedToTrip,
+  libraryPost,
+  libraryCandidateId,
+  markLibraryLinked,
+  removeLibraryPlace,
+} from "./inbox";
+import type { InboxState, SharedInput } from "./inbox";
+import type { ExtractionOutcome } from "./capture";
+import { extractionMessage } from "./capture";
+import { mergeInbox } from "./backup";
+import { useTrips } from "./store";
+import type { CaptureMedia, CaptureSource } from "./data";
+
+type Result = { ok: boolean; message: string; itemId?: string; candidateId?: string };
+type Inbox = {
+  ready: boolean;
+  // The saved inbox could not be read. Nothing is written until the app restarts, so the stored
+  // value is never replaced by an empty inbox.
+  failed: boolean;
+  error: string;
+  state: InboxState;
+  receive: (input: Omit<SharedInput, "now">) => Promise<Result>;
+  addCandidate: (itemId: string, name: string) => Result;
+  attachMedia: (
+    itemId: string,
+    picked: { kind: CaptureSource["kind"]; media: CaptureMedia[]; videoDurationMs?: number },
+  ) => Result;
+  applyExtraction: (itemId: string, outcome: ExtractionOutcome) => Result & { added?: number };
+  reject: (itemId: string, candidateIds: string[]) => Result;
+  undo: (itemId: string, candidateId: string) => Result;
+  archive: (itemId: string, archived?: boolean) => Result;
+  remove: (itemId: string) => Result;
+  toLibrary: (itemId: string, candidateIds: string[], area: string) => Result;
+  toTrip: (itemId: string, candidateIds: string[], tripId: string) => Result;
+  linkLibrary: (placeId: string, tripId: string) => Result;
+  removeLibrary: (placeId: string) => Result;
+  restore: (incoming: InboxState) => Result & { added?: number };
+};
+const Context = createContext<Inbox | null>(null);
+const blocked = {
+  ok: false,
+  message: "보관함을 불러오지 못해 저장을 멈췄어요. 앱을 완전히 닫았다가 다시 열어 주세요.",
+};
+
+export function InboxProvider({ children }: { children: React.ReactNode }) {
+  const trips = useTrips();
+  const [state, setState] = useState<InboxState>(emptyInbox);
+  const current = useRef(state);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState("");
+  const failedRef = useRef(false);
+  const queue = useRef(Promise.resolve());
+  const loaded = useRef<Promise<void> | null>(null);
+  if (!loaded.current)
+    loaded.current = AsyncStorage.getItem(INBOX_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed: unknown = JSON.parse(raw);
+        if (!validInbox(parsed)) throw Error("invalid");
+        current.current = parsed;
+        setState(parsed);
+      })
+      .catch(() => {
+        failedRef.current = true;
+        setFailed(true);
+      })
+      .finally(() => setReady(true));
+
+  function save(next: InboxState) {
+    current.current = next;
+    setState(next);
+    queue.current = queue.current
+      .then(() => AsyncStorage.setItem(INBOX_KEY, JSON.stringify(next)))
+      .then(() => setError(""))
+      .catch(() => setError("보관함을 기기에 저장하지 못했어요. 앱을 닫으면 방금 저장한 항목이 사라질 수 있어요."));
+  }
+  const now = () => new Date().toISOString();
+  const guard = () => failedRef.current;
+
+  const value: Inbox = {
+    ready,
+    failed,
+    error,
+    state,
+    receive: async (input) => {
+      await loaded.current;
+      if (guard()) return blocked;
+      const full = { ...input, now: now() };
+      const invalid = sharedError(full);
+      if (invalid) return { ok: false, message: invalid };
+      const r = addInboxItem(current.current, createInboxItem(full));
+      save(r.state);
+      return { ok: true, message: r.message, itemId: r.itemId };
+    },
+    addCandidate: (itemId, name) => {
+      if (guard()) return blocked;
+      const r = addInboxCandidate(current.current, itemId, name);
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message, candidateId: "candidateId" in r ? r.candidateId : undefined };
+    },
+    attachMedia: (itemId, picked) => {
+      if (guard()) return blocked;
+      const r = attachInboxMedia(current.current, itemId, picked, now());
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message };
+    },
+    applyExtraction: (itemId, outcome) => {
+      if (guard()) return blocked;
+      const r = applyInboxExtraction(current.current, itemId, outcome);
+      if (r.state !== current.current) save(r.state);
+      return { ok: outcome.ok, message: extractionMessage(outcome, r.added), added: r.added };
+    },
+    reject: (itemId, ids) => {
+      if (guard()) return blocked;
+      save(rejectCandidates(current.current, itemId, ids, now()));
+      return { ok: true, message: `${ids.length}개를 ‘장소 아님’으로 정리했어요.` };
+    },
+    undo: (itemId, candidateId) => {
+      if (guard()) return blocked;
+      save(undoDecision(current.current, itemId, candidateId));
+      return { ok: true, message: "다시 확인할 후보로 돌렸어요. 이미 저장한 장소는 그대로 있어요." };
+    },
+    archive: (itemId, archived = true) => {
+      if (guard()) return blocked;
+      save(archiveItem(current.current, itemId, now(), archived));
+      return { ok: true, message: archived ? "정리 완료로 옮겼어요." : "다시 확인할 목록으로 옮겼어요." };
+    },
+    remove: (itemId) => {
+      if (guard()) return blocked;
+      save(deleteItem(current.current, itemId));
+      return { ok: true, message: "보관함에서 지웠어요. 이미 저장한 장소는 그대로 있어요." };
+    },
+    toLibrary: (itemId, ids, area) => {
+      if (guard()) return blocked;
+      const r = saveToLibrary(current.current, itemId, ids, area, now());
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message };
+    },
+    toTrip: (itemId, ids, tripId) => {
+      if (guard()) return blocked;
+      const item = current.current.items.find((i) => i.id === itemId);
+      if (!item) return { ok: false, message: "보관함 항목을 찾을 수 없어요." };
+      if (!ids.length) return { ok: false, message: "저장할 장소를 골라 주세요." };
+      // Trip first: the inbox is marked only once the trip actually holds the places.
+      const r = trips.importShared(tripId, item.post, ids);
+      if (!r.ok) return r;
+      save(markSavedToTrip(current.current, itemId, ids, tripId, now()));
+      return { ok: true, message: r.message };
+    },
+    linkLibrary: (placeId, tripId) => {
+      if (guard()) return blocked;
+      const place = current.current.library.find((p) => p.id === placeId);
+      const post = libraryPost(current.current, placeId);
+      if (!place || !post) return { ok: false, message: "보관함 장소를 찾을 수 없어요." };
+      const r = trips.importShared(tripId, post, [libraryCandidateId(post, place.name)]);
+      if (!r.ok) return r;
+      save(markLibraryLinked(current.current, placeId, tripId));
+      return { ok: true, message: r.message };
+    },
+    removeLibrary: (placeId) => {
+      if (guard()) return blocked;
+      save(removeLibraryPlace(current.current, placeId));
+      return { ok: true, message: "내 보관함에서 지웠어요. 여행에 연결한 장소는 그대로 있어요." };
+    },
+    restore: (incoming) => {
+      if (guard()) return blocked;
+      const r = mergeInbox(current.current, incoming);
+      if (r.added) save(r.inbox);
+      return { ok: true, added: r.added, message: r.added ? `보관함 항목 ${r.added}개를 가져왔어요.` : "" };
+    },
+  };
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}
+export function useInbox() {
+  const v = useContext(Context);
+  if (!v) throw Error("InboxProvider missing");
+  return v;
+}

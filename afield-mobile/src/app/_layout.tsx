@@ -5,6 +5,8 @@ import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, View, Text } from "react-native";
 import { ui } from "../theme";
 import { TripProvider, useTrips } from "../store";
+import { InboxProvider } from "../inboxStore";
+import { ShareIntentBridge } from "../shareIntentBridge";
 function Shell() {
   const { ready, loadFailed, error } = useTrips();
   if (!ready)
@@ -22,6 +24,7 @@ function Shell() {
   return (
     <>
       <StatusBar style="dark" />
+      <ShareIntentBridge />
       {!!error && (
         <Text
           accessibilityRole="alert"
@@ -58,6 +61,10 @@ function Shell() {
           name="new-trip"
           options={{ title: "새로운 여행", presentation: "modal" }}
         />
+        <Stack.Screen name="inbox/index" options={{ title: "보관함" }} />
+        <Stack.Screen name="inbox/[itemId]" options={{ title: "장소 확인" }} />
+        <Stack.Screen name="share" options={{ title: "Afield에 저장" }} />
+        <Stack.Screen name="backup" options={{ title: "백업·옮기기" }} />
         <Stack.Screen
           name="trip/[tripId]/(tabs)"
           options={{ headerShown: false }}
@@ -109,7 +116,9 @@ function Shell() {
 export default function Root() {
   return (
     <TripProvider>
-      <Shell />
+      <InboxProvider>
+        <Shell />
+      </InboxProvider>
     </TripProvider>
   );
 }
