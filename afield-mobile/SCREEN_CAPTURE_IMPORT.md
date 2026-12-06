@@ -18,13 +18,14 @@
 - `InspirationPost.capture` — `{ kind, media[{id, uri(file://), frameAtMs?}], note, createdAt, videoDurationMs?, screenText?, extraction{status, at?, message?} }`.
 - `ExtractedCandidate.kind`에 `screen`, `confidence`에 `low`, `evidence`·`mediaIds` 추가. 로더 검증기를 이에 맞게 넓혔다(`validSourceFields`, `validCandidate`).
 
-## 서버 변경안 (미배포, 승인 필요)
-`worker-proposals/extract-places.mjs` — 기존 Worker 라우터에 붙이는 핸들러. npm 패키지 없이 `fetch`만 써서 대시보드 편집기에도 붙여 넣을 수 있다.
-- 기존 Worker의 OpenAI 키(`env.OPENAI_API_KEY`, 이름이 다르면 맞춰 바꿈)를 그대로 쓴다. 새 시크릿 불필요.
-- OpenAI Responses API, 이미지 `detail: "high"`, JSON schema(strict) 구조화 출력, `store: false`.
-- 모델 기본값 `gpt-6.2-sol`($2/$10 per 1M). Worker 변수 `EXTRACT_MODEL`로 변경 가능(예: 더 싼 `gpt-6-luna`).
+## 서버: Claude 전용 Worker `afield-claude-ai`
+ChatGPT가 관리하는 `travel-ai` Worker와 섞이지 않도록 별도 Worker로 분리했다. 다른 기능(/plan, /places-match 등)은 계속 travel-ai를 쓴다.
+- 코드: `worker-proposals/afield-claude-ai.js` (파일 하나, npm 패키지 없음, 대시보드 편집기에 그대로 붙여넣기).
+- 주소: `https://afield-claude-ai.luckyjungheywon.workers.dev` — `GET /health`, `POST /extract-places`.
+- Secret: `OPENAI_API_KEY` 하나. 선택 변수 `EXTRACT_MODEL`(기본 `gpt-6.2-sol`, 예: 더 싼 `gpt-6-luna`).
+- OpenAI Responses API, 이미지 `detail: "high"`, JSON schema(strict) 출력, `store: false`.
 - 이미지 최대 24장, 장당 base64 1.5MB 이하, 이미지·메모 속 글은 지시가 아닌 데이터로 취급.
-- 비용은 이미지 토큰 계산 방식에 따라 달라 실제 호출 후 OpenAI 사용량에서 확인 필요.
+- 배포 전에는 앱이 404를 받아 "서버 미연결"로 표시한다.
 
 ## 음성 인식 (이번 범위 아님, 제안)
 Expo Go에서는 영상에서 오디오만 뽑을 수 없어 영상 전체를 올려야 한다(수십 MB). 서버에서 Whisper류로 받아쓰기 → 같은 추출 프롬프트에 텍스트로 넣는 방식이 가능하지만 업로드 크기·시간·비용이 커진다. 화면 글자 인식으로 놓치는 사례가 실제로 많을 때 2단계로 검토한다.

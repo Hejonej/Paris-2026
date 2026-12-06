@@ -1,10 +1,11 @@
 import { normalizeExtraction } from "./capture";
 import type { ExtractionResult, buildExtractPayload } from "./capture";
 
-// Proposed Worker route (see SCREEN_CAPTURE_IMPORT.md), using the Worker's OpenAI key. The key stays in the Worker; the app
-// only sends downscaled JPEGs of the screenshots / sampled frames the user chose.
+// Separate Claude-built Worker (worker-proposals/afield-claude-ai.js), so the ChatGPT-built
+// travel-ai Worker is never touched. The OpenAI key stays in the Worker; the app only sends
+// downscaled JPEGs of the screenshots / sampled frames the user chose. Other features keep travel-ai.
 export const EXTRACT_ENDPOINT =
-  "https://travel-ai.luckyjungheywon.workers.dev/extract-places";
+  "https://afield-claude-ai.luckyjungheywon.workers.dev/extract-places";
 
 export class ExtractionError extends Error {
   constructor(
