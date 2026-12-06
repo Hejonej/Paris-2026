@@ -71,6 +71,10 @@ function Shell() {
           options={{ title: "남은 일정 다시 계획" }}
         />
         <Stack.Screen
+          name="trip/[tripId]/live-replan"
+          options={{ title: "일정 다시 짜기" }}
+        />
+        <Stack.Screen
           name="trip/[tripId]/edit-itinerary"
           options={{ title: "일정 편집" }}
         />

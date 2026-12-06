@@ -4,6 +4,13 @@ import {
   type ReplanProposal,
 } from "./replanning";
 import { setVisit } from "./visits";
+import {
+  applyLiveProposal,
+  undoLive,
+  canUndoLive,
+  type LiveProposal,
+} from "./liveReplan";
+import { validTimeZone } from "./localTime";
 import { applyManualEdit, editSnapshot } from "./manualEditing";
 import type { Day } from "./data";
 import { saveJournal, deleteJournal, validJournalEntry } from "./journal";
@@ -44,6 +51,14 @@ type Result = {
   candidateId?: string;
 };
 type Store = {
+  applyLiveReplan: (
+    tripId: string,
+    proposal: LiveProposal,
+    selected: string[],
+  ) => Result & { changedDates?: string[] };
+  undoLiveReplan: (tripId: string) => Result;
+  canUndoLiveReplan: (tripId: string) => boolean;
+  setTripTimeZone: (tripId: string, timeZone: string) => Result;
   applyManualEdit: (tripId: string, days: Day[], snapshot: string) => Result;
   undoManualEdit: (tripId: string) => Result;
   canUndoManualEdit: (tripId: string) => boolean;
@@ -335,6 +350,30 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     };
   }
   const value: Store = {
+    applyLiveReplan: (id, proposal, selected) => {
+      if (loadFailed)
+        return { ok: false, message: "저장 데이터를 보호하는 중이라 변경할 수 없어요." };
+      const r = applyLiveProposal(current.current, id, proposal, selected);
+      if (r.ok) update(r.trips);
+      return { ok: r.ok, message: r.message, changedDates: r.changedDates };
+    },
+    undoLiveReplan: (id) => {
+      const r = undoLive(current.current, id);
+      if (r.ok) update(r.trips);
+      return { ok: r.ok, message: r.message };
+    },
+    canUndoLiveReplan: (id) =>
+      canUndoLive(current.current.find((t) => t.id === id && !t.deletedAt)),
+    setTripTimeZone: (id, timeZone) => {
+      if (!validTimeZone(timeZone))
+        return { ok: false, message: "시간대를 확인해 주세요." };
+      if (!current.current.some((t) => t.id === id && !t.deletedAt))
+        return { ok: false, message: "여행을 찾지 못했어요." };
+      update(
+        current.current.map((t) => (t.id === id ? { ...t, timeZone } : t)),
+      );
+      return { ok: true, message: `${timeZone} 시간 기준으로 계산해요.` };
+    },
     applyReplan: (id, proposal, selected, acceptPending) => {
       const before = current.current.find((t) => t.id === id);
       const r = applyReplan(

@@ -153,7 +153,7 @@ function harness(params, initialRaw = null, options = {}) {
             (props) => React.createElement("Tabs", props, props.children),
             { Screen: (props) => React.createElement("TabScreen", props) },
           ),
-          useLocalSearchParams: () => params,
+          useLocalSearchParams: () => options.localParams || params,
           useGlobalSearchParams: () => params,
           useRouter: () => router,
           useNavigation: () => stackNavigation,
@@ -2727,3 +2727,25 @@ test("arrival-day hotel preference and confirmed luggage storage save with the s
   );
   await act(async () => resumed.tree.unmount());
 });
+
+test("tab opened from the tab bar keeps the trip even without a local tripId param", async () => {
+  // expo-router gives tabs no local [tripId]; the URL (global params) still has it.
+  const h = harness({ tripId: "paris" }, null, { localParams: {} });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  assert.ok(!words(view.tree).includes("여행 · 저장과 계획"));
+  await act(async () => tapText(view, "Instagram JSON 가져오기"));
+  const nav = h.navigation.at(-1);
+  assert.ok(nav.pathname.endsWith("/instagram"));
+  assert.equal(nav.params.tripId, "paris");
+  await act(async () => view.tree.unmount());
+});
+
+for (const tab of ["index", "itinerary", "journal"])
+  test(`${tab} tab opened from the tab bar still resolves its trip`, async () => {
+    const h = harness({ tripId: "paris" }, null, { localParams: {} });
+    const view = await mountScreen(h, `src/app/trip/[tripId]/(tabs)/${tab}.tsx`);
+    const text = words(view.tree);
+    assert.ok(!text.includes("여행을 찾을 수 없어요"), tab);
+    assert.ok(text.includes("Paris") || text.includes("파리"), tab);
+    await act(async () => view.tree.unmount());
+  });
