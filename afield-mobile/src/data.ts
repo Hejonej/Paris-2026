@@ -7,7 +7,13 @@ export type EntryLocation = {
   placeId?: string;
 };
 export type ActivityTag =
-  "shopping" | "sightseeing" | "meal" | "cafe" | "stay" | "transport" | "other";
+  | "shopping"
+  | "sightseeing"
+  | "meal"
+  | "cafe"
+  | "stay"
+  | "transport"
+  | "other";
 export type Entry = {
   visitedOn?: string;
   needsTransitCheck?: boolean;
@@ -92,11 +98,19 @@ export type InspirationPost = {
   collection: string;
   category: string;
   candidates: ExtractedCandidate[];
+  // Names the user marked as "not a place" for this post. Optional, additive.
+  skippedCandidateIds?: string[];
+  // The user finished choosing places from this post.
+  reviewed?: boolean;
 };
 export type ImportedPlace = Place & {
   sourcePostIds: string[];
   address?: string;
   googlePlaceId?: string;
+  // The Google Maps link the user pasted when confirming, kept as provenance.
+  mapsUrl?: string;
+  // Extracted candidate ids this place was saved from (survives renames).
+  sourceCandidateIds?: string[];
   matchStatus: "needs_confirmation" | "confirmed";
 };
 export function tripPlaces(trip?: Trip): (Place | ImportedPlace)[] {

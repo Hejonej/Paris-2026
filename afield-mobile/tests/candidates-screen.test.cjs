@@ -63,6 +63,18 @@ function harness(params, initialRaw = null, options = {}) {
     fontScale: 1,
   });
   native.Platform = { OS: "ios" };
+  const appStateListeners = [];
+  native.AppState = {
+    currentState: "active",
+    addEventListener: (type, listener) => {
+      appStateListeners.push(listener);
+      return {
+        remove: () =>
+          appStateListeners.splice(appStateListeners.indexOf(listener), 1),
+      };
+    },
+  };
+  const clipboardReads = [];
   native.StyleSheet = { create: (x) => x };
   native.Alert = { alert: () => {} };
   native.Linking = {
@@ -101,6 +113,15 @@ function harness(params, initialRaw = null, options = {}) {
             },
           },
           __esModule: true,
+        };
+      if (name === "expo-clipboard")
+        return {
+          hasStringAsync: async () => !!options.clipboardText,
+          hasUrlAsync: async () => false,
+          getStringAsync: async () => {
+            clipboardReads.push(options.clipboardText || "");
+            return options.clipboardText || "";
+          },
         };
       if (name === "expo-haptics")
         return {
@@ -224,6 +245,11 @@ function harness(params, initialRaw = null, options = {}) {
     navigation,
     openedUrls,
     headerOptions,
+    clipboardReads,
+    setClipboard: (text) => {
+      options.clipboardText = text;
+    },
+    returnToApp: () => appStateListeners.slice().forEach((l) => l("active")),
   };
 }
 function tapText(view, text) {
@@ -1330,7 +1356,7 @@ test("imported-post landing makes choosing a place primary and skips already rev
   await act(async () => view.tree.unmount());
 });
 
-test("ten imported posts resume as nine remaining after one is scheduled, while all stays available", async () => {
+test("ten imported posts resume as nine remaining once one post's places are confirmed, without requiring scheduling", async () => {
   const seed = harness({ tripId: "paris" });
   const base = await mountScreen(
     seed,
@@ -1369,6 +1395,7 @@ test("ten imported posts resume as nine remaining after one is scheduled, while 
   // Saving alone leaves all ten posts pending.
   const progress = seed.load("src/inspirationProgress.ts").inspirationProgress;
   assert.equal(progress(base.store.trips[0]).pendingPosts.length, 10);
+  // A confirmed address finishes the post; scheduling is a separate step.
   await act(async () =>
     base.store.confirmPlace("paris", place.id, {
       name: place.name,
@@ -1376,7 +1403,11 @@ test("ten imported posts resume as nine remaining after one is scheduled, while 
       address: "Test Street",
     }),
   );
-  assert.equal(progress(base.store.trips[0]).pendingPosts.length, 10);
+  assert.equal(progress(base.store.trips[0]).pendingPosts.length, 9);
+  assert.equal(
+    JSON.stringify(base.store.trips[0].days).includes(place.id),
+    false,
+  );
   await act(async () =>
     base.store.place("paris", place.id, place.name, "2026-11-14", "11:00"),
   );
@@ -2726,4 +2757,244 @@ test("arrival-day hotel preference and confirmed luggage storage save with the s
     true,
   );
   await act(async () => resumed.tree.unmount());
+});
+
+test("multi-place post: batch save, numbered Maps→paste→save steps, then the next unconfirmed place in the same post", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(
+    seed,
+    "src/app/trip/[tripId]/(tabs)/candidates.tsx",
+  );
+  const names = ["Cafe One", "Bakery Two", "Shop Three"];
+  await act(async () =>
+    base.store.importInstagram("paris", [
+      {
+        id: "multi",
+        url: "https://instagram.com/p/MultiPlace01/",
+        name: "Six places in Marais",
+        caption: names.join("\n") + "\nFollow me",
+        owner: "",
+        username: "",
+        collection: "Test",
+        category: "맛집·카페",
+        candidates: names.map((name, i) => ({
+          id: `c${i}`,
+          name,
+          kind: "caption",
+          confidence: "medium",
+        })),
+      },
+      {
+        id: "other",
+        url: "https://instagram.com/p/OtherPost01/",
+        name: "Second post",
+        caption: "Gallery Four",
+        owner: "",
+        username: "",
+        collection: "Test",
+        category: "전시·공연",
+        candidates: [
+          {
+            id: "g",
+            name: "Gallery Four",
+            kind: "caption",
+            confidence: "medium",
+          },
+        ],
+      },
+    ]),
+  );
+  const [post, other] = base.store.trips[0].inspirations;
+  const daysBefore = JSON.stringify(base.store.trips[0].days);
+  const raw0 = seed.raw;
+  await act(async () => base.tree.unmount());
+
+  // Post page: one name is not a place, the rest are saved in one go.
+  const hp = harness({ tripId: "paris", postId: post.id }, raw0);
+  const postView = await mountScreen(
+    hp,
+    "src/app/trip/[tripId]/inspiration/[postId].tsx",
+  );
+  await act(async () => tapText(postView, "장소 아님"));
+  assert.equal(
+    JSON.stringify(postView.store.trips[0].inspirations[0].skippedCandidateIds),
+    JSON.stringify(["c0"]),
+  );
+  assert.ok(words(postView.tree).includes("장소 아님 1개 보기"));
+  // Two remain: select both and keep them as candidates without a detour.
+  for (const box of postView.tree.root.findAll(
+    (n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox",
+  ))
+    await act(async () => box.props.onPress());
+  await act(async () => tapText(postView, "2곳 후보로만 저장 · 주소는 나중에"));
+  let trip = postView.store.trips[0];
+  assert.equal(trip.importedPlaces.length, 2);
+  assert.ok(
+    trip.importedPlaces.every((p) => p.matchStatus === "needs_confirmation"),
+  );
+  assert.equal(hp.navigation.length, 0);
+  assert.equal(JSON.stringify(trip.days), daysBefore);
+  // The post now offers continuing address checks, not scheduling.
+  assert.ok(
+    words(postView.tree).includes("주소 확인 이어가기 · Bakery Two 외 1곳 →"),
+  );
+  assert.equal(words(postView.tree).includes("일정에 추가"), false);
+  await act(async () =>
+    tapText(postView, "주소 확인 이어가기 · Bakery Two 외 1곳 →"),
+  );
+  const target = hp.navigation.at(-1).params;
+  assert.equal(target.postId, post.id);
+  const first = trip.importedPlaces.find((p) => p.id === target.placeId);
+  assert.equal(first.name, "Bakery Two");
+  const raw1 = hp.raw;
+  await act(async () => postView.tree.unmount());
+
+  // Place page: step 1 opens Maps, returning highlights step 2, paste fills
+  // the fields but saves nothing until step 3.
+  const h = harness(target, raw1, {
+    clipboardText:
+      "Bakery Two Marais\n12 Rue de Bretagne, 75003 Paris, France\nhttps://maps.app.goo.gl/Bk2?g_st=ic",
+  });
+  const view = await mountScreen(
+    h,
+    "src/app/trip/[tripId]/place/[placeId].tsx",
+  );
+  assert.ok(words(view.tree).includes("게시물 장소 0/2 주소 확인"));
+  const stepLabel = (n) =>
+    view.tree.root.findAll(
+      (x) =>
+        x.type === "View" &&
+        typeof x.props.accessibilityLabel === "string" &&
+        x.props.accessibilityLabel.startsWith(`${n}단계`),
+    )[0].props.accessibilityLabel;
+  assert.equal(stepLabel(1), "1단계 Google Maps에서 장소 찾기");
+  assert.equal(stepLabel(2), "2단계 주소 붙여넣기");
+  assert.equal(h.clipboardReads.length, 0);
+  await act(async () => tapText(view, "Google Maps에서 주소 확인 ↗"));
+  assert.ok(h.openedUrls.at(-1).includes("google.com/maps/search"));
+  assert.equal(stepLabel(1), "1단계 Google Maps에서 장소 찾기 완료");
+  await act(async () => h.returnToApp());
+  await act(async () => new Promise((r) => setTimeout(r, 0)));
+  // Returning only checks that text exists; it is not read yet.
+  assert.equal(h.clipboardReads.length, 0);
+  assert.ok(
+    words(view.tree).includes("Google Maps에서 복사한 내용을 붙여넣을까요?"),
+  );
+  await act(async () => tapText(view, "복사한 주소 붙여넣기"));
+  assert.equal(h.clipboardReads.length, 1);
+  const input = (label) =>
+    view.tree.root
+      .findAllByType("TextInput")
+      .find((n) => n.props.accessibilityLabel === label);
+  assert.equal(input("확인할 장소 이름").props.value, "Bakery Two Marais");
+  assert.equal(
+    input("확인할 지도 검색어").props.value,
+    "12 Rue de Bretagne, 75003 Paris, France",
+  );
+  assert.equal(stepLabel(2), "2단계 주소 붙여넣기 완료");
+  assert.equal(
+    view.store.trips[0].importedPlaces.find((p) => p.id === first.id)
+      .matchStatus,
+    "needs_confirmation",
+  );
+  await act(async () => tapText(view, "이 주소로 가고 싶은 곳에 저장"));
+  trip = view.store.trips[0];
+  const saved = trip.importedPlaces.find((p) => p.id === first.id);
+  assert.equal(saved.matchStatus, "confirmed");
+  assert.equal(saved.query, "12 Rue de Bretagne, 75003 Paris, France");
+  assert.equal(saved.mapsUrl, "https://maps.app.goo.gl/Bk2?g_st=ic");
+  assert.equal(JSON.stringify(saved.sourcePostIds), JSON.stringify([post.id]));
+  assert.equal(JSON.stringify(trip.days), daysBefore);
+  // Next step is the other unconfirmed place of the same post.
+  const nextTitle = "다음 장소 · Shop Three 주소 확인 →";
+  assert.ok(words(view.tree).includes(nextTitle));
+  // Scheduling stays available but is never the primary action.
+  const scheduleButton = view.tree.root.findAll(
+    (n) => n.type === "Text" && n.children.includes("일정에 추가"),
+  )[0].parent;
+  // Secondary tone: outlined, not the filled primary button.
+  assert.ok(
+    JSON.stringify(scheduleButton.props.style({ pressed: false })).includes(
+      '"borderWidth":1',
+    ),
+  );
+  await act(async () => tapText(view, nextTitle));
+  const second = trip.importedPlaces.find((p) => p.name === "Shop Three");
+  assert.equal(h.navigation.at(-1).params.placeId, second.id);
+  assert.equal(h.navigation.at(-1).params.postId, post.id);
+  // Confirming the last place finishes the post and moves to the next post.
+  await act(async () =>
+    view.store.confirmPlace("paris", second.id, {
+      name: "Shop Three",
+      query: "1 Rue X, Paris",
+      address: "1 Rue X, Paris",
+    }),
+  );
+  const progress = h.load("src/inspirationProgress.ts");
+  const p = progress.inspirationProgress(view.store.trips[0]);
+  assert.equal(p.donePostIds.has(post.id), true);
+  assert.equal(
+    JSON.stringify(p.pendingPosts.map((x) => x.id)),
+    JSON.stringify([other.id]),
+  );
+  const step = progress.nextStep(view.store.trips[0], post.id, second.id);
+  assert.equal(step.kind, "choose");
+  assert.equal(step.post.id, other.id);
+  assert.equal(step.samePost, false);
+  await act(async () => view.tree.unmount());
+});
+
+test("restoring a skipped name and finishing a post with no places are reversible state changes only", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(
+    seed,
+    "src/app/trip/[tripId]/(tabs)/candidates.tsx",
+  );
+  await act(async () =>
+    base.store.importInstagram("paris", [
+      {
+        id: "empty",
+        url: "https://instagram.com/p/EmptyPost01/",
+        name: "Mood only",
+        caption: "",
+        owner: "",
+        username: "",
+        collection: "Test",
+        category: "영감",
+        candidates: [
+          {
+            id: "x",
+            name: "Not A Place",
+            kind: "caption",
+            confidence: "medium",
+          },
+        ],
+      },
+    ]),
+  );
+  const post = base.store.trips[0].inspirations[0];
+  const raw = seed.raw;
+  await act(async () => base.tree.unmount());
+  const h = harness({ tripId: "paris", postId: post.id }, raw);
+  const view = await mountScreen(
+    h,
+    "src/app/trip/[tripId]/inspiration/[postId].tsx",
+  );
+  await act(async () => tapText(view, "나머지 1개는 장소 아님 · 고르기 완료"));
+  let saved = view.store.trips[0].inspirations[0];
+  assert.equal(saved.reviewed, true);
+  assert.equal(
+    JSON.stringify(saved.skippedCandidateIds),
+    JSON.stringify(["x"]),
+  );
+  assert.equal(saved.caption, "");
+  assert.equal(saved.url, post.url);
+  assert.ok(words(view.tree).includes("정리 완료"));
+  await act(async () => tapText(view, "장소 아님 1개 보기"));
+  await act(async () => tapText(view, "되돌리기"));
+  saved = view.store.trips[0].inspirations[0];
+  assert.equal(JSON.stringify(saved.skippedCandidateIds), JSON.stringify([]));
+  assert.equal(saved.reviewed, false);
+  assert.equal(view.store.trips[0].importedPlaces?.length || 0, 0);
+  await act(async () => view.tree.unmount());
 });
