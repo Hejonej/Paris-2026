@@ -98,6 +98,19 @@ export default function Chapters() {
             {message}
           </Text>
         )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="SNS에서 발견한 콘텐츠 보관함"
+          onPress={() => router.push("/inbox")}
+          style={{backgroundColor:ui.surface,borderWidth:1,borderColor:ui.line,borderRadius:10,paddingHorizontal:16,paddingVertical:16,marginBottom:18,flexDirection:"row",alignItems:"center",gap:12,minHeight:64}}
+        >
+          <Ionicons name="bookmark-outline" size={21} color={ui.ink}/>
+          <View style={{flex:1,gap:4}}>
+            <Text style={{fontSize:16,color:ui.ink,fontWeight:"700"}}>내 보관함</Text>
+            <Text style={{fontSize:13,color:ui.muted}}>공유한 링크와 메모를 여행 전에 모아두기</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={ui.muted}/>
+        </Pressable>
         <View style={styles.summary}>
           <Ionicons name="compass-outline" size={20} color={ui.accent} />
           <Text style={styles.summaryText}>
