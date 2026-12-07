@@ -1,4 +1,6 @@
 import { AppHeader } from "../appHeader";
+import { ShareInboxProvider } from "../shareInbox";
+import { ShareBridge } from "../shareBridge";
 import React from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -21,6 +23,7 @@ function Shell() {
     );
   return (
     <>
+      <ShareBridge />
       <StatusBar style="dark" />
       {!!error && (
         <Text
@@ -50,6 +53,7 @@ function Shell() {
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="inbox" options={{ title: "내 보관함" }} />
         <Stack.Screen
           name="chapters"
           options={{ title: "Afield", headerLeft: () => null }}
@@ -104,8 +108,10 @@ function Shell() {
 }
 export default function Root() {
   return (
-    <TripProvider>
-      <Shell />
-    </TripProvider>
+    <ShareInboxProvider>
+      <TripProvider>
+        <Shell />
+      </TripProvider>
+    </ShareInboxProvider>
   );
 }
