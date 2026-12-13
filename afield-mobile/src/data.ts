@@ -136,6 +136,8 @@ export type ImportedPlace = Place & {
   address?: string;
   googlePlaceId?: string;
   matchStatus: "needs_confirmation" | "confirmed";
+  // The user's own memo ("브런치는 주말만", "친구 추천"). Optional; older data has none.
+  note?: string;
 };
 export function tripPlaces(trip?: Trip): (Place | ImportedPlace)[] {
   return [

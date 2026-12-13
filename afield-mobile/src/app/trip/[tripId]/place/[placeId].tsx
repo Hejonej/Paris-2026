@@ -13,6 +13,7 @@ import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
 import { useTrips } from "../../../../store";
+import { placeNoteFromCaption } from "../../../../instagram";
 import { ui } from "../../../../theme";
 export default function Place() {
   const {
@@ -23,7 +24,8 @@ export default function Place() {
     addToDay,
   } = useTripParams();
   const router = useRouter();
-  const { trips, saveCandidate, place, confirmPlace } = useTrips();
+  const { trips, saveCandidate, place, confirmPlace, setPlaceNote } =
+    useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const info = tripPlaces(trip).find((p) => p.id === placeId);
   const [timing, setTiming] = useState<"ai" | "fixed">(
@@ -39,11 +41,18 @@ export default function Place() {
   const [justSaved, setJustSaved] = useState(false);
   const [manualName, setManualName] = useState(info?.name || "");
   const [manualQuery, setManualQuery] = useState(info?.query || "");
+  const savedNote = info && "note" in info ? info.note || "" : "";
+  const [note, setNote] = useState(savedNote);
+  const [noteOpen, setNoteOpen] = useState(false);
   useEffect(() => {
     if (info) {
       setManualName(info.name);
       setManualQuery(info.query);
     }
+  }, [info?.id]);
+  // The memo draft: the saved memo, else the post's own words (data may load after first render).
+  useEffect(() => {
+    if (info && !note) setNote(savedNote || suggestedNote());
   }, [info?.id]);
   if (!info || !trip)
     return (
@@ -63,6 +72,10 @@ export default function Place() {
   const sources = imported
     ? trip.inspirations?.filter((p) => info.sourcePostIds.includes(p.id)) || []
     : [];
+  const suggestedNote = () => {
+    const from = sources.find((p) => p.caption.trim());
+    return from ? placeNoteFromCaption(from.caption, info!.name) : "";
+  };
   function accept(details: {
     name: string;
     query: string;
@@ -71,6 +84,7 @@ export default function Place() {
   }) {
     const result = confirmPlace(tripId, placeId, details);
     setMessage(result.message);
+    if (result.ok && note.trim() !== savedNote) setPlaceNote(tripId, placeId, note);
     if (result.ok) {
       setManualName(details.name);
       setManualQuery(details.query);
@@ -126,6 +140,16 @@ export default function Place() {
         value={manualName}
         onChangeText={setManualName}
         maxLength={80}
+      />
+      <Label>메모·설명</Label>
+      <Field
+        accessibilityLabel="장소 메모"
+        placeholder="게시물 설명이나 메모 · 예: 친구 추천, 주말 브런치만"
+        value={note}
+        onChangeText={setNote}
+        multiline
+        maxLength={1000}
+        style={{ minHeight: 72, textAlignVertical: "top" }}
       />
       <Label>주소 붙여넣기</Label>
       <Field
@@ -198,6 +222,74 @@ export default function Place() {
       >
         {placeText(info.name)}
       </Text>
+      {imported && confirmed && !addressOpen && (
+        <View style={{ marginTop: -8, marginBottom: 16 }}>
+          {noteOpen ? (
+            <>
+              <Field
+                accessibilityLabel="장소 메모"
+                placeholder="메모 · 예: 친구 추천, 주말 브런치만, 2층 창가"
+                value={note}
+                onChangeText={setNote}
+                multiline
+                autoFocus
+                maxLength={1000}
+                style={{ minHeight: 72, textAlignVertical: "top", marginBottom: 4 }}
+              />
+              <View style={{ flexDirection: "row", gap: 20 }}>
+                <Action
+                  title="메모 저장"
+                  tone="link"
+                  onPress={() => {
+                    const r = setPlaceNote(tripId, placeId, note);
+                    setMessage(r.message);
+                    if (r.ok) setNoteOpen(false);
+                  }}
+                />
+                <Action
+                  title="취소"
+                  tone="link"
+                  onPress={() => {
+                    setNote(savedNote);
+                    setNoteOpen(false);
+                  }}
+                />
+              </View>
+            </>
+          ) : savedNote ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`메모: ${savedNote}. 눌러서 수정`}
+              onPress={() => {
+                setNote(savedNote);
+                setNoteOpen(true);
+              }}
+            >
+              <Text
+                selectable
+                style={{ fontSize: 15, lineHeight: 22, color: ui.ink }}
+              >
+                {savedNote}
+              </Text>
+              <Text style={{ fontSize: 13, color: ui.blue, marginTop: 4 }}>
+                메모 수정
+              </Text>
+            </Pressable>
+          ) : (
+            <Action
+              title="＋ 메모·설명 추가"
+              tone="link"
+              onPress={() => {
+                // Places saved before memos existed: start from the post's own words.
+                const from = sources.find((p) => p.caption.trim());
+                if (!note && from)
+                  setNote(placeNoteFromCaption(from.caption, info.name));
+                setNoteOpen(true);
+              }}
+            />
+          )}
+        </View>
+      )}
       {confirmed ? (
         <View
           style={{

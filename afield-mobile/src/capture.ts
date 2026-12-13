@@ -142,7 +142,7 @@ export function addCapturePost(trips: Trip[], tripId: string, post: InspirationP
 
 // --- Extraction service contract (server: POST /extract-places) ---
 export type ExtractImage = { id: string; mediaType: "image/jpeg"; data: string; frameAtMs?: number };
-export function buildExtractPayload(trip: Trip, post: InspirationPost, images: ExtractImage[]) {
+export function buildExtractPayload(trip: Pick<Trip, "city" | "country">, post: InspirationPost, images: ExtractImage[]) {
   return {
     mode: "screen_place_candidates",
     trip: { city: trip.city, country: trip.country || "" },
@@ -187,17 +187,12 @@ export function normalizeExtraction(raw: unknown, mediaIds: string[]): Extractio
   }
   return { candidates: out, screenText: clip(data.screenText, 20000) };
 }
-export function applyExtraction(
-  trips: Trip[],
-  tripId: string,
-  postId: string,
-  outcome:
-    | { ok: true; result: ExtractionResult; at: string }
-    | { ok: false; status: "failed" | "unavailable"; message: string; at: string },
-) {
-  const trip = trips.find((t) => t.id === tripId);
-  const post = trip?.inspirations?.find((p) => p.id === postId);
-  if (!trip || !post?.capture) return { trips, ok: false, added: 0, message: "캡처를 찾을 수 없어요." };
+export type ExtractionOutcome =
+  | { ok: true; result: ExtractionResult; at: string }
+  | { ok: false; status: "failed" | "unavailable"; message: string; at: string };
+// Merges an extraction outcome into one post. Shared by trip posts and the global share inbox.
+export function mergeExtraction(post: InspirationPost, outcome: ExtractionOutcome) {
+  if (!post.capture) return { post, added: 0 };
   let candidates = post.candidates;
   let added = 0;
   let capture: CaptureSource;
@@ -217,22 +212,34 @@ export function applyExtraction(
       extraction: { status: outcome.status, at: outcome.at, message: outcome.message.slice(0, 300) },
     };
   }
-  const message = outcome.ok
+  return { post: { ...post, candidates, capture }, added };
+}
+export function extractionMessage(outcome: ExtractionOutcome, added: number) {
+  return outcome.ok
     ? added
       ? `화면에서 장소 후보 ${added}개를 찾았어요. 실제 장소만 골라 주세요.`
       : "화면에서 새 장소 후보를 찾지 못했어요. 직접 추가할 수 있어요."
     : outcome.message;
+}
+export function applyExtraction(
+  trips: Trip[],
+  tripId: string,
+  postId: string,
+  outcome: ExtractionOutcome,
+) {
+  const trip = trips.find((t) => t.id === tripId);
+  const post = trip?.inspirations?.find((p) => p.id === postId);
+  if (!trip || !post?.capture) return { trips, ok: false, added: 0, message: "캡처를 찾을 수 없어요." };
+  const merged = mergeExtraction(post, outcome);
   return {
     ok: outcome.ok,
-    added,
-    message,
+    added: merged.added,
+    message: extractionMessage(outcome, merged.added),
     trips: trips.map((t) =>
       t.id === tripId
         ? {
             ...t,
-            inspirations: t.inspirations!.map((p) =>
-              p.id === postId ? { ...p, candidates, capture } : p,
-            ),
+            inspirations: t.inspirations!.map((p) => (p.id === postId ? merged.post : p)),
           }
         : t,
     ),

@@ -342,6 +342,45 @@ export function importPosts(
     ),
   };
 }
+// The post's own words about one place, used to pre-fill the editable memo when it is saved.
+// Prefers the caption lines around the place's name; otherwise the start of the caption.
+export function placeNoteFromCaption(
+  caption: string,
+  name: string,
+  otherNames: string[] = [],
+): string {
+  const clean = (l: string) =>
+    l
+      .replace(/https?:\/\/\S+/g, " ")
+      .replace(/#[^\s#]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const lines = repairText(caption || "")
+    .split("\n")
+    .map(clean)
+    .filter((l) => l.length > 0);
+  if (!lines.length) return "";
+  const k = key(name);
+  const others = otherNames.map(key).filter((o) => o && o !== k);
+  const has = (l: string, n: string) => n.length >= 2 && key(l).includes(n);
+  const at = k.length >= 2 ? lines.findIndex((l) => has(l, k)) : -1;
+  let note = "";
+  if (at >= 0) {
+    const part: string[] = [];
+    const own = lines[at]
+      .replace(/@[A-Za-z0-9._]+/g, "")
+      .replace(/^\s*\d{1,2}[.)]\s*/, "")
+      .trim();
+    if (key(own) !== k) part.push(own);
+    for (let i = at + 1; i < lines.length && part.length < 4; i++) {
+      if (others.some((o) => has(lines[i], o))) break;
+      part.push(lines[i]);
+    }
+    note = part.join("\n");
+  }
+  if (key(note).length < 4) note = lines.filter((l) => key(l) !== k).slice(0, 4).join("\n");
+  return note.length > 300 ? note.slice(0, 299).trimEnd() + "…" : note;
+}
 export function confirmCandidates(
   trips: Trip[],
   tripId: string,
@@ -355,6 +394,15 @@ export function confirmCandidates(
   let added = 0;
   let linked = 0;
   const placeIds: string[] = [];
+  // Boundaries for each place's memo: the other places picked from the same post. Unpicked
+  // caption lines (often the description itself) are not boundaries.
+  const chosenNames = (postId: string) => {
+    const post = trip.inspirations?.find((p) => p.id === postId);
+    return selections
+      .filter((x) => x.postId === postId)
+      .map((x) => post?.candidates.find((c) => c.id === x.candidateId)?.name || "")
+      .filter(Boolean);
+  };
   for (const selection of selections) {
     const post = trip.inspirations?.find((p) => p.id === selection.postId);
     const candidate = post?.candidates.find(
@@ -365,9 +413,18 @@ export function confirmCandidates(
     if (existing) {
       if (!placeIds.includes(existing.id)) placeIds.push(existing.id);
       if (!existing.sourcePostIds.includes(post.id)) {
+        const note =
+          existing.note ||
+          placeNoteFromCaption(
+            post.caption,
+            candidate.name,
+            chosenNames(post.id),
+          ) ||
+          undefined;
         custom[custom.indexOf(existing)] = {
           ...existing,
           sourcePostIds: [...existing.sourcePostIds, post.id],
+          ...(note ? { note } : {}),
         };
         linked++;
       }
@@ -389,6 +446,12 @@ export function confirmCandidates(
       sourcePostIds: [post.id],
       matchStatus: "needs_confirmation",
     };
+    const note = placeNoteFromCaption(
+      post.caption,
+      candidate.name,
+      chosenNames(post.id),
+    );
+    if (note) place.note = note;
     custom.push(place);
     placeIds.push(id);
     if (!ids.includes(id)) ids.push(id);
@@ -445,6 +508,34 @@ export function updateImportedPlace(
                     matchStatus: "confirmed" as const,
                   }
                 : p,
+            ),
+          }
+        : t,
+    ),
+  };
+}
+export function setPlaceNote(
+  trips: Trip[],
+  tripId: string,
+  placeId: string,
+  note: string,
+) {
+  const trip = trips.find((t) => t.id === tripId);
+  const place = trip?.importedPlaces?.find((p) => p.id === placeId);
+  if (!trip || !place)
+    return { trips, ok: false, message: "장소를 찾을 수 없어요." };
+  const clean = note.replace(/\r/g, "").trim();
+  if (clean.length > 1000)
+    return { trips, ok: false, message: "메모는 1000자까지 쓸 수 있어요." };
+  return {
+    ok: true,
+    message: clean ? "메모를 저장했어요." : "메모를 지웠어요.",
+    trips: trips.map((t) =>
+      t.id === tripId
+        ? {
+            ...t,
+            importedPlaces: t.importedPlaces!.map((p) =>
+              p.id === placeId ? { ...p, note: clean || undefined } : p,
             ),
           }
         : t,
