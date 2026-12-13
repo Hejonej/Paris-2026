@@ -4,6 +4,8 @@ import { planningRoutes } from "../../../liveRoutes";
 import { placeText } from "../../../placeText";
 import { Sheet } from "../../../sheet";
 import { AirportField } from "../../../airportField";
+import { FlightImport } from "../../../flightImportUI";
+import { addFlights } from "../../../flightCapture";
 import { PlaceSearch } from "../../../placeSearch";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -1382,6 +1384,38 @@ export default function Plan() {
               중인 항공편은 보관만 하고, ‘이 항공편 사용’을 눌러야 계획에
               반영해요.
             </P>
+            <FlightImport
+              trip={trip}
+              onAdd={(picked) => {
+                const result = addFlights(
+                  c.flights,
+                  picked,
+                  new Set(trip.days.map((d) => d.date)),
+                  uid,
+                );
+                const next = { ...c, flights: result.flights };
+                const saved = store.savePlanning(tripId, next);
+                if (!saved.ok) {
+                  setError(saved.message);
+                  return;
+                }
+                setC(next);
+                setError("");
+                setMessage(
+                  [
+                    `항공편 ${result.added}개를 추가하고 저장했어요.`,
+                    result.pending
+                      ? `${result.pending}개는 여행 날짜 밖이라 ‘입력 중’으로 두었어요.`
+                      : "",
+                    result.skipped
+                      ? `이미 있는 ${result.skipped}개는 건너뛰었어요.`
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" "),
+                );
+              }}
+            />
             {c.flights.map((flight, index) => {
               const change = (field: string, value: string) =>
                 update(
