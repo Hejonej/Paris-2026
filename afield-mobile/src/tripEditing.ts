@@ -43,11 +43,20 @@ export function editTrip(
     return fail(
       `${excluded.map((d) => d.date.replaceAll("-", ".")).join(", ")}에 기존 일정이 있어요. 이 날짜를 포함하도록 여행 기간을 정해 주세요.`,
     );
+  // City segments follow the new dates: clipped to the range, dropped when outside it.
+  const segments = trip.segments
+    ?.map((s) => ({
+      ...s,
+      start: s.start < details.start ? details.start : s.start,
+      end: s.end > details.end ? details.end : s.end,
+    }))
+    .filter((s) => details.start && s.start <= s.end);
   const next = {
     ...trip,
     ...details,
     name: details.name.trim(),
-    city: details.city.trim(),
+    city: segments?.length ? segments[0].city : details.city.trim(),
+    segments: segments?.length ? segments : undefined,
     days: days.map((day) => trip.days.find((d) => d.date === day.date) || day),
   };
   return {

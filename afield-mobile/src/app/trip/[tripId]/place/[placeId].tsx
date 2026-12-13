@@ -1,4 +1,5 @@
 import { placeText } from "../../../../placeText";
+import { searchCities } from "../../../../segments";
 import React, { useEffect, useState } from "react";
 import { Text, View, FlatList, Pressable, Linking } from "react-native";
 import { useRouter } from "expo-router";
@@ -167,6 +168,7 @@ export default function Place() {
         <PlaceSearch
           city={trip.city}
           country={trip.country}
+          choices={searchCities(trip)}
           name={manualName}
           onSelect={accept}
         />

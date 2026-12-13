@@ -626,10 +626,12 @@ test("new trip supports Korean city search, auto country and a calendar period o
     fields.find((n) => n.props.label === "종료일").props.onChange("2027-02-01");
   });
   const submit = view.tree.root.findAll(
-    (n) => n.type === "Text" && n.children.includes("챕터 만들기"),
+    (n) => n.type === "Text" && n.children.includes("다음 · 항공편과 숙소"),
   )[0].parent;
   await act(async () => submit.props.onPress());
   const trip = view.store.trips.find((t) => t.name === "긴 여행");
+  assert.equal(h.navigation.at(-1).pathname, "/trip/[tripId]/plan");
+  assert.equal(h.navigation.at(-1).params.setup, "1");
   assert.equal(trip.city, "Paris");
   assert.equal(trip.country, "France");
   assert.equal(trip.days.length, 63);
@@ -2423,7 +2425,7 @@ test("airport autocomplete accepts Korean, English and codes; unfinished flights
   )[0];
   assert.ok(airport);
   await act(async () => airport.props.onPress());
-  await act(async () => tapText(v, "이 항공편 사용"));
+  await act(async () => tapText(v, "이 항공편 저장"));
   await act(async () => tapText(v, "＋ 돌아오는 항공편 추가"));
   await act(async () => tapText(v, "저장하고 장소 모으기"));
   const flights = v.store.trips[0].planning.flights;
@@ -2888,6 +2890,99 @@ test("share review screen lists candidates, saves to 내 보관함 and offers sc
   assert.match(words(second.tree), /스크린샷·화면 녹화 추가/);
   assert.match(words(second.tree), /SNS 페이지를 대신 열어 읽지 않아요/);
   await act(async () => second.tree.unmount());
+});
+test("planner flights: pasted booking text fills reviewed flights and saves them", async () => {
+  const clipboard = `1: 서울 - 파리 | 2026년 11월 11일
+23:55 ICN 인천국제공항 T1
+대한항공 KE901 | 일반석
+11월 12일
+06:20 CDG 파리 샤를드골 공항
+2: 파리 - 서울 | 2026년 11월 16일
+21:00 CDG 파리 샤를드골 공항
+대한항공 KE902
+11월 17일
+16:00 ICN 인천국제공항`;
+  const h = harness({ tripId: "paris" }, null, { clipboard });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
+  await act(async () => tapText(view, "예약 내역 글자 붙여넣기"));
+  await act(async () => tapText(view, "클립보드에서 붙여넣기"));
+  assert.ok(words(view.tree).includes("항공편 2개를 찾았어요"));
+  assert.ok(words(view.tree).includes("KE901 · ICN → CDG"));
+  await act(async () => tapText(view, "선택한 항공편 2개 추가"));
+  const flights = view.store.trips[0].planning.flights;
+  assert.equal(flights.length, 2);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(flights.map((f) => [f.kind, f.date, f.time, f.pending, f.query]))),
+    [
+      ["arrival", "2026-11-12", "06:20", false, "파리 샤를드골 공항 · CDG"],
+      ["departure", "2026-11-16", "21:00", false, "파리 샤를드골 공항 · CDG"],
+    ],
+  );
+  assert.ok(words(view.tree).includes("항공편 2개를 추가하고 저장했어요"));
+  await act(async () => view.tree.unmount());
+});
+test("planner flights: a mid-trip flight proposes city segments the traveler can save", async () => {
+  const clipboard = `2026년 11월 12일
+06:00 ICN 인천국제공항
+대한항공 KE901
+11:00 CDG 파리 샤를드골 공항
+2026년 11월 14일
+10:00 ORY 파리 오를리 공항
+에어프랑스 AF7700
+11:30 NCE 니스 공항
+2026년 11월 16일
+18:00 NCE 니스 공항
+22:00 ICN 인천국제공항`;
+  const h = harness({ tripId: "paris", setup: "1" }, null, { clipboard });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
+  assert.ok(words(view.tree).includes("항공편과 숙소를 입력할까요?"));
+  await act(async () => tapText(view, "예약 내역 글자 붙여넣기"));
+  await act(async () => tapText(view, "클립보드에서 붙여넣기"));
+  assert.ok(words(view.tree).includes("항공편 3개를 찾았어요"));
+  await act(async () => tapText(view, "선택한 항공편 3개 추가"));
+  const flights = view.store.trips[0].planning.flights;
+  assert.deepEqual(JSON.parse(JSON.stringify(flights.map((f) => f.kind))), ["arrival", "transfer", "departure"]);
+  assert.ok(words(view.tree).includes("항공편대로 도시 구간을 나눌까요?"));
+  await act(async () => tapText(view, "이대로 구간 저장"));
+  const t = view.store.trips[0];
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(t.segments.map((s) => [s.city, s.start, s.end]))),
+    [
+      ["Paris", "2026-11-12", "2026-11-14"],
+      ["Nice", "2026-11-14", "2026-11-16"],
+    ],
+  );
+  assert.equal(t.city, "Paris");
+  await act(async () => tapText(view, "나중에 입력하기"));
+  assert.equal(h.navigation.at(-1).pathname, "/trip/[tripId]");
+  await act(async () => view.tree.unmount());
+});
+test("saved flights show as boarding passes; kind changes and deletes save immediately", async () => {
+  const clipboard = `2026년 11월 12일\n06:00 ICN 인천국제공항\n대한항공 KE901\n11:00 CDG 파리 샤를드골 공항`;
+  const h = harness({ tripId: "paris" }, null, { clipboard });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
+  await act(async () => tapText(view, "예약 내역 글자 붙여넣기"));
+  await act(async () => tapText(view, "클립보드에서 붙여넣기"));
+  await act(async () => tapText(view, "선택한 항공편 1개 추가"));
+  const text = words(view.tree);
+  assert.ok(text.includes("BOARDING PASS"));
+  assert.ok(text.includes("KE901"));
+  assert.ok(text.includes("서울 인천") && text.includes("CDG"));
+  assert.equal(view.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "항공편 1 출발 공항").length, 0);
+  const radio = (label) => view.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityLabel === label)[0];
+  await act(async () => radio("KE901 여행 끝").props.onPress());
+  let f = view.store.trips[0].planning.flights[0];
+  assert.equal(f.kind, "departure");
+  assert.equal(f.date, "2026-11-12");
+  assert.equal(f.time, "06:00");
+  assert.ok(words(view.tree).includes("바꿔 저장했어요"));
+  await act(async () => tapText(view, "수정"));
+  assert.equal(view.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "항공편 1 출발 공항").length, 1);
+  await act(async () => tapText(view, "이 항공편 저장"));
+  assert.ok(words(view.tree).includes("계획에 저장했어요"));
+  await act(async () => radio("KE901 삭제").props.onPress());
+  assert.equal(view.store.trips[0].planning.flights.length, 0);
+  await act(async () => view.tree.unmount());
 });
 
 test("an imported place gets a pre-filled, editable memo under its name", async () => {

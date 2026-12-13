@@ -1,4 +1,5 @@
 import React from "react";
+import { cityLabel } from "../../../../segments";
 import { useRouter } from "expo-router";
 import { Text, Pressable, View, Image, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -29,7 +30,7 @@ export default function Home() {
   return <Page>
     <View style={styles.identity}>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={styles.kicker}>{trip.city} · {state}</Text>
+        <Text style={styles.kicker}>{cityLabel(trip)} · {state}</Text>
         <H>{trip.name}</H>
         <Text style={styles.meta}>{tripDates(trip)}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="여행 정보 수정" onPress={edit} style={styles.edit}><Text style={styles.textLink}>정보 수정 · 대표 사진 변경</Text></Pressable>

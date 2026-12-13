@@ -29,7 +29,9 @@ export type Flight = {
   arriveDate?: string;
   arriveTime?: string;
   id: string;
-  kind: "arrival" | "departure";
+  // transfer = a flight between two cities of the same chapter (e.g. Sydney → Shanghai):
+  // date/time/query describe its departure, arrive* / toAirport its arrival.
+  kind: "arrival" | "departure" | "transfer";
   date: string;
   time: string;
   query: string;
@@ -95,6 +97,32 @@ export const minutes = (time: string) =>
     : NaN;
 export const clock = (n: number) =>
   `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+// Planner view of the entered flights. A transfer flight blocks both sides: preparation before
+// its departure and arrival time after landing. Only real arrival/departure flights decide the
+// first and last usable day of the trip (isTransfer marks the halves of a transfer).
+export type TimedFlight = Flight & { kind: "arrival" | "departure"; isTransfer?: boolean };
+export function timedFlights(flights: Flight[]): TimedFlight[] {
+  return flights
+    .filter((f) => !f.pending)
+    .flatMap((f): TimedFlight[] => {
+      if (f.kind !== "transfer") return [f as TimedFlight];
+      const out: TimedFlight[] = [
+        { ...f, id: f.id + "-dep", kind: "departure", isTransfer: true },
+      ];
+      const arriveTime = f.arriveTime || "";
+      if (validDate(f.arriveDate || "") && Number.isFinite(minutes(arriveTime)))
+        out.push({
+          ...f,
+          id: f.id + "-arr",
+          kind: "arrival",
+          isTransfer: true,
+          date: f.arriveDate!,
+          time: arriveTime,
+          query: f.toAirport || f.query,
+        });
+      return out;
+    });
+}
 export function readyPlaces(trip: Trip) {
   return tripPlaces(trip).filter(
     (p) =>
@@ -218,7 +246,7 @@ export function validConditions(c: unknown): c is PlanningConditions {
         ].every(
           (v) => v === undefined || (typeof v === "string" && v.length <= 300),
         ) &&
-        ["arrival", "departure"].includes(f.kind) &&
+        ["arrival", "departure", "transfer"].includes(f.kind) &&
         validDate(f.date) &&
         Number.isFinite(minutes(f.time)) &&
         Number.isInteger(f.buffer) &&
@@ -424,20 +452,21 @@ export function dayBase(
         duration: Math.min(1440, t + duration) - Math.max(0, t),
       });
   };
-  const arrivalDates = c.flights
-    .filter((f) => !f.pending)
+  const flights = timedFlights(c.flights);
+  const arrivalDates = flights
+    .filter((f) => !f.isTransfer)
     .filter((f) => f.kind === "arrival")
     .map((f) => f.date)
     .sort();
-  const departureDates = c.flights
-    .filter((f) => !f.pending)
+  const departureDates = flights
+    .filter((f) => !f.isTransfer)
     .filter((f) => f.kind === "departure")
     .map((f) => f.date)
     .sort();
   if (arrivalDates.length && date < arrivalDates[0]) end = 0;
   if (departureDates.length && date > departureDates[departureDates.length - 1])
     end = 0;
-  c.flights
+  flights
     .filter((f) => !f.pending)
     .forEach((f) => {
       const absolute = stamp(f.date, f.time);
@@ -445,7 +474,11 @@ export function dayBase(
       const a = f.kind === "arrival" ? t : t - f.buffer;
       const b = f.kind === "arrival" ? t + f.buffer : t + 30;
       if (f.kind === "arrival" && f.date === date) start = Math.max(start, b);
-      if (f.kind === "departure" && f.date === date) end = Math.min(end, a);
+      // A same-day transfer leaves one usable window: the evening in the new city.
+      const sameDayTransfer =
+        f.isTransfer && f.kind === "departure" && (f.arriveDate || f.date) === date;
+      if (f.kind === "departure" && f.date === date && !sameDayTransfer)
+        end = Math.min(end, a);
       if (a < 1440 && b > 0) {
         if (f.kind === "arrival" && f.date < date) start = Math.max(start, b);
         if (f.kind === "departure" && f.date > date) end = Math.min(end, a);
@@ -470,7 +503,7 @@ export function dayBase(
   c.stays.forEach((stay) => {
     let checkIn = stamp(stay.checkIn, stay.inTime);
     let checkOut = stamp(stay.checkOut, stay.outTime);
-    const arrival = c.flights
+    const arrival = flights
       .filter((f) => !f.pending)
       .filter(
         (f) =>
@@ -479,7 +512,7 @@ export function dayBase(
           f.date < stay.checkOut,
       )
       .sort((a, b) => stamp(a.date, a.time) - stamp(b.date, b.time))[0];
-    const departure = c.flights
+    const departure = flights
       .filter((f) => !f.pending)
       .filter((f) => f.kind === "departure" && f.date === stay.checkOut)
       .sort((a, b) => stamp(a.date, a.time) - stamp(b.date, b.time))[0];
@@ -711,19 +744,19 @@ export function dayBase(
     anchors,
     issues,
     hardIssues,
-    origin: c.flights
+    origin: flights
       .filter((f) => !f.pending)
       .some((f) => f.kind === "arrival" && f.date === date)
       ? {
           name: "도착 공항",
-          query: c.flights
+          query: flights
             .filter((f) => !f.pending)
             .find((f) => f.kind === "arrival" && f.date === date)!.query,
         }
       : origin
         ? { name: origin.name, query: origin.query }
         : undefined,
-    destination: c.flights
+    destination: flights
       .filter((f) => !f.pending)
       .some(
         (f) =>
@@ -733,7 +766,7 @@ export function dayBase(
       )
       ? {
           name: "출발 공항",
-          query: c.flights
+          query: flights
             .filter((f) => !f.pending)
             .find(
               (f) =>

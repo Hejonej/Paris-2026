@@ -962,3 +962,44 @@ test("unverified airport-to-hotel transit is disclosed and cannot be applied wit
     true,
   );
 });
+test("a transfer flight blocks preparation and landing but not the days after it", () => {
+  const t = trip();
+  t.end = "2027-02-05";
+  t.days = ["01", "02", "03", "04", "05"].map((d) => ({ date: "2027-02-" + d, items: [] }));
+  t.planning.start = "09:00";
+  t.planning.end = "20:00";
+  const mid = t.days[2].date;
+  t.planning.flights = [
+    {
+      id: "move",
+      kind: "transfer",
+      date: mid,
+      time: "09:20",
+      departDate: mid,
+      departTime: "09:20",
+      arriveDate: mid,
+      arriveTime: "12:50",
+      fromAirport: "Paris CDG",
+      toAirport: "Nice NCE",
+      query: "Paris CDG",
+      buffer: 120,
+    },
+  ];
+  assert.equal(planner.validConditions(t.planning), true);
+  const day = planner.dayBase(t, t.planning, mid);
+  assert.equal(day.start, 14 * 60 + 50);
+  assert.equal(day.end, 20 * 60);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(day.anchors.filter((r) => r.kind === "flight").map((r) => r.name))),
+    ["출발 준비 · 09:20 항공편", "도착 · 12:50 항공편"],
+  );
+  // Days after a transfer stay open (only a real departure ends the trip), and before it too.
+  assert.equal(planner.dayBase(t, t.planning, t.end).end, 20 * 60);
+  assert.equal(planner.dayBase(t, t.planning, t.start).start, 9 * 60);
+  // Overnight transfer: the departure day ends before the airport, the next day starts after landing.
+  t.planning.flights[0] = { ...t.planning.flights[0], time: "21:00", departTime: "21:00", arriveDate: t.days[3].date, arriveTime: "07:00" };
+  assert.equal(planner.dayBase(t, t.planning, mid).end, 19 * 60);
+  assert.equal(planner.dayBase(t, t.planning, t.days[3].date).start, 9 * 60);
+  t.planning.flights[0].arriveTime = "08:30";
+  assert.equal(planner.dayBase(t, t.planning, t.days[3].date).start, 10 * 60 + 30);
+});

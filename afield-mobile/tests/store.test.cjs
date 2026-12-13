@@ -53,7 +53,10 @@ function moduleFor(path, storage) {
                                 ? moduleFor("src/tripEditing.ts", storage)
                                 : name === "./planning"
                                   ? moduleFor("src/planning.ts", storage)
-                                  : require(name);
+                                  : /^\.\/[A-Za-z]+$/.test(name) &&
+                                      fs.existsSync("src/" + name.slice(2) + ".ts")
+                                    ? moduleFor("src/" + name.slice(2) + ".ts", storage)
+                                    : require(name);
   vm.runInNewContext(source, {
     exports: module.exports,
     module,
