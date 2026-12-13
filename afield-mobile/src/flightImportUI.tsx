@@ -9,6 +9,11 @@ import { requestFlightExtraction } from "./flightExtraction";
 import { defaultKind, flightSummary, parseFlightText } from "./flightCapture";
 import type { FlightCandidate, FlightKind } from "./flightCapture";
 
+export const KIND_LABEL: Record<FlightKind, string> = {
+  arrival: "여행 시작 · 도착",
+  transfer: "도시 이동",
+  departure: "여행 끝 · 출발",
+};
 type Row = { flight: FlightCandidate; kind: FlightKind; on: boolean };
 
 // Booking screenshot (AI Worker) or pasted booking text (local parser) → reviewed flights.
@@ -27,7 +32,7 @@ export function FlightImport({
   const [text, setText] = useState("");
   const year = Number(trip.start.slice(0, 4)) || new Date().getFullYear();
   const show = (found: FlightCandidate[], source: string) => {
-    setRows(found.map((flight) => ({ flight, kind: defaultKind(flight, trip), on: true })));
+    setRows(found.map((flight, i) => ({ flight, kind: defaultKind(flight, trip, i, found.length), on: true })));
     setNote(
       found.length
         ? `${source}에서 항공편 ${found.length}개를 찾았어요. 확인하고 추가해 주세요.`
@@ -121,8 +126,8 @@ export function FlightImport({
                 </Text>
               </View>
             </Pressable>
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 8, marginLeft: 28 }}>
-              {(["arrival", "departure"] as const).map((k) => (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8, marginLeft: 28 }}>
+              {(["arrival", "transfer", "departure"] as const).map((k) => (
                 <Pressable
                   key={k}
                   accessibilityRole="radio"
@@ -138,7 +143,7 @@ export function FlightImport({
                   }}
                 >
                   <Text style={{ fontSize: 13, color: row.kind === k ? "#fff" : ui.muted }}>
-                    {k === "arrival" ? "여행지 도착" : "여행지 출발"}
+                    {KIND_LABEL[k]}
                   </Text>
                 </Pressable>
               ))}

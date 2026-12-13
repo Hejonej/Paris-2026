@@ -173,6 +173,22 @@ export const airports: string[][] = [
     "로스앤젤레스 LA",
     "USA",
   ],
+  ["SYD", "Sydney Kingsford Smith Airport", "시드니 킹스포드 스미스 공항", "Sydney", "시드니", "Australia"],
+  ["MEL", "Melbourne Airport", "멜버른 공항", "Melbourne", "멜버른", "Australia"],
+  ["BNE", "Brisbane Airport", "브리즈번 공항", "Brisbane", "브리즈번", "Australia"],
+  ["PVG", "Shanghai Pudong International Airport", "상하이 푸둥국제공항", "Shanghai", "상하이", "China"],
+  ["SHA", "Shanghai Hongqiao International Airport", "상하이 훙차오국제공항", "Shanghai", "상하이", "China"],
+  ["PEK", "Beijing Capital International Airport", "베이징 서우두국제공항", "Beijing", "베이징", "China"],
+  ["PKX", "Beijing Daxing International Airport", "베이징 다싱국제공항", "Beijing", "베이징", "China"],
+  ["HKG", "Hong Kong International Airport", "홍콩국제공항", "Hong Kong", "홍콩", "Hong Kong"],
+  ["TPE", "Taiwan Taoyuan International Airport", "타이베이 타오위안국제공항", "Taipei", "타이베이", "Taiwan"],
+  ["BKK", "Suvarnabhumi Airport", "방콕 수완나품 공항", "Bangkok", "방콕", "Thailand"],
+  ["SIN", "Singapore Changi Airport", "싱가포르 창이 공항", "Singapore", "싱가포르", "Singapore"],
+  ["KIX", "Kansai International Airport", "간사이국제공항", "Osaka", "오사카", "Japan"],
+  ["FUK", "Fukuoka Airport", "후쿠오카 공항", "Fukuoka", "후쿠오카", "Japan"],
+  ["PUS", "Gimhae International Airport", "김해국제공항", "Busan", "부산", "South Korea"],
+  ["CJU", "Jeju International Airport", "제주국제공항", "Jeju", "제주", "South Korea"],
+  ["DXB", "Dubai International Airport", "두바이국제공항", "Dubai", "두바이", "United Arab Emirates"],
 ];
 export function searchAirports(query: string) {
   const q = query.trim().toLowerCase();

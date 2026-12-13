@@ -186,10 +186,19 @@ export function airportLabel(code: string, name: string) {
   return name ? `${name} · ${code}` : code;
 }
 
-// Arrival = lands at the trip (blocks the morning); departure = leaves at the end (blocks the
-// evening). A flight on or after the trip's last day is a departure; earlier ones are arrivals.
-export function defaultKind(f: FlightCandidate, trip: { start: string; end: string }): FlightKind {
-  return f.departDate >= trip.end ? "departure" : "arrival";
+// arrival = lands at the start of the trip, departure = leaves at the end, transfer = moves
+// between cities in the middle (blocks both the time before departure and after landing).
+export function defaultKind(
+  f: FlightCandidate,
+  trip: { start: string; end: string },
+  index = 0,
+  count = 1,
+): FlightKind {
+  if (!trip.start || !trip.end)
+    return index === 0 ? "arrival" : index === count - 1 ? "departure" : "transfer";
+  if (f.departDate < trip.start || f.arriveDate <= trip.start) return "arrival";
+  if (f.departDate >= trip.end) return "departure";
+  return "transfer";
 }
 
 export function toFlight(
@@ -200,7 +209,8 @@ export function toFlight(
 ): Flight {
   const fromAirport = airportLabel(f.fromCode, f.fromName);
   const toAirport = airportLabel(f.toCode, f.toName);
-  const date = kind === "arrival" ? f.arriveDate : f.departDate;
+  const landing = kind === "arrival";
+  const date = landing ? f.arriveDate : f.departDate;
   return {
     id,
     kind,
@@ -213,8 +223,8 @@ export function toFlight(
     arriveDate: f.arriveDate,
     arriveTime: f.arriveTime,
     date,
-    time: kind === "arrival" ? f.arriveTime : f.departTime,
-    query: kind === "arrival" ? toAirport : fromAirport,
+    time: landing ? f.arriveTime : f.departTime,
+    query: landing ? toAirport : fromAirport,
     buffer: 120,
     // Outside the trip's dates the planner would reject it, so it is kept as "입력 중".
     pending: !tripDates.has(date),

@@ -1,4 +1,5 @@
 import { dayVisits, visitEligible } from "../../../../visits";
+import { cityLabel } from "../../../../segments";
 import { Sheet } from "../../../../sheet";
 import { lockReason } from "../../../../manualEditing";
 import { RouteTime } from "../../../../routeTimeUI";
@@ -6,7 +7,7 @@ import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
-import { routeMode } from "../../../../planner";
+import { routeMode, timedFlights } from "../../../../planner";
 import { inspirationProgress } from "../../../../inspirationProgress";
 import { ActivityButton } from "../../../../activityUI";
 import { entryActivity } from "../../../../activities";
@@ -96,8 +97,8 @@ export default function Itinerary() {
           .map((_, i) => journeyStop(trip, day, i))
           .filter((stop) => !!stop.location)
       : [];
-  const arrivalFlight = trip?.planning?.flights
-    .filter((f) => !f.pending && f.kind === "arrival" && f.date === day?.date)
+  const arrivalFlight = timedFlights(trip?.planning?.flights || [])
+    .filter((f) => f.kind === "arrival" && f.date === day?.date)
     .sort((a, b) => a.time.localeCompare(b.time))[0];
   const arrivalEntry =
     arrivalFlight &&
@@ -140,7 +141,7 @@ export default function Itinerary() {
     <Page stickyHeaderIndices={[1]}>
       <View style={{ paddingBottom: 12 }}>
         <Label>
-          {trip?.city} · {trip?.days.length || 0}일의 여행
+          {trip ? cityLabel(trip) : ""} · {trip?.days.length || 0}일의 여행
         </Label>
         <View
           style={{

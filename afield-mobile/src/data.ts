@@ -62,10 +62,22 @@ export type Trip = {
   start: string;
   end: string;
   country?: string;
+  // Cities by date within one chapter (e.g. Sydney 12/19–12/30, Shanghai 12/30–1/5).
+  // Absent on older chapters: the whole chapter is trip.city. When present, trip.city
+  // mirrors the first segment so older code paths keep a sensible single city.
+  segments?: TripSegment[];
   inspirations?: InspirationPost[];
   importedPlaces?: ImportedPlace[];
   days: Day[];
   candidates: string[];
+};
+export type TripSegment = {
+  id: string;
+  city: string;
+  country?: string;
+  // Inclusive local dates. Neighbouring segments may share the travel day.
+  start: string;
+  end: string;
 };
 export type Place = {
   id: string;

@@ -626,10 +626,12 @@ test("new trip supports Korean city search, auto country and a calendar period o
     fields.find((n) => n.props.label === "종료일").props.onChange("2027-02-01");
   });
   const submit = view.tree.root.findAll(
-    (n) => n.type === "Text" && n.children.includes("챕터 만들기"),
+    (n) => n.type === "Text" && n.children.includes("다음 · 항공편과 숙소"),
   )[0].parent;
   await act(async () => submit.props.onPress());
   const trip = view.store.trips.find((t) => t.name === "긴 여행");
+  assert.equal(h.navigation.at(-1).pathname, "/trip/[tripId]/plan");
+  assert.equal(h.navigation.at(-1).params.setup, "1");
   assert.equal(trip.city, "Paris");
   assert.equal(trip.country, "France");
   assert.equal(trip.days.length, 63);
@@ -2917,5 +2919,41 @@ test("planner flights: pasted booking text fills reviewed flights and saves them
     ],
   );
   assert.ok(words(view.tree).includes("항공편 2개를 추가하고 저장했어요"));
+  await act(async () => view.tree.unmount());
+});
+test("planner flights: a mid-trip flight proposes city segments the traveler can save", async () => {
+  const clipboard = `2026년 11월 12일
+06:00 ICN 인천국제공항
+대한항공 KE901
+11:00 CDG 파리 샤를드골 공항
+2026년 11월 14일
+10:00 ORY 파리 오를리 공항
+에어프랑스 AF7700
+11:30 NCE 니스 공항
+2026년 11월 16일
+18:00 NCE 니스 공항
+22:00 ICN 인천국제공항`;
+  const h = harness({ tripId: "paris", setup: "1" }, null, { clipboard });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
+  assert.ok(words(view.tree).includes("항공편과 숙소를 입력할까요?"));
+  await act(async () => tapText(view, "예약 내역 글자 붙여넣기"));
+  await act(async () => tapText(view, "클립보드에서 붙여넣기"));
+  assert.ok(words(view.tree).includes("항공편 3개를 찾았어요"));
+  await act(async () => tapText(view, "선택한 항공편 3개 추가"));
+  const flights = view.store.trips[0].planning.flights;
+  assert.deepEqual(JSON.parse(JSON.stringify(flights.map((f) => f.kind))), ["arrival", "transfer", "departure"]);
+  assert.ok(words(view.tree).includes("항공편대로 도시 구간을 나눌까요?"));
+  await act(async () => tapText(view, "이대로 구간 저장"));
+  const t = view.store.trips[0];
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(t.segments.map((s) => [s.city, s.start, s.end]))),
+    [
+      ["Paris", "2026-11-12", "2026-11-14"],
+      ["Nice", "2026-11-14", "2026-11-16"],
+    ],
+  );
+  assert.equal(t.city, "Paris");
+  await act(async () => tapText(view, "나중에 입력하기"));
+  assert.equal(h.navigation.at(-1).pathname, "/trip/[tripId]");
   await act(async () => view.tree.unmount());
 });

@@ -1,4 +1,5 @@
 import { chooseTripPhoto } from "../../../tripPhoto";
+import { SegmentEditor } from "../../../segmentUI";
 import { cover } from "../../../data";
 import { CitySearch, TripDates } from "../../../tripFields";
 import React, { useEffect, useRef, useState } from "react";
@@ -21,6 +22,7 @@ export default function EditTrip() {
   const [end, setEnd] = useState(trip?.end || "");
   const [coverUri, setCoverUri] = useState(trip?.coverUri || "");
   const [picking, setPicking] = useState(false);
+  const [splitCities, setSplitCities] = useState(false);
   const pickingRef = useRef(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
@@ -82,14 +84,28 @@ export default function EditTrip() {
           onChangeText={setName}
           maxLength={60}
         />
-        <CitySearch
-          value={city}
-          country={country}
-          onChange={(city, country) => {
-            setCity(city);
-            setCountry(country);
-          }}
-        />
+        {trip.segments?.length || splitCities ? (
+          <>
+            <Label>도시 구간</Label>
+            <SegmentEditor trip={trip} />
+          </>
+        ) : (
+          <>
+            <CitySearch
+              value={city}
+              country={country}
+              onChange={(city, country) => {
+                setCity(city);
+                setCountry(country);
+              }}
+            />
+            <Action
+              title="여러 도시를 여행해요 · 날짜별로 도시 나누기"
+              tone="link"
+              onPress={() => setSplitCities(true)}
+            />
+          </>
+        )}
         <Label>여행 날짜 · 선택</Label>
         <TripDates start={start} end={end} onStart={setStart} onEnd={setEnd} />
         <View

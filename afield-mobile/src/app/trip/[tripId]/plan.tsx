@@ -6,6 +6,10 @@ import { Sheet } from "../../../sheet";
 import { AirportField } from "../../../airportField";
 import { FlightImport } from "../../../flightImportUI";
 import { addFlights } from "../../../flightCapture";
+import { KIND_LABEL } from "../../../flightImportUI";
+import { SegmentEditor, segmentText } from "../../../segmentUI";
+import { cityLabel, proposeSegments, sameSegments, searchCities, tripSegments } from "../../../segments";
+import type { TripSegment } from "../../../data";
 import { PlaceSearch } from "../../../placeSearch";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -56,7 +60,8 @@ function TimeInput({
   );
 }
 export default function Plan() {
-  const { tripId } = useTripParams();
+  const { tripId, setup } = useTripParams();
+  const [segmentProposal, setSegmentProposal] = useState<TripSegment[]>([]);
   const navigation = useNavigation();
   const router = useRouter();
   const store = useTrips();
@@ -306,7 +311,7 @@ export default function Plan() {
         }}
       >
         <Text style={{ fontSize: 14, lineHeight: 22, color: ui.ink }}>
-          {trip.city} · {trip.planning?.rangeStart || trip.start} —{" "}
+          {cityLabel(trip)} · {trip.planning?.rangeStart || trip.start} —{" "}
           {trip.planning?.rangeEnd || trip.end}
         </Text>
         <Text
@@ -769,7 +774,7 @@ export default function Plan() {
       <H>
         {
           [
-            "먼저 정해진 시간을 알려주세요",
+            setup ? "항공편과 숙소를 입력할까요?" : "먼저 정해진 시간을 알려주세요",
             "가고 싶은 곳을 모아보세요",
             "어떤 하루를 보내고 싶나요?",
           ][step]
@@ -778,7 +783,9 @@ export default function Plan() {
       <P>
         {
           [
-            "숙소·항공편·예약을 먼저 저장해요. 아직 미정인 항목은 건너뛸 수 있어요.",
+            setup
+              ? "도시를 옮기는 여행이면 도시 구간도 나눠 주세요. 지금 입력하지 않아도 돼요. 나중에 ‘여행 계획’에서 언제든 입력할 수 있어요."
+              : "숙소·항공편·예약을 먼저 저장해요. 아직 미정인 항목은 건너뛸 수 있어요.",
             "Instagram에서 가져오거나 직접 저장한 장소 중 이번에 계획할 곳을 골라요.",
             "하루의 속도와 식사, 이동수단과 추가 요청을 간단히 알려주세요.",
           ][step]
@@ -1181,6 +1188,11 @@ export default function Plan() {
           </>,
         )}
         {panel(
+          "segments",
+          `도시 구간 ${trip.segments?.length || 1}개`,
+          <SegmentEditor trip={trip} />,
+        )}
+        {panel(
           "stays",
           `숙소 ${c.stays.length}곳`,
           <>
@@ -1202,6 +1214,7 @@ export default function Plan() {
                   <PlaceSearch
                     city={trip.city}
                     country={trip.country}
+                    choices={searchCities(trip, stay.checkIn)}
                     name={stay.name}
                     onNameChange={(value) => change("name", value)}
                     onSelect={(m) =>
@@ -1401,6 +1414,17 @@ export default function Plan() {
                 }
                 setC(next);
                 setError("");
+                const proposal = proposeSegments(trip, result.flights, () =>
+                  `seg-${uid()}`,
+                );
+                setSegmentProposal(
+                  proposal.length &&
+                    !sameSegments(proposal, tripSegments(trip)) &&
+                    (proposal.length > 1 || !!trip.segments?.length ||
+                      proposal[0].city.toLowerCase() !== trip.city.toLowerCase())
+                    ? proposal
+                    : [],
+                );
                 setMessage(
                   [
                     `항공편 ${result.added}개를 추가하고 저장했어요.`,
@@ -1416,6 +1440,36 @@ export default function Plan() {
                 );
               }}
             />
+            {segmentProposal.length > 0 && (
+              <View
+                style={{
+                  borderLeftWidth: 2,
+                  borderColor: ui.ink,
+                  paddingLeft: 14,
+                  paddingVertical: 8,
+                  marginBottom: 16,
+                }}
+              >
+                <Text style={s.title}>항공편대로 도시 구간을 나눌까요?</Text>
+                <P>{segmentText(segmentProposal)}</P>
+                <Action
+                  title="이대로 구간 저장"
+                  onPress={() => {
+                    const r = store.setSegments(tripId, segmentProposal);
+                    if (!r.ok) setError(r.message);
+                    else {
+                      setSegmentProposal([]);
+                      setMessage(r.message + " 위 ‘도시 구간’에서 고칠 수 있어요.");
+                    }
+                  }}
+                />
+                <Action
+                  title="나누지 않기"
+                  tone="link"
+                  onPress={() => setSegmentProposal([])}
+                />
+              </View>
+            )}
             {c.flights.map((flight, index) => {
               const change = (field: string, value: string) =>
                 update(
@@ -1429,9 +1483,7 @@ export default function Plan() {
               return (
                 <View key={flight.id} style={{ paddingVertical: 14 }}>
                   <Label>
-                    {flight.kind === "arrival"
-                      ? "가는 항공편 · 여행지 도착"
-                      : "돌아오는 항공편 · 여행지 출발"}{" "}
+                    {KIND_LABEL[flight.kind]}{" "}
                     {flight.pending ? "· 입력 중" : "· 계획에 사용"}
                   </Label>
                   <AirportField
@@ -1543,6 +1595,13 @@ export default function Plan() {
                                   (f.kind === "arrival"
                                     ? f.arriveTime
                                     : f.departTime) || f.time,
+                                // A transfer also needs its landing side.
+                                ...(f.kind === "transfer"
+                                  ? {
+                                      arriveDate: f.arriveDate || f.departDate || f.date,
+                                      arriveTime: f.arriveTime || f.departTime || f.time,
+                                    }
+                                  : {}),
                               }
                             : f,
                         ),
@@ -1570,13 +1629,15 @@ export default function Plan() {
                 </View>
               );
             })}
-            {(["arrival", "departure"] as const).map((kind) => (
+            {(["arrival", "transfer", "departure"] as const).map((kind) => (
               <Action
                 key={kind}
                 title={
                   kind === "arrival"
                     ? "＋ 가는 항공편 추가"
-                    : "＋ 돌아오는 항공편 추가"
+                    : kind === "transfer"
+                      ? "＋ 도시 이동 항공편 추가"
+                      : "＋ 돌아오는 항공편 추가"
                 }
                 secondary
                 onPress={() =>
@@ -1585,7 +1646,7 @@ export default function Plan() {
                     {
                       id: uid(),
                       kind,
-                      date: kind === "arrival" ? trip.start : trip.end,
+                      date: kind === "departure" ? trip.end : trip.start,
                       time: "10:00",
                       query: "",
                       buffer: 120,
@@ -1713,7 +1774,27 @@ export default function Plan() {
         <P>제안을 생성하고 있어요. 위에서 취소할 수 있어요.</P>
       ) : (
         <>
-          {step < 2 ? (
+          {setup && step === 0 && (
+            <>
+              <Action
+                title="저장하고 여행 시작하기"
+                tone="primary"
+                onPress={() => {
+                  const r = store.savePlanning(tripId, { ...c, wizardStep: 0 });
+                  if (!r.ok) return setError(r.message);
+                  router.replace({ pathname: "/trip/[tripId]", params: { tripId } });
+                }}
+              />
+              <Action
+                title="나중에 입력하기"
+                tone="link"
+                onPress={() =>
+                  router.replace({ pathname: "/trip/[tripId]", params: { tripId } })
+                }
+              />
+            </>
+          )}
+          {setup && step === 0 ? null : step < 2 ? (
             <Action
               title={
                 step === 0
@@ -1741,7 +1822,7 @@ export default function Plan() {
               }}
             />
           )}
-          <Action
+          {!(setup && step === 0) && <Action
             title="조건만 저장"
             secondary
             onPress={() => {
@@ -1752,7 +1833,7 @@ export default function Plan() {
                 setMessage(r.message);
               } else setError(r.message);
             }}
-          />
+          />}
         </>
       )}
       {draft && (

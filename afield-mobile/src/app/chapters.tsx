@@ -1,4 +1,5 @@
 import { imageSource } from "../images";
+import { cityLabel } from "../segments";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import { View, Text, Pressable, Image, StyleSheet, Modal } from "react-native";
@@ -178,7 +179,7 @@ export default function Chapters() {
               </View>
               <View style={styles.body}>
                 <View style={styles.row}>
-                  <Text style={styles.city}>{t.city}</Text>
+                  <Text style={styles.city}>{cityLabel(t)}</Text>
                   <View style={styles.status}>
                     <View style={styles.dot} />
                     <Text style={styles.statusText}>{tripState(t)}</Text>
@@ -251,7 +252,7 @@ export default function Chapters() {
                     {t.name}
                   </Text>
                   <Text style={{ fontSize: 15, color: ui.muted }}>
-                    {t.city} · 일정과 저장한 장소 보관 중
+                    {cityLabel(t)} · 일정과 저장한 장소 보관 중
                   </Text>
                   <Action
                     title={`${t.name} 복원`}

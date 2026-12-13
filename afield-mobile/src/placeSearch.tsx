@@ -13,19 +13,26 @@ import type { GoogleMatch } from "./matching";
 
 // Search explicitly, never send captions or follow an external Maps page as if it returned a selection.
 export function PlaceSearch({
-  city,
-  country = "",
+  city: defaultCity,
+  country: defaultCountry = "",
+  choices,
   name,
   onNameChange,
   onSelect,
 }: {
   city: string;
   country?: string;
+  // Cities of a multi-city chapter; the traveler picks which one to search in.
+  choices?: { city: string; country?: string }[];
   name: string;
   onNameChange?: (name: string) => void;
   onSelect: (place: GoogleMatch) => void;
 }) {
   const [query, setQuery] = useState(name);
+  const [picked, setPicked] = useState(0);
+  const choice = choices && choices.length > 1 ? choices[Math.min(picked, choices.length - 1)] : undefined;
+  const city = choice?.city ?? defaultCity;
+  const country = choice ? choice.country || "" : defaultCountry;
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<GoogleMatch[]>([]);
   const [message, setMessage] = useState("");
@@ -89,6 +96,33 @@ export function PlaceSearch({
   }
   return (
     <View style={{ marginBottom: 12, zIndex: results.length ? 100 : 0 }}>
+      {choices && choices.length > 1 && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+          {choices.map((c, i) => (
+            <Pressable
+              key={c.city + i}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: city === c.city }}
+              accessibilityLabel={`${c.city}에서 검색`}
+              onPress={() => {
+                setPicked(i);
+                setResults([]);
+                setMessage("");
+              }}
+              style={{
+                paddingVertical: 6,
+                paddingHorizontal: 10,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: city === c.city ? ui.ink : ui.line,
+                backgroundColor: city === c.city ? ui.ink : "transparent",
+              }}
+            >
+              <Text style={{ fontSize: 13, color: city === c.city ? "#fff" : ui.muted }}>{c.city}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       <View ref={anchor} collapsable={false} style={{ zIndex: 100 }}>
         <Field
           accessibilityLabel="장소 검색어"

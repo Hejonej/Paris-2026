@@ -32,6 +32,8 @@ import {
 } from "./capture";
 import { addPostToTrip } from "./inbox";
 import { mergeTrips } from "./backup";
+import { setSegments, validSegmentList } from "./segments";
+import type { TripSegment } from "./data";
 import { bindEntryLocation, setLegMode } from "./routing";
 import type { EntryLocation, TravelMode } from "./data";
 import { editTrip, TripDetails } from "./tripEditing";
@@ -142,6 +144,7 @@ type Store = {
     },
   ) => Result;
   edit: (tripId: string, details: TripDetails) => Result;
+  setSegments: (tripId: string, segments: TripSegment[]) => Result;
   setTag: (
     tripId: string,
     date: string,
@@ -198,6 +201,7 @@ export function validTripList(parsed: any): parsed is Trip[] {
                 typeof t.start === "string" &&
                 typeof t.end === "string" &&
                 (t.country === undefined || typeof t.country === "string") &&
+                (t.segments === undefined || validSegmentList(t.segments)) &&
                 (t.inspirations === undefined ||
                   (Array.isArray(t.inspirations) &&
                     t.inspirations.every(
@@ -617,6 +621,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     },
     edit: (id, details) => {
       const result = editTrip(current.current, id, details);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    setSegments: (id, segments) => {
+      const result = setSegments(current.current, id, segments);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
     },

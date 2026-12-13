@@ -25,10 +25,17 @@ export default function NewTrip() {
     }
     setBusy(true);
     const id = create(name.trim(), city.trim(), start, end, country);
-    router.replace({
-      pathname: "/trip/[tripId]",
-      params: { tripId: id },
-    });
+    // With dates, go straight to flights, stays and city segments (skippable).
+    if (start)
+      router.replace({
+        pathname: "/trip/[tripId]/plan",
+        params: { tripId: id, setup: "1" },
+      });
+    else
+      router.replace({
+        pathname: "/trip/[tripId]",
+        params: { tripId: id },
+      });
   }
   return (
     <KeyboardAvoidingView
@@ -37,18 +44,13 @@ export default function NewTrip() {
     >
       <Page>
         <Label>새 챕터</Label>
-        <H>어디로 떠날까요?</H>
+        <H>언제, 어디로 떠날까요?</H>
         <P>
-          날짜는 비워 두어도 좋아요. 만든 뒤 Instagram 저장 목록을 가져오거나
-          직접 일정을 계획할 수 있어요.
+          여행 날짜를 먼저 고르면 다음 화면에서 항공편과 숙소를 바로 입력할 수 있어요.
+          날짜가 미정이면 비워 두어도 좋아요.
         </P>
-        <Field
-          accessibilityLabel="여행 이름"
-          placeholder="여행 이름 · 가을의 파리"
-          value={name}
-          onChangeText={setName}
-          maxLength={60}
-        />
+        <Label>여행 날짜</Label>
+        <TripDates start={start} end={end} onStart={setStart} onEnd={setEnd} />
         <CitySearch
           value={city}
           country={country}
@@ -57,8 +59,14 @@ export default function NewTrip() {
             setCountry(country);
           }}
         />
-        <Label>여행 날짜 · 선택</Label>
-        <TripDates start={start} end={end} onStart={setStart} onEnd={setEnd} />
+        <P>여러 도시를 여행하면 첫 도시를 고르세요. 다음 화면에서 도시를 더 추가할 수 있어요.</P>
+        <Field
+          accessibilityLabel="여행 이름"
+          placeholder="여행 이름 · 가을의 파리"
+          value={name}
+          onChangeText={setName}
+          maxLength={60}
+        />
         {!!error && (
           <Text
             accessibilityRole="alert"
@@ -67,7 +75,7 @@ export default function NewTrip() {
             {error}
           </Text>
         )}
-        <Action title="챕터 만들기" disabled={busy} onPress={() => submit()} />
+        <Action title={start ? "다음 · 항공편과 숙소" : "챕터 만들기"} disabled={busy} onPress={() => submit()} />
 
         <ImportGuide />
       </Page>

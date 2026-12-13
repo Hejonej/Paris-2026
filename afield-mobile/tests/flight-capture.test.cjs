@@ -120,3 +120,53 @@ test("flight extraction calls the Claude Worker route and reports a missing rout
     /업데이트되지 않았어요/,
   );
 });
+
+const seg = load("src/segments.ts");
+const editing = load("src/tripEditing.ts");
+test("flights split a chapter into city segments; travel days belong to both cities", () => {
+  const trip = { id: "t", name: "호주·상하이", city: "Melbourne", country: "Australia", start: "2026-12-19", end: "2027-01-05", days: [], candidates: [] };
+  const legs = fc.parseFlightText(booking + "\n3: 상하이 - 서울 | 2027년 1월 5일\n12:00 PVG 상하이 푸둥국제공항\n15:00 ICN 인천국제공항", 2026);
+  assert.equal(legs.length, 3);
+  const kinds = legs.map((f, i) => fc.defaultKind(f, trip, i, legs.length));
+  assert.deepEqual(plain(kinds), ["arrival", "transfer", "departure"]);
+  const dates = new Set(["2026-12-19", "2026-12-30", "2027-01-05"]);
+  let n = 0;
+  const r = fc.addFlights([], legs.map((flight, i) => ({ flight, kind: kinds[i] })), dates, () => "f" + n++);
+  assert.equal(r.flights[1].kind, "transfer");
+  assert.equal(r.flights[1].date, "2026-12-30");
+  assert.equal(r.flights[1].time, "09:20");
+  const proposal = plain(seg.proposeSegments(trip, r.flights, () => "s" + n++));
+  assert.deepEqual(
+    proposal.map((s) => [s.city, s.country, s.start, s.end]),
+    [
+      ["Sydney", "Australia", "2026-12-19", "2026-12-30"],
+      ["Shanghai", "China", "2026-12-30", "2027-01-05"],
+    ],
+  );
+  const saved = seg.setSegments([trip], "t", proposal);
+  assert.equal(saved.ok, true);
+  const t2 = saved.trips[0];
+  assert.equal(t2.city, "Sydney");
+  assert.equal(seg.cityLabel(t2), "Sydney · Shanghai");
+  assert.deepEqual(plain(seg.citiesOn(t2, "2026-12-30").map((c) => c.city)), ["Sydney", "Shanghai"]);
+  assert.deepEqual(plain(seg.citiesOn(t2, "2027-01-02").map((c) => c.city)), ["Shanghai"]);
+  assert.deepEqual(plain(seg.searchCities(t2, "2027-01-02").map((c) => c.city)), ["Shanghai", "Sydney"]);
+  // Older chapters without segments behave as one city.
+  assert.equal(seg.cityLabel(trip), "Melbourne");
+  assert.deepEqual(plain(seg.citiesOn(trip, "2026-12-25").map((c) => c.city)), ["Melbourne"]);
+});
+
+test("segment validation and date edits", () => {
+  const trip = { id: "t", name: "x", city: "Sydney", start: "2026-12-19", end: "2027-01-05", days: [], candidates: [] };
+  const a = { id: "a", city: "Sydney", start: "2026-12-19", end: "2026-12-30" };
+  assert.match(seg.segmentError(trip, [a, { id: "b", city: "Shanghai", start: "2026-12-29", end: "2027-01-05" }]), /겹쳐요/);
+  assert.match(seg.segmentError(trip, [{ ...a, start: "2026-12-10" }]), /여행 날짜 안/);
+  assert.match(seg.segmentError(trip, [{ ...a, city: " " }]), /도시와 날짜|도시를/);
+  assert.equal(seg.segmentError(trip, [a, { id: "b", city: "Shanghai", start: "2026-12-30", end: "2027-01-05" }]), "");
+  const withSegs = { ...trip, segments: [a, { id: "b", city: "Shanghai", country: "China", start: "2026-12-30", end: "2027-01-05" }], days: [] };
+  const shorter = editing.editTrip([withSegs], "t", { name: "x", city: "Sydney", country: "", start: "2026-12-20", end: "2027-01-01" });
+  assert.equal(shorter.ok, true);
+  assert.deepEqual(plain(shorter.trips[0].segments.map((s) => [s.start, s.end])), [["2026-12-20", "2026-12-30"], ["2026-12-30", "2027-01-01"]]);
+  const cleared = editing.editTrip([withSegs], "t", { name: "x", city: "Sydney", country: "", start: "", end: "" });
+  assert.equal(cleared.trips[0].segments, undefined);
+});
