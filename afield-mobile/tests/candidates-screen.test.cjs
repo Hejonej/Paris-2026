@@ -2985,7 +2985,7 @@ test("saved flights show as boarding passes; kind changes and deletes save immed
   await act(async () => view.tree.unmount());
 });
 
-test("an imported place can get a memo under its name, shown again in 가고 싶은 곳", async () => {
+test("an imported place gets a pre-filled, editable memo under its name", async () => {
   const options = {};
   const h = harness({ tripId: "paris" }, null, options);
   const setup = await mountScreen(h, "src/app/inbox/index.tsx");
@@ -3008,7 +3008,12 @@ test("an imported place can get a memo under its name, shown again in 가고 싶
         .findAll((n) => n.type === "Text" && n.children.join("").includes(text))[0]
         .parent.props.onPress(),
     );
-  await press("메모·설명 추가");
+  // The caption's own words were pre-filled; the user edits them.
+  assert.equal(
+    view.store.trips.find((t) => t.id === "paris").importedPlaces.find((p) => p.id === placeId).note,
+    "파리",
+  );
+  await press("메모 수정");
   const field = view.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "장소 메모")[0];
   await act(async () => field.props.onChangeText("친구 추천 · 정원 쪽 자리"));
   await press("메모 저장");

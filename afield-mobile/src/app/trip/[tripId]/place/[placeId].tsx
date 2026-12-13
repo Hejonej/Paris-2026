@@ -14,6 +14,7 @@ import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
 import { useTrips } from "../../../../store";
+import { placeNoteFromCaption } from "../../../../instagram";
 import { ui } from "../../../../theme";
 export default function Place() {
   const {
@@ -261,7 +262,13 @@ export default function Place() {
             <Action
               title="＋ 메모·설명 추가"
               tone="link"
-              onPress={() => setNoteOpen(true)}
+              onPress={() => {
+                // Places saved before memos existed: start from the post's own words.
+                const from = sources.find((p) => p.caption.trim());
+                if (!note && from)
+                  setNote(placeNoteFromCaption(from.caption, info.name));
+                setNoteOpen(true);
+              }}
             />
           )}
         </View>
