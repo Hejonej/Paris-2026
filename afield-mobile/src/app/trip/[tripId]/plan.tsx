@@ -7,6 +7,8 @@ import { AirportField } from "../../../airportField";
 import { FlightImport } from "../../../flightImportUI";
 import { addFlights } from "../../../flightCapture";
 import { KIND_LABEL } from "../../../flightImportUI";
+import { FlightTicket } from "../../../flightTicket";
+import type { Flight } from "../../../planner";
 import { SegmentEditor, segmentText } from "../../../segmentUI";
 import { cityLabel, proposeSegments, sameSegments, searchCities, tripSegments } from "../../../segments";
 import type { TripSegment } from "../../../data";
@@ -62,6 +64,8 @@ function TimeInput({
 export default function Plan() {
   const { tripId, setup } = useTripParams();
   const [segmentProposal, setSegmentProposal] = useState<TripSegment[]>([]);
+  const [editingFlights, setEditingFlights] = useState<string[]>([]);
+  const [flightNote, setFlightNote] = useState<{ id: string; text: string }>();
   const navigation = useNavigation();
   const router = useRouter();
   const store = useTrips();
@@ -1393,9 +1397,9 @@ export default function Plan() {
           `항공편 ${c.flights.length}개`,
           <>
             <P>
-              아직 예약하지 않았다면 입력하지 않고 다음으로 넘어가세요. 입력
-              중인 항공편은 보관만 하고, ‘이 항공편 사용’을 눌러야 계획에
-              반영해요.
+              예약 캡처나 예약 글을 넣으면 항공권으로 저장돼요. 직접 입력할 때는
+              ‘이 항공편 저장’을 눌러야 일정 계획에 반영돼요. 아직 예약 전이면
+              건너뛰어도 돼요.
             </P>
             <FlightImport
               trip={trip}
@@ -1479,6 +1483,54 @@ export default function Plan() {
                       ? { ...f, [field]: value, pending: true }
                       : f,
                   ),
+                );
+              // Puts a flight into the plan: picks the side the planner needs and saves right away.
+              const activate = (f: Flight): Flight => ({
+                ...f,
+                pending: false,
+                query: f.kind === "arrival" ? f.toAirport! : f.fromAirport!,
+                date: (f.kind === "arrival" ? f.arriveDate : f.departDate) || f.date,
+                time: (f.kind === "arrival" ? f.arriveTime : f.departTime) || f.time,
+                ...(f.kind === "transfer"
+                  ? {
+                      arriveDate: f.arriveDate || f.departDate || f.date,
+                      arriveTime: f.arriveTime || f.departTime || f.time,
+                    }
+                  : {}),
+              });
+              const saveFlights = (flights: Flight[], text: string) => {
+                const next = { ...c, flights };
+                setC(next);
+                setError("");
+                const r = store.savePlanning(tripId, next);
+                setFlightNote({
+                  id: flight.id,
+                  text: r.ok ? text : `${r.message} 화면 아래 ‘조건만 저장’으로 다시 저장해 주세요.`,
+                });
+              };
+              const outsideTrip = (f: Flight) =>
+                !!trip.days.length && !trip.days.some((d) => d.date === f.date);
+              if (!flight.pending && !editingFlights.includes(flight.id))
+                return (
+                  <FlightTicket
+                    key={flight.id}
+                    flight={flight}
+                    note={flightNote?.id === flight.id ? flightNote.text : undefined}
+                    onEdit={() => setEditingFlights((l) => [...l, flight.id])}
+                    onDelete={() =>
+                      saveFlights(
+                        c.flights.filter((f) => f.id !== flight.id),
+                        "항공편을 삭제했어요.",
+                      )
+                    }
+                    onKind={(kind) => {
+                      const changed = activate({ ...flight, kind });
+                      saveFlights(
+                        c.flights.map((f) => (f.id === flight.id ? changed : f)),
+                        `${KIND_LABEL[kind]}(으)로 바꿔 저장했어요.`,
+                      );
+                    }}
+                  />
                 );
               return (
                 <View key={flight.id} style={{ paddingVertical: 14 }}>
@@ -1565,53 +1617,38 @@ export default function Plan() {
                     입력해 주세요.
                   </P>
                   <Action
-                    title="이 항공편 사용"
+                    title="이 항공편 저장"
                     onPress={() => {
                       if (
                         !flight.fromAirport?.trim() ||
                         !flight.toAirport?.trim()
                       ) {
-                        setError(
-                          "출발 공항과 도착 공항을 입력해 주세요. 미정이면 입력 중 상태로 두고 다음으로 넘어갈 수 있어요.",
-                        );
+                        setFlightNote({
+                          id: flight.id,
+                          text: "출발 공항과 도착 공항을 입력해 주세요. 미정이면 입력 중 상태로 두고 다음으로 넘어갈 수 있어요.",
+                        });
                         return;
                       }
-                      update(
-                        "flights",
-                        c.flights.map((f) =>
-                          f.id === flight.id
-                            ? {
-                                ...f,
-                                pending: false,
-                                query:
-                                  f.kind === "arrival"
-                                    ? f.toAirport!
-                                    : f.fromAirport!,
-                                date:
-                                  (f.kind === "arrival"
-                                    ? f.arriveDate
-                                    : f.departDate) || f.date,
-                                time:
-                                  (f.kind === "arrival"
-                                    ? f.arriveTime
-                                    : f.departTime) || f.time,
-                                // A transfer also needs its landing side.
-                                ...(f.kind === "transfer"
-                                  ? {
-                                      arriveDate: f.arriveDate || f.departDate || f.date,
-                                      arriveTime: f.arriveTime || f.departTime || f.time,
-                                    }
-                                  : {}),
-                              }
-                            : f,
-                        ),
-                      );
-                      setError("");
-                      setMessage(
-                        "항공편을 계획에 사용해요. 아래에서 저장하고 다음으로 이동하세요.",
+                      const used = activate(flight);
+                      if (outsideTrip(used)) {
+                        setFlightNote({
+                          id: flight.id,
+                          text: "여행 날짜 밖의 항공편이에요. 날짜를 확인하거나 종류(여행 시작·도시 이동·여행 끝)를 바꿔 주세요.",
+                        });
+                        return;
+                      }
+                      setEditingFlights((l) => l.filter((x) => x !== flight.id));
+                      saveFlights(
+                        c.flights.map((f) => (f.id === flight.id ? used : f)),
+                        "계획에 저장했어요. 이제 일정을 짤 때 이 시간은 비워 둬요.",
                       );
                     }}
                   />
+                  {flightNote?.id === flight.id && (
+                    <Text accessibilityRole="alert" style={{ fontSize: 14, color: ui.ink, marginBottom: 8 }}>
+                      {flightNote.text}
+                    </Text>
+                  )}
                   <P>
                     입국·수하물 수령 또는 탑승 준비 시간은 관광 일정과 겹치지
                     않도록 확보해요. 실제 공항 이동 시간은 별도로 고려해요.
