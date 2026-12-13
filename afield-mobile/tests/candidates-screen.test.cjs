@@ -2918,12 +2918,27 @@ test("an imported place gets a pre-filled, editable memo under its name", async 
     view.store.trips.find((t) => t.id === "paris").importedPlaces.find((p) => p.id === placeId).note,
     "파리",
   );
-  await press("메모 수정");
-  const field = view.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "장소 메모")[0];
-  await act(async () => field.props.onChangeText("친구 추천 · 정원 쪽 자리"));
-  await press("메모 저장");
+  // Address not confirmed yet: the memo sits in the address form, pre-filled, and saves with it.
+  const field = () =>
+    view.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "장소 메모")[0];
+  assert.equal(field().props.value, "파리");
+  await act(async () => field().props.onChangeText("친구 추천 · 정원 쪽 자리"));
+  const address = view.tree.root.findAll(
+    (n) => n.type === "TextInput" && n.props.accessibilityLabel === "확인할 지도 검색어",
+  )[0];
+  await act(async () => address.props.onChangeText("51 Galerie de Montpensier, 75001 Paris"));
+  await press("이 주소로 가고 싶은 곳에 저장");
   const saved = view.store.trips.find((t) => t.id === "paris").importedPlaces.find((p) => p.id === placeId);
+  assert.equal(saved.matchStatus, "confirmed");
   assert.equal(saved.note, "친구 추천 · 정원 쪽 자리");
+  // Once confirmed, the memo shows under the name and can be edited there.
   assert.match(words(view.tree), /메모 수정/);
+  await press("메모 수정");
+  await act(async () => field().props.onChangeText("수정한 메모"));
+  await press("메모 저장");
+  assert.equal(
+    view.store.trips.find((t) => t.id === "paris").importedPlaces.find((p) => p.id === placeId).note,
+    "수정한 메모",
+  );
   await act(async () => view.tree.unmount());
 });
