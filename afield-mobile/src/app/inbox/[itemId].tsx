@@ -1,3 +1,4 @@
+import { guessTripCity, multiCity } from "../../tripCity";
 import React, { useEffect, useRef, useState } from "react";
 import { View, Text, Pressable, Linking, ActivityIndicator } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -58,7 +59,13 @@ export default function InboxItemScreen() {
   const link = postLink(current.post);
   const chosen = pending.filter((c) => selected.has(c.id)).map((c) => c.id);
   const targetName = target === "library" ? "내 보관함" : live.find((t) => t.id === target)?.name || "여행";
-  const tripCity = target === "library" ? "" : live.find((t) => t.id === target)?.city || "";
+  const targetTrip = target === "library" ? undefined : live.find((t) => t.id === target);
+  // A multi-city chapter: hint only the city this post talks about, never just the first city.
+  const tripCity = !targetTrip
+    ? ""
+    : multiCity(targetTrip)
+      ? guessTripCity(targetTrip, current.post.name, current.post.caption, current.post.capture?.screenText)
+      : targetTrip.city;
   const nextItem = inbox.state.items.find((i) => i.id !== current.id && itemStatus(i) === "to_review");
 
   async function addScreens() {

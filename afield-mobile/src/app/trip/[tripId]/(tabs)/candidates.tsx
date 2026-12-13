@@ -1,7 +1,9 @@
+import { multiCity, placeCity } from "../../../../tripCity";
+import { cityLabel, tripCities } from "../../../../segments";
 import { placeText } from "../../../../placeText";
 import React, { useCallback, useState } from "react";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Text, Pressable, View, Image, FlatList } from "react-native";
+import { Text, Pressable, View, Image, FlatList, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { inspirationProgress } from "../../../../inspirationProgress";
 import { H, P, Action, Label, Field, s } from "../../../../ui";
@@ -27,6 +29,10 @@ export default function Candidates() {
     section === "inspiration" ? "posts" : "places",
   );
   const [placeFilter, setPlaceFilter] = useState("all");
+  // Multi-city chapters: places by city ("" = city not known yet).
+  const [cityFilter, setCityFilter] = useState("all");
+  const cityTabs = trip && multiCity(trip) ? tripCities(trip).map((c) => c.city) : [];
+  const cityOf = (p: (typeof list)[number]) => (trip ? placeCity(trip, p as { area?: string; address?: string }) : "");
   const [query, setQuery] = useState("");
   useFocusEffect(
     useCallback(() => {
@@ -67,6 +73,7 @@ export default function Candidates() {
               `${placeText(p.name)} ${p.query}`
                 .toLocaleLowerCase()
                 .includes(q) &&
+              (cityFilter === "all" || cityOf(p) === cityFilter) &&
               (placeFilter === "all" ||
                 (placeFilter === "verify"
                   ? !confirmed(p)
@@ -113,7 +120,7 @@ export default function Candidates() {
       keyExtractor={(r) => r.kind + r.id}
       ListHeaderComponent={
         <View>
-          <Label>{trip?.city || "여행"} · 저장과 계획</Label>
+          <Label>{trip ? cityLabel(trip) : "여행"} · 저장과 계획</Label>
           <H>
             {tab === "posts"
               ? startPost
@@ -167,6 +174,25 @@ export default function Candidates() {
               </Pressable>
             ))}
           </View>
+          {tab === "places" && cityTabs.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }} contentContainerStyle={{ gap: 16 }}>
+              {[
+                { id: "all", label: `전체 ${list.length}` },
+                ...cityTabs.map((c) => ({ id: c, label: `${c} ${list.filter((p) => cityOf(p) === c).length}` })),
+                ...(list.some((p) => !cityOf(p)) ? [{ id: "", label: `도시 미정 ${list.filter((p) => !cityOf(p)).length}` }] : []),
+              ].map((c) => (
+                <Pressable
+                  key={c.id || "none"}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: cityFilter === c.id }}
+                  onPress={() => setCityFilter(c.id)}
+                  style={{ minHeight: 40, justifyContent: "center", borderBottomWidth: 2, borderColor: cityFilter === c.id ? ui.ink : "transparent" }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: cityFilter === c.id ? ui.ink : ui.muted }}>{c.label}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           <Field
             accessibilityLabel={
               tab === "posts" ? "게시물 검색" : "저장 장소 검색"

@@ -1,3 +1,4 @@
+import { guessTripCity, multiCity } from "./tripCity";
 import { placeText } from "./placeText";
 import { places } from "./data";
 import type {
@@ -434,15 +435,19 @@ export function confirmCandidates(
       places.find((p) => key(p.name) === key(candidate.name))?.id ||
       "imported-" + stableId(tripId + "|" + key(candidate.name));
     while (custom.some((p) => p.id === id)) id += "x";
+    // Multi-city chapters: the city the post itself talks about (else left open, not the first city).
+    const city = multiCity(trip)
+      ? guessTripCity(trip, post.name, post.caption, post.capture?.screenText)
+      : trip.city;
     const place: ImportedPlace = {
       id,
       name: candidate.name,
       category: post.category,
-      area: trip.city,
+      area: city,
       description:
         "게시물에서 고른 장소예요. 지도에서 방문할 지점이 맞는지 확인해 주세요.",
       image: "",
-      query: candidate.name + " " + trip.city,
+      query: candidate.name + " " + (city || trip.city),
       sourcePostIds: [post.id],
       matchStatus: "needs_confirmation",
     };

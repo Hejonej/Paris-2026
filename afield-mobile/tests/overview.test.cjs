@@ -107,3 +107,35 @@ test("an older single-city chapter still gets an overview", () => {
   assert.equal(rows.find((r) => r.kind === "city").nights.length, 3);
   assert.deepEqual(plain(ov.tripOverview({ ...one, start: "", end: "" }).rows), []);
 });
+
+const tc = load("src/tripCity.ts");
+const { confirmCandidates } = load("src/instagram.ts");
+
+test("a shared post goes to the chapter city it talks about", () => {
+  assert.equal(tc.guessTripCity(trip, "멜버른 골목 브런치 맛집 3곳 🥐"), "Melbourne");
+  assert.equal(tc.guessTripCity(trip, "Best dumplings in Shanghai"), "Shanghai");
+  assert.equal(tc.guessTripCity(trip, "울룰루 일몰 명당"), "Uluru");
+  // Not a chapter city, nothing named, or a tie: no guess.
+  assert.equal(tc.guessTripCity(trip, "Paris bakery"), "");
+  assert.equal(tc.guessTripCity(trip, "카페 투어"), "");
+  assert.equal(tc.guessTripCity(trip, "Sydney vs Melbourne coffee"), "");
+  // Address beats the old first-city area.
+  assert.equal(tc.placeCity(trip, { area: "Sydney", address: "Hosier Ln, Melbourne VIC 3000, Australia" }), "Melbourne");
+  assert.equal(tc.placeCity(trip, { area: "Sydney" }), "Sydney");
+  assert.equal(tc.placeCity(trip, { area: "" }), "");
+  const one = { city: "Paris", start: "2026-05-01", end: "2026-05-04" };
+  assert.equal(tc.placeCity(one, { area: "" }), "Paris");
+});
+
+test("places saved from a post in a multi-city chapter get that post's city", () => {
+  const post = { id: "p1", name: "멜버른 브런치", url: "", caption: "멜버른 골목 브런치\nHigher Ground", owner: "", username: "", collection: "", category: "카페", candidates: [{ id: "c1", name: "Higher Ground", kind: "caption", confidence: "high" }] };
+  const vague = { ...post, id: "p2", name: "브런치", caption: "주말 브런치\nTop Paddock", candidates: [{ id: "c2", name: "Top Paddock", kind: "caption", confidence: "high" }] };
+  const t = { ...trip, candidates: [], importedPlaces: [], inspirations: [post, vague] };
+  const r = confirmCandidates([t], "t", [{ postId: "p1", candidateId: "c1" }, { postId: "p2", candidateId: "c2" }]);
+  assert.equal(r.ok, true);
+  const placesBy = Object.fromEntries(r.trips[0].importedPlaces.map((p) => [p.name, p]));
+  assert.equal(placesBy["Higher Ground"].area, "Melbourne");
+  assert.equal(placesBy["Higher Ground"].query, "Higher Ground Melbourne");
+  // Unknown city stays open instead of being filed under the first city.
+  assert.equal(placesBy["Top Paddock"].area, "");
+});
