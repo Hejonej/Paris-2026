@@ -9,6 +9,7 @@ import type { Day } from "./data";
 import { saveJournal, deleteJournal, validJournalEntry } from "./journal";
 import {
   savePlanning,
+  defaultConditions,
   applyDraft,
   validConditions,
   validDraft,
@@ -34,6 +35,7 @@ import {
 import { addPostToTrip } from "./inbox";
 import { mergeTrips } from "./backup";
 import { setSegments, validSegmentList } from "./segments";
+import { setSkip } from "./overview";
 import type { TripSegment } from "./data";
 import { bindEntryLocation, setLegMode } from "./routing";
 import type { EntryLocation, TravelMode } from "./data";
@@ -147,6 +149,7 @@ type Store = {
   ) => Result;
   edit: (tripId: string, details: TripDetails) => Result;
   setSegments: (tripId: string, segments: TripSegment[]) => Result;
+  toggleSkip: (tripId: string, key: string) => Result;
   setTag: (
     tripId: string,
     date: string,
@@ -635,6 +638,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     },
     setSegments: (id, segments) => {
       const result = setSegments(current.current, id, segments);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    toggleSkip: (id, key) => {
+      const result = setSkip(current.current, id, key, defaultConditions);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
     },

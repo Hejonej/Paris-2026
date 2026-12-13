@@ -1,5 +1,6 @@
 import React from "react";
 import { cityLabel } from "../../../../segments";
+import { TripOverview } from "../../../../overviewUI";
 import { useRouter } from "expo-router";
 import { Text, Pressable, View, Image, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -44,6 +45,7 @@ export default function Home() {
       <View style={styles.divider} />
       <Pressable accessibilityRole="button" accessibilityLabel={`가고 싶은 곳 ${trip.candidates.length}곳 열기`} onPress={() => go("candidates")} style={styles.stat}><Text style={styles.number}>{trip.candidates.length}</Text><Text style={styles.meta}>가고 싶은 곳</Text></Pressable>
     </View>
+    {!past && <TripOverview trip={trip} />}
     <View style={styles.next}>
       <Text style={styles.kicker}>지금 할 일</Text>
       <Text style={styles.actionTitle}>{title}</Text>

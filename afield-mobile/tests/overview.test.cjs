@@ -1,0 +1,109 @@
+const test = require("node:test"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  vm = require("node:vm"),
+  path = require("node:path"),
+  ts = require("typescript");
+function load(file) {
+  const module = { exports: {} };
+  vm.runInNewContext(
+    ts.transpileModule(fs.readFileSync(file, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    { module, exports: module.exports, require: (n) => (n.startsWith(".") ? load(path.join(path.dirname(file), n + ".ts")) : require(n)), URL, Date, Math, Set, Map },
+  );
+  return module.exports;
+}
+const ov = load("src/overview.ts");
+const { findCity } = load("src/cities.ts");
+const { airportCity } = load("src/segments.ts");
+const { validConditions, defaultConditions, savePlanning } = load("src/planner.ts");
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+const seg = (id, city, start, end) => ({ id, city, country: "Australia", start, end });
+const flight = (id, from, to, date, time, number, arriveDate) => ({
+  id, kind: "transfer", fromAirport: from, toAirport: to, date, time, departDate: date, departTime: time, arriveDate: arriveDate || date, number, query: from, buffer: 60,
+});
+const trip = {
+  id: "t", name: "호주 & 상하이", city: "Sydney", country: "Australia", start: "2026-12-18", end: "2027-01-02", days: [], candidates: [],
+  segments: [
+    seg("a", "Sydney", "2026-12-19", "2026-12-21"),
+    seg("b", "Uluru", "2026-12-21", "2026-12-23"),
+    seg("c", "Melbourne", "2026-12-23", "2026-12-26"),
+    seg("d", "Sydney", "2026-12-26", "2026-12-30"),
+    { ...seg("e", "Shanghai", "2026-12-30", "2027-01-02"), country: "China" },
+  ],
+};
+const planning = (extra) => ({ ...defaultConditions(trip), ...extra });
+
+test("Uluru and its airport are known", () => {
+  assert.equal(findCity("울룰루").name, "Uluru");
+  assert.equal(findCity("Ayers Rock").name, "Uluru");
+  assert.equal(airportCity("에어즈록(울룰루) 공항 · AYQ").city, "Uluru");
+});
+
+test("a multi-city trip lists every move and city, and counts what is missing", () => {
+  const flights = [
+    flight("f1", "인천국제공항 · ICN", "시드니 킹스포드 스미스 공항 · SYD", "2026-12-18", "21:40", "TW501", "2026-12-19"),
+    flight("f2", "시드니 킹스포드 스미스 공항 · SYD", "상하이 푸둥국제공항 · PVG", "2026-12-30", "09:20", "MU744"),
+  ];
+  const { rows, gaps } = ov.tripOverview({ ...trip, planning: planning({ flights }) });
+  assert.deepEqual(plain(rows.map((r) => (r.kind === "move" ? `move ${r.date} ${r.to || "home"} ${r.flight?.number || "-"}` : `city ${r.segment.city} ${r.nights.length}`))), [
+    "move 2026-12-19 Sydney TW501",
+    "city Sydney 2",
+    "move 2026-12-21 Uluru -",
+    "city Uluru 2",
+    "move 2026-12-23 Melbourne -",
+    "city Melbourne 3",
+    "move 2026-12-26 Sydney -",
+    "city Sydney 4",
+    "move 2026-12-30 Shanghai MU744",
+    "city Shanghai 3",
+    "move 2027-01-02 home -",
+  ]);
+  // 4 moves without a flight + 5 cities without a stay.
+  assert.equal(gaps, 9);
+});
+
+test("stays cover nights; a night can be marked as not needing a stay; a move as not a flight", () => {
+  const stays = [
+    { id: "s1", name: "Ovolo", query: "Sydney", checkIn: "2026-12-19", checkOut: "2026-12-21", inTime: "15:00", outTime: "11:00" },
+    { id: "s2", name: "Shanghai hotel", query: "Shanghai", checkIn: "2026-12-30", checkOut: "2027-01-01", inTime: "15:00", outTime: "11:00" },
+  ];
+  const skips = [ov.nightKey("2027-01-01"), ov.moveKey("2026-12-26", "Sydney")];
+  const { rows, gaps } = ov.tripOverview({ ...trip, planning: planning({ stays, skips }) });
+  const city = (name, i = 0) => rows.filter((r) => r.kind === "city" && r.segment.city === name)[i];
+  assert.deepEqual(plain(city("Sydney").missingNights), []);
+  assert.deepEqual(plain(city("Shanghai").missingNights), []);
+  assert.deepEqual(plain(city("Shanghai").skippedNights), ["2027-01-01"]);
+  assert.equal(rows.find((r) => r.key === ov.moveKey("2026-12-26", "Sydney")).skipped, true);
+  // moves: 5 - 1 skipped = 5 missing (incl. arrival & home); cities: Uluru, Melbourne, Sydney#2 = 3
+  assert.equal(gaps, 5 - 1 + 1 + 3);
+  // The next stay to add starts at the first night without one.
+  assert.deepEqual(plain(ov.nextStayGap({ ...trip, planning: planning({ stays }) })), { checkIn: "2026-12-21", checkOut: "2026-12-23" });
+});
+
+test("skips are valid planning data and do not throw away an AI draft", () => {
+  const c = planning({ skips: [ov.nightKey("2027-01-01")] });
+  assert.equal(validConditions(c), true);
+  assert.equal(validConditions({ ...c, skips: [1] }), false);
+  const days = ov.nightsBetween(trip.start, "2027-01-03").map((date) => ({ date, items: [] }));
+  const withDraft = { ...trip, days, planning: planning({}), planDraft: { rows: [] } };
+  const saved = savePlanning([withDraft], "t", c);
+  assert.equal(saved.ok, true);
+  assert.deepEqual(plain(saved.trips[0].planDraft), { rows: [] });
+  assert.deepEqual(plain(ov.toggleSkip(ov.toggleSkip([], "x"), "x")), []);
+  // Marking a night works even when another stay is half filled in.
+  const messy = { ...withDraft, planning: planning({ stays: [{ id: "x", name: "", query: "", checkIn: "2026-12-21", checkOut: "2026-12-20", inTime: "15:00", outTime: "11:00" }] }) };
+  const marked = ov.setSkip([messy], "t", ov.nightKey("2027-01-01"), defaultConditions);
+  assert.equal(marked.ok, true);
+  assert.deepEqual(plain(marked.trips[0].planning.skips), ["night:2027-01-01"]);
+});
+
+test("an older single-city chapter still gets an overview", () => {
+  const one = { id: "o", name: "파리", city: "Paris", start: "2026-05-01", end: "2026-05-04", days: [], candidates: [] };
+  const { rows } = ov.tripOverview(one);
+  assert.equal(rows.filter((r) => r.kind === "city").length, 1);
+  assert.equal(rows.find((r) => r.kind === "city").nights.length, 3);
+  assert.deepEqual(plain(ov.tripOverview({ ...one, start: "", end: "" }).rows), []);
+});

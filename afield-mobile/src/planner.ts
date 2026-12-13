@@ -66,6 +66,9 @@ export type PlanningConditions = {
   flights: Flight[];
   fixed: FixedEvent[];
   notes: string;
+  // "여행 한눈에" items the traveler marked as not needed: "move:<date>:<city>" (no flight,
+  // e.g. a train) or "night:<date>" (no stay, e.g. heading to the airport).
+  skips?: string[];
 };
 export type PlanRow = {
   id: string;
@@ -196,6 +199,10 @@ export function validConditions(c: unknown): c is PlanningConditions {
     typeof x.notes === "string" &&
     x.notes.length <= 1000 &&
     (x.wizardStep === undefined || [0, 1, 2].includes(x.wizardStep)) &&
+    (x.skips === undefined ||
+      (Array.isArray(x.skips) &&
+        x.skips.length <= 100 &&
+        x.skips.every((k) => typeof k === "string" && k.length <= 120))) &&
     !!x.durations &&
     typeof x.durations === "object" &&
     !Array.isArray(x.durations) &&
@@ -907,9 +914,9 @@ export function savePlanning(trips: Trip[], id: string, c: PlanningConditions) {
             planDraft:
               JSON.stringify(
                 t.planning
-                  ? { ...t.planning, wizardStep: undefined }
+                  ? { ...t.planning, wizardStep: undefined, skips: undefined }
                   : undefined,
-              ) === JSON.stringify({ ...c, wizardStep: undefined })
+              ) === JSON.stringify({ ...c, wizardStep: undefined, skips: undefined })
                 ? t.planDraft
                 : undefined,
           }

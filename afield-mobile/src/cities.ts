@@ -46,7 +46,12 @@ export const cities: City[] = worldRows.map(([id, name, country, aliases]) => {
     country,
     aliases: [...new Set([...(curated?.[2] || []), ...aliases])],
   };
-});
+}).concat(
+  // Travel places too small for the population-based list.
+  [
+    { id: "uluru", name: "Uluru", country: "Australia", aliases: ["울룰루", "Ayers Rock", "에어즈록", "에어즈 록", "Yulara", "율라라"] },
+  ],
+);
 const index = cities.map((city) => ({
   city,
   keys: [city.name, ...city.aliases].map(normalize),

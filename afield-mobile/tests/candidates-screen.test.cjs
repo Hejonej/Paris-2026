@@ -2370,7 +2370,7 @@ test("candidate navigation launched from the wizard returns to AI planning inste
   await act(async () => view.tree.unmount());
 });
 
-test("hotel search shares the typed name with the saved hotel field and displays permission failures", async () => {
+test("hotel search in the stay sheet keeps the typed name and displays permission failures", async () => {
   const h = harness({ tripId: "paris" }, null, {
     fetcher: async () => ({
       ok: false,
@@ -2383,7 +2383,7 @@ test("hotel search shares the typed name with the saved hotel field and displays
     }),
   });
   const v = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
-  await act(async () => tapText(v, "＋ 숙소 추가"));
+  await act(async () => tapText(v, "숙소 찾기"));
   const field = (label) =>
     v.tree.root.findAll(
       (n) => n.type === "TextInput" && n.props.accessibilityLabel === label,
@@ -2391,12 +2391,9 @@ test("hotel search shares the typed name with the saved hotel field and displays
   await act(async () =>
     field("장소 검색어").props.onChangeText("Daiichi Hotel Tokyo"),
   );
-  assert.equal(field("숙소 1 이름").props.value, "Daiichi Hotel Tokyo");
-  await act(async () => field("숙소 1 이름").props.onChangeText("Tokyo Hotel"));
-  assert.equal(field("장소 검색어").props.value, "Tokyo Hotel");
   await act(async () => tapText(v, "이름으로 주소 검색"));
   assert.ok(words(v.tree).includes("Places API (New)"));
-  assert.equal(field("숙소 1 주소").props.value, "");
+  assert.equal(field("장소 검색어").props.value, "Daiichi Hotel Tokyo");
   await act(async () => v.tree.unmount());
 });
 
@@ -2715,37 +2712,34 @@ test("automatic route lookup recovers from a briefly busy previous request witho
   await act(async () => tree.unmount());
 });
 
-test("arrival-day hotel preference and confirmed luggage storage save with the staged planning form", async () => {
+test("arrival-day hotel preference and confirmed luggage storage save from the stay sheet", async () => {
   const h = harness({ tripId: "paris" }),
     v = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
-  await act(async () => tapText(v, "＋ 숙소 추가"));
+  await act(async () => tapText(v, "숙소 찾기"));
   const field = (label) =>
     v.tree.root.findAll(
       (n) => n.type === "TextInput" && n.props.accessibilityLabel === label,
     )[0];
-  await act(async () => field("숙소 1 이름").props.onChangeText("Test Hotel"));
-  await act(async () =>
-    field("숙소 1 주소").props.onChangeText("Test Hotel Paris"),
-  );
-  await act(async () =>
+  await act(async () => field("장소 검색어").props.onChangeText("Test Hotel"));
+  await act(async () => field("숙소 주소").props.onChangeText("Test Hotel Paris"));
+  const check = (label) =>
     v.tree.root
-      .findAll(
-        (n) =>
-          n.type === "Pressable" &&
-          n.props.accessibilityLabel === "체크인 전 짐 보관 가능 여부 확인",
-      )[0]
-      .props.onPress(),
-  );
-  await act(async () =>
-    v.tree.root
-      .findAll(
-        (n) =>
-          n.type === "Pressable" &&
-          n.props.accessibilityLabel === "관광 후 숙소 방문",
-      )[0]
-      .props.onPress(),
-  );
-  await act(async () => tapText(v, "저장하고 장소 모으기"));
+      .findAll((n) => n.type === "Text" && n.children.includes(label))[0]
+      .parent;
+  const press = (label) => {
+    let n = check(label);
+    while (n && typeof n.props.onPress !== "function") n = n.parent;
+    return n.props.onPress();
+  };
+  await act(async () => press("체크인 전 짐 보관이 된다고 확인했어요"));
+  await act(async () => press("도착일엔 관광 후 숙소로 가요"));
+  const save = v.tree.root.findAll(
+    (n) => n.type === "Text" && n.children.some((c) => typeof c === "string" && c.endsWith(" 숙소로 저장")),
+  )[0];
+  let n = save;
+  while (n && typeof n.props.onPress !== "function") n = n.parent;
+  await act(async () => n.props.onPress());
+  assert.equal(v.store.trips[0].planning.stays[0].name, "Test Hotel");
   assert.equal(v.store.trips[0].planning.stays[0].luggageDropConfirmed, true);
   assert.equal(v.store.trips[0].planning.stays[0].arrivalPreference, "later");
   const raw = h.raw;

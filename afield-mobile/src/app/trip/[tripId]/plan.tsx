@@ -13,6 +13,8 @@ import { SegmentEditor, segmentText } from "../../../segmentUI";
 import { cityLabel, proposeSegments, sameSegments, searchCities, tripSegments } from "../../../segments";
 import type { TripSegment } from "../../../data";
 import { PlaceSearch } from "../../../placeSearch";
+import { toggleSkip } from "../../../overview";
+import { StaysByCity } from "../../../staysUI";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   View,
@@ -62,7 +64,9 @@ function TimeInput({
   );
 }
 export default function Plan() {
-  const { tripId, setup } = useTripParams();
+  const { tripId, setup, focus: focusParam } = useTripParams();
+  // Opened from "여행 한눈에": show only that part (stays, flights or city segments).
+  const focus = ["stays", "flights", "segments"].includes(focusParam) ? focusParam : "";
   const [segmentProposal, setSegmentProposal] = useState<TripSegment[]>([]);
   const [editingFlights, setEditingFlights] = useState<string[]>([]);
   const [flightNote, setFlightNote] = useState<{ id: string; text: string }>();
@@ -86,8 +90,8 @@ export default function Plan() {
       ),
   );
   const [section, setSection] = useState("stays");
-  const [step, setStep] = useState<0 | 1 | 2>(trip?.planning?.wizardStep || 0);
-  const [review, setReview] = useState(!!trip?.planDraft);
+  const [step, setStep] = useState<0 | 1 | 2>(focus ? 0 : trip?.planning?.wizardStep || 0);
+  const [review, setReview] = useState(!focus && !!trip?.planDraft);
   const [selected, setSelected] = useState<Set<string>>(
     new Set(trip?.planDraft?.rows.map((r) => r.id) || []),
   );
@@ -233,6 +237,7 @@ export default function Plan() {
   const panel = (key: string, title: string, children: React.ReactNode) => {
     const required = key === "places" ? 1 : key === "rhythm" ? 2 : 0;
     if (step !== required) return null;
+    if (focus && key !== focus) return null;
     return (
       <View
         style={{
@@ -242,7 +247,7 @@ export default function Plan() {
           marginBottom: 8,
         }}
       >
-        <Text style={s.title}>{title}</Text>
+        {!!title && <Text style={s.title}>{title}</Text>}
         <View style={{ paddingTop: 16 }}>{children}</View>
       </View>
     );
@@ -771,6 +776,12 @@ export default function Plan() {
   }
   return (
     <Page resetKey={`form-${step}-${feedbackKey}`}>
+      {focus ? (
+        <>
+          <Label>{cityLabel(trip)}</Label>
+          <H>{{ stays: "숙소", flights: "항공편", segments: "도시 구간" }[focus]}</H>
+        </>
+      ) : (<>
       <Label>
         {step + 1} / 3 ·{" "}
         {["숙소·항공편·예약", "장소 모으기", "하루 리듬과 취향"][step]}
@@ -795,6 +806,7 @@ export default function Plan() {
           ][step]
         }
       </P>
+      </>)}
       {step === 1 && (
         <>
           <View
@@ -1198,199 +1210,23 @@ export default function Plan() {
         )}
         {panel(
           "stays",
-          `숙소 ${c.stays.length}곳`,
-          <>
-            <P>
-              날짜별 숙소를 하루 출발·귀가 기준으로 참고해요. 체크인/아웃은 현지
-              시각입니다. 짐 보관 장소가 따로 있으면 요청에 적어 주세요.
-            </P>
-            {c.stays.map((stay, index) => {
-              const change = (field: string, value: string) =>
-                update(
-                  "stays",
-                  c.stays.map((s, i) =>
-                    i === index ? { ...s, [field]: value } : s,
-                  ),
-                );
-              return (
-                <View key={stay.id} style={{ paddingVertical: 14 }}>
-                  <Label>숙소 {index + 1}</Label>
-                  <PlaceSearch
-                    city={trip.city}
-                    country={trip.country}
-                    choices={searchCities(trip, stay.checkIn)}
-                    name={stay.name}
-                    onNameChange={(value) => change("name", value)}
-                    onSelect={(m) =>
-                      update(
-                        "stays",
-                        c.stays.map((s) =>
-                          s.id === stay.id
-                            ? { ...s, name: m.name, query: m.address }
-                            : s,
-                        ),
-                      )
-                    }
-                  />
-                  <Field
-                    accessibilityLabel={`숙소 ${index + 1} 이름`}
-                    value={stay.name}
-                    onChangeText={(v) => change("name", v)}
-                    placeholder="숙소 이름"
-                    maxLength={80}
-                  />
-                  <Field
-                    accessibilityLabel={`숙소 ${index + 1} 주소`}
-                    value={stay.query}
-                    onChangeText={(v) => change("query", v)}
-                    placeholder="확인한 주소 · 도시 포함"
-                    maxLength={300}
-                  />
-                  <View style={{ flexDirection: "row", gap: 10 }}>
-                    <DateField
-                      label={`숙소 ${index + 1} 체크인 날짜`}
-                      value={stay.checkIn}
-                      onChange={(v) => change("checkIn", v)}
-                    />
-                    <DateField
-                      label={`숙소 ${index + 1} 체크아웃 날짜`}
-                      value={stay.checkOut}
-                      minimum={stay.checkIn}
-                      onChange={(v) => change("checkOut", v)}
-                    />
-                  </View>
-                  <View style={{ flexDirection: "row", gap: 10 }}>
-                    <TimeInput
-                      label={`숙소 ${index + 1} 체크인 가능 시각`}
-                      value={stay.inTime}
-                      onChange={(v) => change("inTime", v)}
-                    />
-                    <TimeInput
-                      label={`숙소 ${index + 1} 체크아웃 마감`}
-                      value={stay.outTime}
-                      onChange={(v) => change("outTime", v)}
-                    />
-                  </View>
-                  <Label>도착일 동선</Label>
-                  {(
-                    [
-                      ["auto", "체크인 가능하면 숙소 먼저"],
-                      ["later", "관광 후 숙소 방문"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <Pressable
-                      key={value}
-                      accessibilityRole="radio"
-                      accessibilityLabel={label}
-                      accessibilityState={{
-                        checked: (stay.arrivalPreference || "auto") === value,
-                      }}
-                      onPress={() => change("arrivalPreference", value)}
-                      style={{
-                        minHeight: 44,
-                        flexDirection: "row",
-                        gap: 8,
-                        alignItems: "center",
-                      }}
-                    >
-                      <Ionicons
-                        name={
-                          (stay.arrivalPreference || "auto") === value
-                            ? "radio-button-on"
-                            : "radio-button-off"
-                        }
-                        size={22}
-                        color={
-                          (stay.arrivalPreference || "auto") === value
-                            ? ui.blue
-                            : ui.muted
-                        }
-                      />
-                      <Text style={{ fontSize: 15, color: ui.ink, flex: 1 }}>
-                        {label}
-                      </Text>
-                    </Pressable>
-                  ))}
-                  {stay.arrivalPreference !== "later" && (
-                    <Pressable
-                      accessibilityRole="checkbox"
-                      accessibilityLabel="체크인 전 짐 보관 가능 여부 확인"
-                      accessibilityState={{
-                        checked: !!stay.luggageDropConfirmed,
-                      }}
-                      onPress={() =>
-                        update(
-                          "stays",
-                          c.stays.map((s) =>
-                            s.id === stay.id
-                              ? {
-                                  ...s,
-                                  luggageDropConfirmed: !s.luggageDropConfirmed,
-                                }
-                              : s,
-                          ),
-                        )
-                      }
-                      style={{ minHeight: 48, paddingVertical: 8 }}
-                    >
-                      <Text
-                        style={{ fontSize: 15, lineHeight: 22, color: ui.ink }}
-                      >
-                        <Ionicons
-                          name={
-                            stay.luggageDropConfirmed
-                              ? "checkbox"
-                              : "square-outline"
-                          }
-                          size={24}
-                          color={stay.luggageDropConfirmed ? ui.blue : ui.muted}
-                        />{" "}
-                        체크인 전 짐 보관이 가능한 숙소예요
-                      </Text>
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          lineHeight: 20,
-                          color: ui.muted,
-                          marginTop: 4,
-                        }}
-                      >
-                        숙소에 확인한 경우에만 선택해 주세요.
-                      </Text>
-                    </Pressable>
-                  )}
-                  <Action
-                    title={`숙소 ${index + 1} 입력 삭제`}
-                    secondary
-                    onPress={() =>
-                      update(
-                        "stays",
-                        c.stays.filter((_, i) => i !== index),
-                      )
-                    }
-                  />
-                </View>
-              );
-            })}
-            <Action
-              title="＋ 숙소 추가"
-              secondary
-              onPress={() =>
-                update("stays", [
-                  ...c.stays,
-                  {
-                    id: uid(),
-                    name: "",
-                    query: "",
-                    checkIn: trip.start,
-                    checkOut: trip.end,
-                    inTime: "15:00",
-                    outTime: "11:00",
-                  },
-                ])
-              }
-            />
-          </>,
+          focus === "stays" ? "" : `숙소 ${c.stays.length}곳`,
+          <StaysByCity
+            trip={trip}
+            conditions={c}
+            onSave={(stays) => {
+              const next = { ...c, stays };
+              const r = store.savePlanning(tripId, next);
+              if (!r.ok) return r.message;
+              setC(next);
+              return "";
+            }}
+            onToggleNight={(key) => {
+              const r = store.toggleSkip(tripId, key);
+              if (!r.ok) return setError(r.message);
+              setC((p) => ({ ...p, skips: toggleSkip(p.skips, key) }));
+            }}
+          />,
         )}
         {panel(
           "flights",
@@ -1807,7 +1643,19 @@ export default function Plan() {
           {message}
         </Text>
       )}
-      {busy ? (
+      {focus === "stays" ? (
+        <Action title="완료" tone="primary" onPress={() => router.back()} />
+      ) : focus ? (
+        <Action
+          title="저장"
+          tone="primary"
+          onPress={() => {
+            const r = store.savePlanning(tripId, c);
+            if (!r.ok) return setError(r.message);
+            router.back();
+          }}
+        />
+      ) : busy ? (
         <P>제안을 생성하고 있어요. 위에서 취소할 수 있어요.</P>
       ) : (
         <>
