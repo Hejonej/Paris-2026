@@ -22,6 +22,7 @@ import {
   confirmCandidates,
   updateImportedPlace,
   addManualCandidate,
+  setPlaceNote,
 } from "./instagram";
 import type { InspirationPost } from "./data";
 import {
@@ -131,6 +132,7 @@ type Store = {
     postId: string,
     outcome: Parameters<typeof applyExtraction>[3],
   ) => Result & { added?: number };
+  setPlaceNote: (tripId: string, placeId: string, note: string) => Result;
   confirmPlace: (
     tripId: string,
     placeId: string,
@@ -230,6 +232,8 @@ export function validTripList(parsed: any): parsed is Trip[] {
                         ["needs_confirmation", "confirmed"].includes(
                           p.matchStatus,
                         ) &&
+                        (p.note === undefined ||
+                          (typeof p.note === "string" && p.note.length <= 1000)) &&
                         Array.isArray(p.sourcePostIds) &&
                         p.sourcePostIds.every(
                           (id: any) => typeof id === "string",
@@ -609,6 +613,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const result = applyExtraction(current.current, id, postId, outcome);
       if (result.trips !== current.current) update(result.trips);
       return { ok: result.ok, message: result.message, added: result.added };
+    },
+    setPlaceNote: (id, p, note) => {
+      const result = setPlaceNote(current.current, id, p, note);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
     },
     confirmPlace: (id, p, details) => {
       const result = updateImportedPlace(current.current, id, p, details);

@@ -23,7 +23,8 @@ export default function Place() {
     addToDay,
   } = useTripParams();
   const router = useRouter();
-  const { trips, saveCandidate, place, confirmPlace } = useTrips();
+  const { trips, saveCandidate, place, confirmPlace, setPlaceNote } =
+    useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const info = tripPlaces(trip).find((p) => p.id === placeId);
   const [timing, setTiming] = useState<"ai" | "fixed">(
@@ -39,6 +40,9 @@ export default function Place() {
   const [justSaved, setJustSaved] = useState(false);
   const [manualName, setManualName] = useState(info?.name || "");
   const [manualQuery, setManualQuery] = useState(info?.query || "");
+  const savedNote = info && "note" in info ? info.note || "" : "";
+  const [note, setNote] = useState(savedNote);
+  const [noteOpen, setNoteOpen] = useState(false);
   useEffect(() => {
     if (info) {
       setManualName(info.name);
@@ -198,6 +202,68 @@ export default function Place() {
       >
         {placeText(info.name)}
       </Text>
+      {imported && (
+        <View style={{ marginTop: -8, marginBottom: 16 }}>
+          {noteOpen ? (
+            <>
+              <Field
+                accessibilityLabel="장소 메모"
+                placeholder="메모 · 예: 친구 추천, 주말 브런치만, 2층 창가"
+                value={note}
+                onChangeText={setNote}
+                multiline
+                autoFocus
+                maxLength={1000}
+                style={{ minHeight: 72, textAlignVertical: "top", marginBottom: 4 }}
+              />
+              <View style={{ flexDirection: "row", gap: 20 }}>
+                <Action
+                  title="메모 저장"
+                  tone="link"
+                  onPress={() => {
+                    const r = setPlaceNote(tripId, placeId, note);
+                    setMessage(r.message);
+                    if (r.ok) setNoteOpen(false);
+                  }}
+                />
+                <Action
+                  title="취소"
+                  tone="link"
+                  onPress={() => {
+                    setNote(savedNote);
+                    setNoteOpen(false);
+                  }}
+                />
+              </View>
+            </>
+          ) : savedNote ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`메모: ${savedNote}. 눌러서 수정`}
+              onPress={() => {
+                setNote(savedNote);
+                setNoteOpen(true);
+              }}
+            >
+              <Text
+                selectable
+                style={{ fontSize: 15, lineHeight: 22, color: ui.ink }}
+              >
+                {savedNote}
+              </Text>
+              <Text style={{ fontSize: 13, color: ui.blue, marginTop: 4 }}>
+                메모 수정
+              </Text>
+            </Pressable>
+          ) : (
+            <Action
+              title="＋ 메모·설명 추가"
+              tone="link"
+              onPress={() => setNoteOpen(true)}
+            />
+          )}
+        </View>
+      )}
       {confirmed ? (
         <View
           style={{

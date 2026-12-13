@@ -451,6 +451,34 @@ export function updateImportedPlace(
     ),
   };
 }
+export function setPlaceNote(
+  trips: Trip[],
+  tripId: string,
+  placeId: string,
+  note: string,
+) {
+  const trip = trips.find((t) => t.id === tripId);
+  const place = trip?.importedPlaces?.find((p) => p.id === placeId);
+  if (!trip || !place)
+    return { trips, ok: false, message: "장소를 찾을 수 없어요." };
+  const clean = note.replace(/\r/g, "").trim();
+  if (clean.length > 1000)
+    return { trips, ok: false, message: "메모는 1000자까지 쓸 수 있어요." };
+  return {
+    ok: true,
+    message: clean ? "메모를 저장했어요." : "메모를 지웠어요.",
+    trips: trips.map((t) =>
+      t.id === tripId
+        ? {
+            ...t,
+            importedPlaces: t.importedPlaces!.map((p) =>
+              p.id === placeId ? { ...p, note: clean || undefined } : p,
+            ),
+          }
+        : t,
+    ),
+  };
+}
 export function addManualCandidate(
   trips: Trip[],
   tripId: string,
