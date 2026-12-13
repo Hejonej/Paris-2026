@@ -51,6 +51,10 @@ export default function Place() {
       setManualQuery(info.query);
     }
   }, [info?.id]);
+  // The memo draft: the saved memo, else the post's own words (data may load after first render).
+  useEffect(() => {
+    if (info && !note) setNote(savedNote || suggestedNote());
+  }, [info?.id]);
   if (!info || !trip)
     return (
       <Page>
@@ -69,6 +73,10 @@ export default function Place() {
   const sources = imported
     ? trip.inspirations?.filter((p) => info.sourcePostIds.includes(p.id)) || []
     : [];
+  const suggestedNote = () => {
+    const from = sources.find((p) => p.caption.trim());
+    return from ? placeNoteFromCaption(from.caption, info!.name) : "";
+  };
   function accept(details: {
     name: string;
     query: string;
@@ -77,6 +85,7 @@ export default function Place() {
   }) {
     const result = confirmPlace(tripId, placeId, details);
     setMessage(result.message);
+    if (result.ok && note.trim() !== savedNote) setPlaceNote(tripId, placeId, note);
     if (result.ok) {
       setManualName(details.name);
       setManualQuery(details.query);
@@ -132,6 +141,16 @@ export default function Place() {
         value={manualName}
         onChangeText={setManualName}
         maxLength={80}
+      />
+      <Label>메모·설명</Label>
+      <Field
+        accessibilityLabel="장소 메모"
+        placeholder="게시물 설명이나 메모 · 예: 친구 추천, 주말 브런치만"
+        value={note}
+        onChangeText={setNote}
+        multiline
+        maxLength={1000}
+        style={{ minHeight: 72, textAlignVertical: "top" }}
       />
       <Label>주소 붙여넣기</Label>
       <Field
@@ -205,7 +224,7 @@ export default function Place() {
       >
         {placeText(info.name)}
       </Text>
-      {imported && (
+      {imported && confirmed && !addressOpen && (
         <View style={{ marginTop: -8, marginBottom: 16 }}>
           {noteOpen ? (
             <>
