@@ -204,3 +204,31 @@ test("a place memo is saved, trimmed, cleared and length-limited without touchin
   assert.equal(ig.setPlaceNote(t, "mel", placeId, "x".repeat(1001)).ok, false);
   assert.equal(ig.setPlaceNote(t, "mel", "nope", "a").ok, false);
 });
+
+test("saving an Instagram place pre-fills its memo from the post's own words about it", () => {
+  const ig = load("src/instagram.ts");
+  const caption =
+    "멜버른 카페 3곳 ☕️\n1. Market Lane Coffee\n싱글오리진 필터가 유명해요. 주말엔 줄 있어요\n2. Patricia Coffee Brewers\n스탠딩 바, 플랫화이트 추천\n#melbourne #cafe https://x.com/a";
+  assert.equal(
+    ig.placeNoteFromCaption(caption, "Market Lane Coffee", ["Market Lane Coffee", "Patricia Coffee Brewers"]),
+    "싱글오리진 필터가 유명해요. 주말엔 줄 있어요",
+  );
+  assert.equal(
+    ig.placeNoteFromCaption(caption, "Patricia Coffee Brewers", ["Market Lane Coffee", "Patricia Coffee Brewers"]),
+    "스탠딩 바, 플랫화이트 추천",
+  );
+  // Name not in the caption (e.g. read from a screenshot): the start of the caption is the context.
+  assert.match(ig.placeNoteFromCaption(caption, "Higher Ground", []), /^멜버른 카페 3곳/);
+  assert.equal(ig.placeNoteFromCaption("", "A Cafe", []), "");
+  const item = inbox.createInboxItem({ text: caption, via: "share", now });
+  const ids = item.post.candidates.filter((c) => /Coffee/.test(c.name)).map((c) => c.id);
+  const t = inbox.addPostToTrip([trip()], "mel", item.post, ids).trips;
+  const ml = t[0].importedPlaces.find((p) => p.name === "Market Lane Coffee");
+  assert.equal(ml.note, "싱글오리진 필터가 유명해요. 주말엔 줄 있어요");
+  // A memo the user already wrote is never replaced by a later source.
+  const edited = ig.setPlaceNote(t, "mel", ml.id, "내 메모").trips;
+  const again = inbox.createInboxItem({ text: "다른 글\nMarket Lane Coffee\n크루아상도 맛있음", via: "share", now: "2026-12-07T00:00:00.000Z" });
+  const ids2 = again.post.candidates.filter((c) => c.name === "Market Lane Coffee").map((c) => c.id);
+  const t2 = inbox.addPostToTrip(edited, "mel", again.post, ids2).trips;
+  assert.equal(t2[0].importedPlaces.find((p) => p.id === ml.id).note, "내 메모");
+});
