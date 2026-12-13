@@ -2984,3 +2984,36 @@ test("saved flights show as boarding passes; kind changes and deletes save immed
   assert.equal(view.store.trips[0].planning.flights.length, 0);
   await act(async () => view.tree.unmount());
 });
+
+test("an imported place can get a memo under its name, shown again in 가고 싶은 곳", async () => {
+  const options = {};
+  const h = harness({ tripId: "paris" }, null, options);
+  const setup = await mountScreen(h, "src/app/inbox/index.tsx");
+  let placeId;
+  let r;
+  await act(async () => {
+    r = await setup.inbox.receive({ text: "파리\nCafé Kitsuné Palais Royal", via: "typed" });
+  });
+  await act(async () => {
+    const item = setup.inbox.state.items.find((i) => i.id === r.itemId);
+    const ids = item.post.candidates.filter((c) => /Kitsun/.test(c.name)).map((c) => c.id);
+    placeId = setup.store.importShared("paris", item.post, ids).placeIds[0];
+  });
+  await act(async () => setup.tree.unmount());
+  options.localParams = { tripId: "paris", placeId };
+  const view = await mountScreen(h, "src/app/trip/[tripId]/place/[placeId].tsx");
+  const press = async (text) =>
+    act(async () =>
+      view.tree.root
+        .findAll((n) => n.type === "Text" && n.children.join("").includes(text))[0]
+        .parent.props.onPress(),
+    );
+  await press("메모·설명 추가");
+  const field = view.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "장소 메모")[0];
+  await act(async () => field.props.onChangeText("친구 추천 · 정원 쪽 자리"));
+  await press("메모 저장");
+  const saved = view.store.trips.find((t) => t.id === "paris").importedPlaces.find((p) => p.id === placeId);
+  assert.equal(saved.note, "친구 추천 · 정원 쪽 자리");
+  assert.match(words(view.tree), /메모 수정/);
+  await act(async () => view.tree.unmount());
+});

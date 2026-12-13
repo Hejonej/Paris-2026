@@ -186,3 +186,21 @@ test("backup restore only adds: existing trips are never replaced, the untouched
   assert.equal(mi.added, 0);
   assert.equal(backup.mergeInbox(inbox.emptyInbox(), ib).added, 1);
 });
+
+test("a place memo is saved, trimmed, cleared and length-limited without touching other fields", () => {
+  const ig = load("src/instagram.ts");
+  const item = inbox.createInboxItem({ text: "멜버른\nMarket Lane Coffee", via: "share", now });
+  const ids = item.post.candidates.filter((c) => c.name === "Market Lane Coffee").map((c) => c.id);
+  const t = inbox.addPostToTrip([trip()], "mel", item.post, ids).trips;
+  const placeId = t[0].importedPlaces[0].id;
+  let r = ig.setPlaceNote(t, "mel", placeId, "  친구 추천, 주말 브런치  ");
+  assert.equal(r.ok, true);
+  const p = r.trips[0].importedPlaces[0];
+  assert.equal(p.note, "친구 추천, 주말 브런치");
+  assert.equal(p.matchStatus, "needs_confirmation");
+  assert.equal(p.name, "Market Lane Coffee");
+  r = ig.setPlaceNote(r.trips, "mel", placeId, "   ");
+  assert.equal(r.trips[0].importedPlaces[0].note, undefined);
+  assert.equal(ig.setPlaceNote(t, "mel", placeId, "x".repeat(1001)).ok, false);
+  assert.equal(ig.setPlaceNote(t, "mel", "nope", "a").ok, false);
+});

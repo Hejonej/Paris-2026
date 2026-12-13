@@ -414,6 +414,14 @@ export default function Candidates() {
               >
                 {placeText(r.place.name)}
               </Text>
+              {"note" in r.place && !!r.place.note && (
+                <Text
+                  numberOfLines={2}
+                  style={{ fontSize: 14, lineHeight: 20, color: ui.ink, marginTop: 2 }}
+                >
+                  {r.place.note}
+                </Text>
+              )}
               <Text
                 style={{
                   fontSize: 12,
