@@ -9,7 +9,8 @@
     "android": "npm run start -- --android",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.cjs",
-    "maps:setup": "node scripts/maps-setup.cjs"
+    "maps:setup": "node scripts/maps-setup.cjs",
+    "publish:go": "node scripts/publish-go.cjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.0",
@@ -26,6 +27,7 @@
     "expo-router": "~6.0.0",
     "expo-share-intent": "5.1.1",
     "expo-status-bar": "~3.0.9",
+    "expo-updates": "~29.0.20",
     "expo-video-thumbnails": "~10.0.8",
     "react": "19.1.0",
     "react-dom": "19.1.0",

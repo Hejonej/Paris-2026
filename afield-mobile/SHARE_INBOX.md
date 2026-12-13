@@ -43,3 +43,13 @@ Expo Go(개발 서버), Expo Go(게시본), 설치형 앱은 저장 공간이 �
 4. 예전 Expo Go에서 **백업 내보내기** → 새 앱에서 **백업 가져오기**.
 
 `expo prebuild`가 “Config sync failed … reading 'path'”로 실패하면 expo-share-intent README의 xcode 패치(patch-package)를 적용.
+
+## 무료로 Mac 없이 Expo Go에서 쓰기 (EAS Update, 2026-12-13 사용자 결정: 유료 계정 없이)
+공유하기 버튼은 보류하고, 링크 복사 → 붙여넣기로 씁니다.
+1. **먼저 백업**: 평소처럼 Mac에서 `npm start` → 아이폰 Expo Go → Chapters 맨 아래 ‘백업·다른 버전으로 옮기기’ → 내보내기 → ‘파일에 저장’.
+2. `npx eas-cli@latest login` (무료 Expo 계정).
+3. `npm run publish:go` — 처음엔 Expo 프로젝트를 만들고 app.json에 projectId·updates.url을 적은 뒤 `go` 채널로 게시하고 Expo Go 링크를 출력.
+4. 아이폰 Expo Go에서 같은 계정으로 로그인 → 링크 또는 expo.dev Updates의 QR로 열기 → 백업 가져오기.
+- `runtimeVersion`은 Expo Go가 받는 `exposdk:54.0.0`. 나중에 설치형 빌드를 만들 땐 다시 정해야 함.
+- 2026-05부터 Expo Go는 내 계정(또는 소속 조직) 프로젝트의 업데이트만 엶.
+- projectId가 생긴 뒤에는 Mac 개발 서버도 로그인 상태면 같은 저장 공간을 쓸 수 있으나(코드상 scopeKey 동일), 기존 익명 공간의 데이터는 백업으로만 옮겨짐. 실기기 미검증.
