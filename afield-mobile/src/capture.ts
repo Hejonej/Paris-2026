@@ -286,3 +286,39 @@ export function validCandidate(c: any): boolean {
       (Array.isArray(c.mediaIds) && c.mediaIds.every((x: unknown) => typeof x === "string")))
   );
 }
+
+// Reels and other videos the app cannot read from a link: attach a screen recording or
+// screenshots to an already imported post, then read places from them like any capture.
+export function attachPostCapture(
+  trips: Trip[],
+  tripId: string,
+  postId: string,
+  picked: { kind: "screenshots" | "screen_recording"; media: CaptureMedia[]; videoDurationMs?: number },
+  now: string,
+) {
+  const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
+  const post = trip?.inspirations?.find((p) => p.id === postId);
+  if (!trip || !post) return { trips, ok: false, message: "게시물을 찾을 수 없어요.", post: undefined };
+  if (!picked.media.length) return { trips, ok: false, message: "고른 파일이 없어요.", post: undefined };
+  const before = post.capture?.media || [];
+  const media = [...before, ...picked.media.filter((m) => !before.some((b) => b.uri === m.uri))].slice(0, 40);
+  const next: InspirationPost = {
+    ...post,
+    capture: {
+      kind: post.capture?.kind === "screen_recording" || picked.kind === "screen_recording" ? "screen_recording" : "screenshots",
+      media,
+      note: post.capture?.note || "",
+      createdAt: post.capture?.createdAt || now,
+      videoDurationMs: picked.videoDurationMs ?? post.capture?.videoDurationMs,
+      extraction: { status: "not_requested" },
+    },
+  };
+  return {
+    ok: true,
+    message: `${picked.kind === "screen_recording" ? "화면 녹화" : "스크린샷"}을 게시물에 붙였어요.`,
+    post: next,
+    trips: trips.map((t) =>
+      t.id === tripId ? { ...t, inspirations: t.inspirations!.map((p) => (p.id === postId ? next : p)) } : t,
+    ),
+  };
+}

@@ -3080,3 +3080,32 @@ test("posts resume one at a time: home shows what is left, skip and save move to
   assert.equal(reviewProgress(v3.store.trips[0]).left.length, 1);
   await act(async () => v3.tree.unmount());
 });
+
+test("a reel's places: several names typed at once are saved together and the post counts as seen", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  await act(async () =>
+    base.store.importInstagram("paris", [
+      { id: "reel1", url: "https://www.instagram.com/reel/Abc123/", name: "파리 카페 투어 릴스", caption: "카페 투어 🎥", owner: "", username: "", collection: "Test", category: "카페", candidates: [] },
+      { id: "reel2", url: "https://www.instagram.com/p/Next1/", name: "다음 게시물", caption: "Next Cafe", owner: "", username: "", collection: "Test", category: "카페", candidates: [] },
+    ]),
+  );
+  const posts = base.store.trips[0].inspirations;
+  const raw = seed.raw;
+  await act(async () => base.tree.unmount());
+  const h = harness({ tripId: "paris", postId: posts[0].id, review: "1" }, raw);
+  const v = await mountScreen(h, "src/app/trip/[tripId]/inspiration/[postId].tsx");
+  // A reel offers attaching a screen recording.
+  assert.ok(words(v.tree).includes("영상 속 장소 찾기"));
+  const field = v.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "게시물의 장소 이름")[0];
+  await act(async () => field.props.onChangeText("1. Cafe Kitsune\n2. Boot Cafe\n- Ten Belles"));
+  await act(async () => tapText(v, "3곳 저장"));
+  const saved = v.store.trips[0].importedPlaces.filter((p) => p.sourcePostIds.includes(posts[0].id)).map((p) => p.name);
+  assert.deepEqual(JSON.parse(JSON.stringify(saved)), ["Cafe Kitsune", "Boot Cafe", "Ten Belles"]);
+  // Seen now: the bottom bar offers the next post, and it is no longer left to review.
+  assert.ok(words(v.tree).includes("다음 게시물"));
+  const { reviewProgress } = h.load("src/inspirationProgress.ts");
+  assert.equal(reviewProgress(v.store.trips[0]).left.length, 1);
+  await act(async () => v.tree.unmount());
+});
+

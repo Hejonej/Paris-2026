@@ -25,9 +25,10 @@ import {
   addManualCandidate,
   setPlaceNote,
 } from "./instagram";
-import type { InspirationPost } from "./data";
+import type { CaptureMedia, InspirationPost } from "./data";
 import {
   addCapturePost,
+  attachPostCapture,
   applyExtraction,
   validCandidate,
   validSourceFields,
@@ -152,6 +153,11 @@ type Store = {
   setSegments: (tripId: string, segments: TripSegment[]) => Result;
   toggleSkip: (tripId: string, key: string) => Result;
   markPostReviewed: (tripId: string, postId: string, how: "skipped" | "saved" | undefined) => Result;
+  attachPostCapture: (
+    tripId: string,
+    postId: string,
+    picked: { kind: "screenshots" | "screen_recording"; media: CaptureMedia[]; videoDurationMs?: number },
+  ) => Result & { post?: InspirationPost };
   setTag: (
     tripId: string,
     date: string,
@@ -643,6 +649,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const result = setSegments(current.current, id, segments);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
+    },
+    attachPostCapture: (id, postId, picked) => {
+      const result = attachPostCapture(current.current, id, postId, picked, new Date().toISOString());
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message, post: result.post };
     },
     markPostReviewed: (id, postId, how) => {
       const result = markPostReviewed(current.current, id, postId, how);

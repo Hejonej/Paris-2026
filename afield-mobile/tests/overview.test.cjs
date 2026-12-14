@@ -139,3 +139,20 @@ test("places saved from a post in a multi-city chapter get that post's city", ()
   // Unknown city stays open instead of being filed under the first city.
   assert.equal(placesBy["Top Paddock"].area, "");
 });
+
+const cap = load("src/capture.ts");
+test("a screen recording attached to an imported post becomes its capture, ready to read", () => {
+  const post = { id: "p", name: "릴스", url: "https://www.instagram.com/reel/X/", caption: "", owner: "", username: "", collection: "", category: "", candidates: [] };
+  const t = { ...trip, inspirations: [post] };
+  const picked = { kind: "screen_recording", media: [{ id: "m1", uri: "file:///a.jpg" }, { id: "m2", uri: "file:///b.jpg" }], videoDurationMs: 12000 };
+  const r = cap.attachPostCapture([t], "t", "p", picked, "2026-12-14T00:00:00Z");
+  assert.equal(r.ok, true);
+  assert.equal(r.post.capture.kind, "screen_recording");
+  assert.equal(r.post.capture.media.length, 2);
+  assert.equal(r.post.capture.extraction.status, "not_requested");
+  // Adding more keeps what was there and drops duplicates.
+  const again = cap.attachPostCapture(r.trips, "t", "p", { kind: "screenshots", media: [{ id: "m3", uri: "file:///b.jpg" }, { id: "m4", uri: "file:///c.jpg" }] }, "2026-12-14T01:00:00Z");
+  assert.equal(again.post.capture.media.length, 3);
+  assert.equal(again.post.capture.kind, "screen_recording");
+  assert.equal(cap.attachPostCapture([t], "t", "nope", picked, "x").ok, false);
+});

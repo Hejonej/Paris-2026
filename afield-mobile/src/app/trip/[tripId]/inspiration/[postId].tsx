@@ -18,6 +18,7 @@ export default function Inspiration() {
   const post = trip?.inspirations?.find((p) => p.id === postId);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [manual, setManual] = useState("");
+  const manualNames = [...new Set(manual.split(/\n|,|·/).map((n) => n.replace(/^\s*(\d+[.)]|[-•*])\s*/, "").trim()).filter((n) => n.length >= 2))];
   const [showOriginal, setShowOriginal] = useState(false);
   const { notice } = useLocalSearchParams<{ notice?: string }>();
   const [message, setMessage] = useState(typeof notice === "string" ? notice : "");
@@ -235,25 +236,33 @@ export default function Inspiration() {
         </Pressable>
       ))}
       <View style={{ marginVertical: 20 }}>
-        <Label>누락된 장소 직접 추가</Label>
+        <Label>누락된 장소 직접 추가 · 여러 곳은 줄을 바꿔 적기</Label>
         <Field
           accessibilityLabel="게시물의 장소 이름"
           value={manual}
           onChangeText={setManual}
-          maxLength={90}
-          placeholder="원본에서 확인한 장소 이름"
+          maxLength={900}
+          multiline
+          placeholder={"원본에서 확인한 장소 이름\n영상에 나온 곳이 여럿이면 한 줄에 하나씩"}
+          style={{ minHeight: 56 }}
         />
         <Action
-          title="이 이름으로 저장하고 위치 확인"
+          title={manualNames.length > 1 ? `${manualNames.length}곳 저장` : reviewMode ? "이 이름으로 저장" : "이 이름으로 저장하고 위치 확인"}
           secondary
-          disabled={!manual.trim()}
+          disabled={!manualNames.length}
           onPress={() => {
-            const result = addInspirationCandidate(tripId, postId, manual);
-            setMessage(result.message);
-            if (result.ok && result.candidateId) {
-              setManual("");
-              savePlaces([result.candidateId]);
+            // Several names at once (e.g. every place a reel shows): add each, then save them together.
+            const ids: string[] = [];
+            const failed: string[] = [];
+            for (const name of manualNames) {
+              const existing = post.candidates.find((c) => c.name.trim().toLowerCase() === name.toLowerCase());
+              const result = existing ? { ok: true, candidateId: existing.id } : addInspirationCandidate(tripId, postId, name);
+              if (result.ok && result.candidateId) ids.push(result.candidateId);
+              else failed.push(name);
             }
+            setManual(failed.join("\n"));
+            if (ids.length) savePlaces(ids);
+            else setMessage("장소 이름은 2~90자로 입력해 주세요.");
           }}
         />
       </View>
