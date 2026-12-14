@@ -61,3 +61,30 @@ export function restoreCandidate(trips: Trip[], r: RemovedCandidate) {
   };
   return { ok: true, message: "되돌렸어요.", trips: trips.map((t) => (t.id === r.tripId ? next : t)) };
 }
+
+// One place whose description lines were read as separate candidates: keep the one that is
+// the place's name and turn the others into its description (the memo when it is saved).
+export function mergePostCandidates(trips: Trip[], tripId: string, postId: string, keepId: string, ids: string[]) {
+  const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
+  const post = trip?.inspirations?.find((p) => p.id === postId);
+  const fail = (message: string) => ({ trips, ok: false, message });
+  if (!trip || !post) return fail("게시물을 찾을 수 없어요.");
+  const keep = post.candidates.find((c) => c.id === keepId);
+  const others = post.candidates.filter((c) => ids.includes(c.id) && c.id !== keepId);
+  if (!keep || !others.length) return fail("합칠 후보를 두 개 이상 골라 주세요.");
+  const text = [keep.description, ...others.map((c) => [c.name, c.description].filter(Boolean).join("\n"))]
+    .filter(Boolean)
+    .join("\n");
+  const merged = { ...keep, description: text.length > 1000 ? text.slice(0, 999).trimEnd() + "…" : text };
+  const next = {
+    ...post,
+    candidates: post.candidates.filter((c) => !others.some((o) => o.id === c.id)).map((c) => (c.id === keepId ? merged : c)),
+  };
+  return {
+    ok: true,
+    message: `${others.length + 1}개를 ‘${keep.name}’ 한 곳으로 합쳤어요. 나머지 글은 메모로 들어가요.`,
+    trips: trips.map((t) =>
+      t.id === tripId ? { ...t, inspirations: t.inspirations!.map((p) => (p.id === postId ? next : p)) } : t,
+    ),
+  };
+}

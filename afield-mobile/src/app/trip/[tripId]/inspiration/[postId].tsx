@@ -1,5 +1,6 @@
 import { placeText } from "../../../../placeText";
 import React, { useEffect, useRef, useState } from "react";
+import { PostStatus } from "../../../../postStatus";
 import { View, Text, Pressable, Linking } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Page, H, P, Label, Action, Field, s } from "../../../../ui";
@@ -11,7 +12,7 @@ import { ui } from "../../../../theme";
 import { nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
 export default function Inspiration() {
   const { tripId, postId, returnTo, date, review } = useTripParams();
-  const { trips, confirmInstagram, addInspirationCandidate, markPostReviewed } = useTrips();
+  const { trips, confirmInstagram, addInspirationCandidate, markPostReviewed, mergePostCandidates } = useTrips();
   // Opened from "이어서 보기": one post at a time, save or skip, then straight to the next.
   const reviewMode = review === "1";
   const trip = trips.find((t) => t.id === tripId);
@@ -30,6 +31,7 @@ export default function Inspiration() {
     ids.forEach((id) => seenCandidates.current!.add(id));
     if (fresh.length) setSelected((old) => new Set([...old, ...fresh.map((c) => c.id)]));
   }, [candidateKey]);
+  const [mergeOpen, setMergeOpen] = useState(false);
   const [manual, setManual] = useState("");
   const manualNames = [...new Set(manual.split(/\n|,|·/).map((n) => n.replace(/^\s*(\d+[.)]|[-•*])\s*/, "").trim()).filter((n) => n.length >= 2))];
   const [showOriginal, setShowOriginal] = useState(false);
@@ -117,6 +119,7 @@ export default function Inspiration() {
       >
         {post.name}
       </Text>
+      <PostStatus status={post.reviewed ? "done" : alreadySaved.length ? "seen" : "new"} />
       <P>장소를 골라 주소를 확인하세요. 일정은 나중에 AI가 제안해요.</P>
       <CapturePanel tripId={tripId} post={post} onMessage={setMessage} />
       {!!alreadySaved.length && (
@@ -252,6 +255,42 @@ export default function Inspiration() {
           )}
         </Pressable>
       ))}
+      {selected.size >= 2 && !mergeOpen && (
+        <Action
+          title={`선택한 ${selected.size}개를 한 장소로 합치기`}
+          tone="link"
+          onPress={() => setMergeOpen(true)}
+        />
+      )}
+      {mergeOpen && selected.size >= 2 && (
+        <View style={{ marginTop: 12, padding: 16, borderRadius: 12, backgroundColor: ui.surface, borderWidth: 1, borderColor: ui.line }}>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>어느 게 장소 이름인가요?</Text>
+          <Text style={{ fontSize: 13, lineHeight: 19, color: ui.muted, marginTop: 4, marginBottom: 8 }}>
+            나머지 글은 그 장소의 메모로 들어가요.
+          </Text>
+          {availableCandidates
+            .filter((c) => selected.has(c.id))
+            .map((c) => (
+              <Pressable
+                key={c.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${c.name} 장소 이름으로 합치기`}
+                onPress={() => {
+                  const r = mergePostCandidates(tripId, postId, c.id, [...selected]);
+                  setMessage(r.message);
+                  if (r.ok) {
+                    setSelected(new Set([c.id]));
+                    setMergeOpen(false);
+                  }
+                }}
+                style={{ minHeight: 48, paddingVertical: 12, borderTopWidth: 1, borderColor: ui.line }}
+              >
+                <Text numberOfLines={2} style={{ fontSize: 15, color: ui.ink }}>{c.name}</Text>
+              </Pressable>
+            ))}
+          <Action title="취소" tone="link" onPress={() => setMergeOpen(false)} />
+        </View>
+      )}
       <View style={{ marginVertical: 20 }}>
         <Label>누락된 장소 직접 추가 · 여러 곳은 줄을 바꿔 적기</Label>
         <Field
@@ -321,26 +360,32 @@ export default function Inspiration() {
           }
         />
       )}
-      {!reviewMode && !alreadySaved.length && (
-        <Action
-          title={post.reviewed === "skipped" ? "‘장소 없음’ 표시 지우기" : "이 게시물엔 장소가 없어요"}
-          tone="link"
-          onPress={() => markPostReviewed(tripId, postId, post.reviewed === "skipped" ? undefined : "skipped")}
-        />
-      )}
+      {!reviewMode &&
+        (post.reviewed ? (
+          <Action title="완료 표시 지우기" tone="link" onPress={() => markPostReviewed(tripId, postId, undefined)} />
+        ) : (
+          <Action
+            title={alreadySaved.length ? "이 게시물 완료 ✓" : "장소 없음 · 이 게시물 완료 ✓"}
+            secondary
+            onPress={() => {
+              markPostReviewed(tripId, postId, alreadySaved.length ? "saved" : "skipped");
+              setMessage("완료한 게시물로 표시했어요. 남은 후보는 그대로 둬요.");
+            }}
+          />
+        ))}
     </Page>
     {reviewMode && (
       <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28, borderTopWidth: 1, borderColor: ui.line, backgroundColor: ui.surface }}>
         <Pressable
           accessibilityRole="button"
           onPress={() => {
-            if (!alreadySaved.length) markPostReviewed(tripId, postId, "skipped");
+            markPostReviewed(tripId, postId, alreadySaved.length ? "saved" : "skipped");
             goNext();
           }}
           style={{ flex: 1, minHeight: 50, borderRadius: 10, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center" }}
         >
           <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>
-            {alreadySaved.length ? "다음 게시물" : "장소 없음 · 넘기기"}
+            {alreadySaved.length ? "완료 · 다음 게시물" : "장소 없음 · 넘기기"}
           </Text>
         </Pressable>
         {selected.size > 0 && (
@@ -357,3 +402,4 @@ export default function Inspiration() {
     </View>
   );
 }
+

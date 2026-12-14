@@ -248,3 +248,19 @@ test("a #tag list image becomes one place per tag with the line under it as its 
   assert.equal(merged.added, 8);
   assert.match(merged.post.candidates.find((c) => c.name === "Smalls Deli").description, /샌드위치집/);
 });
+
+test("description lines read as places can be merged into one place with a memo", () => {
+  const ed = load("src/candidateEditing.ts");
+  const trips = [{ id: "t", city: "Sydney", days: [], candidates: [], inspirations: [{ id: "p", name: "post", caption: "", candidates: [
+    { id: "a", name: "Paramount Coffee Project", kind: "screen", confidence: "high" },
+    { id: "b", name: "이게 시드니다", kind: "screen", confidence: "low" },
+    { id: "c", name: "플랫화이트 맛있음", kind: "screen", confidence: "low", description: "분위기 값" },
+    { id: "d", name: "Single O", kind: "screen", confidence: "high" },
+  ] }] }];
+  const r = ed.mergePostCandidates(trips, "t", "p", "a", ["a", "b", "c"]);
+  assert.equal(r.ok, true);
+  const cands = r.trips[0].inspirations[0].candidates;
+  assert.deepEqual(plain(cands.map((c) => c.name)), ["Paramount Coffee Project", "Single O"]);
+  assert.equal(cands[0].description, "이게 시드니다\n플랫화이트 맛있음\n분위기 값");
+  assert.equal(ed.mergePostCandidates(trips, "t", "p", "a", ["a"]).ok, false);
+});

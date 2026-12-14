@@ -51,11 +51,14 @@ export default function Home() {
       <Pressable accessibilityRole="button" accessibilityLabel={`가고 싶은 곳 ${trip.candidates.length}곳 열기`} onPress={() => go("candidates")} style={styles.stat}><Text style={styles.number}>{trip.candidates.length}</Text><Text style={styles.meta}>가고 싶은 곳</Text></Pressable>
     </View>
     {!past && <TripOverview trip={trip} />}
-    {resumePosts && nextPost ? <View style={styles.next}>
-      <Text style={styles.kicker}>지금 할 일</Text>
-      <Text style={styles.actionTitle}>{`게시물 ${review.left.length}개가 남았어요`}</Text>
-      <P>{`가져온 게시물 ${review.total}개 중 ${review.seen}개 봤어요 · 가고 싶은 곳 ${trip.candidates.length}곳`}</P>
-      <View style={styles.track}><View style={[styles.fill, { width: `${Math.max(2, Math.round((review.seen / Math.max(1, review.total)) * 100))}%` }]} /></View>
+    {resumePosts && nextPost ? <View style={styles.resume}>
+      <Text style={styles.kicker}>지금 할 일 · 가져온 게시물</Text>
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 6, marginBottom: 4 }}>
+        <Text style={styles.bigNumber}>{review.left.length}</Text>
+        <Text style={styles.bigUnit}>{`개 안 봤어요`}</Text>
+      </View>
+      <Text style={styles.meta}>{`${review.total}개 중 ${review.seen}개 봤어요 · 가고 싶은 곳 ${trip.candidates.length}곳`}</Text>
+      <View style={[styles.track, { marginTop: 12 }]}><View style={[styles.fill, { width: `${Math.max(2, Math.round((review.seen / Math.max(1, review.total)) * 100))}%` }]} /></View>
       <Action title={`이어서 보기 · ${(trip.inspirations || []).findIndex((p) => p.id === nextPost.id) + 1}번째 게시물`} tone="primary" onPress={openNextPost} />
       {needsPlan && <Action title="지금은 모은 장소로 일정 만들기" tone="link" onPress={plan} />}
     </View> : <View style={styles.next}>
@@ -83,6 +86,9 @@ const styles = StyleSheet.create({
   edit: { minHeight: 44, justifyContent: "center" }, textLink: { color: ui.blue, fontSize: 14, fontWeight: "600" },
   stats: { flexDirection: "row", alignItems: "center", paddingVertical: 16, borderTopWidth: 1, borderBottomWidth: 1, borderColor: ui.line },
   stat: { flex: 1, minHeight: 44, flexDirection: "row", gap: 10, alignItems: "center" }, number: { fontSize: 24, fontWeight: "600", color: ui.ink, fontVariant: ["tabular-nums"] }, divider: { height: 24, width: 1, backgroundColor: ui.line, marginRight: 20 },
+  resume: { marginVertical: 20, padding: 18, borderRadius: 14, backgroundColor: ui.surface, borderWidth: 1, borderColor: ui.line },
+  bigNumber: { fontSize: 40, lineHeight: 44, fontWeight: "700", color: ui.ink, letterSpacing: -1, fontVariant: ["tabular-nums"] },
+  bigUnit: { fontSize: 17, lineHeight: 30, fontWeight: "600", color: ui.ink },
   next: { paddingVertical: 24, borderBottomWidth: 1, borderColor: ui.line }, actionTitle: { fontSize: 24, lineHeight: 32, fontWeight: "700", color: ui.ink, marginBottom: 8, letterSpacing: -0.6 },
   track: { height: 4, borderRadius: 2, backgroundColor: ui.line, marginBottom: 14, overflow: "hidden" }, fill: { height: 4, backgroundColor: ui.ink },
   section: { paddingTop: 24 }, sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },

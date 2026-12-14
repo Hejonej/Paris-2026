@@ -1,5 +1,6 @@
 import { SwipeRow } from "../../../../swipeRow";
 import { takePendingUndo } from "../../../../candidateUndo";
+import { PostStatus, postState } from "../../../../postStatus";
 import type { RemovedCandidate } from "../../../../candidateEditing";
 import { multiCity, placeCity } from "../../../../tripCity";
 import { cityLabel, tripCities } from "../../../../segments";
@@ -79,7 +80,7 @@ export default function Candidates() {
   const q = query.trim().toLocaleLowerCase();
   const rows: Row[] =
     tab === "posts"
-      ? (filter === "pending" ? pendingPosts : posts)
+      ? (filter === "pending" ? reviewProgress(trip).left : filter === "done" ? posts.filter((p) => postState(trip, p.id) !== "new") : posts)
           .filter((p) =>
             `${placeText(p.name)} ${p.collection} ${p.caption}`
               .toLocaleLowerCase()
@@ -239,8 +240,9 @@ export default function Candidates() {
               ? [
                   {
                     id: "pending",
-                    label: `남은 게시물 ${pendingPosts.length}`,
+                    label: `안 본 게시물 ${reviewProgress(trip).left.length}`,
                   },
+                  { id: "done", label: `본 게시물 ${reviewProgress(trip).seen}` },
                   { id: "all", label: `전체 ${posts.length}` },
                 ]
               : [
@@ -367,8 +369,10 @@ export default function Candidates() {
               paddingVertical: 18,
               borderBottomWidth: 1,
               borderColor: ui.line,
+              opacity: postState(trip, r.post.id) === "done" ? 0.55 : 1,
             }}
           >
+            <PostStatus status={postState(trip, r.post.id)} />
             <View
               style={{
                 flexDirection: "row",

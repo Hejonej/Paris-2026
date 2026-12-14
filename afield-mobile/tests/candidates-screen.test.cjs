@@ -731,7 +731,7 @@ test("JSON screen imports only on approval and exposes imported posts after rest
   assert.equal(JSON.stringify(trip.days), before);
   await act(async () => reviewed.tree.unmount());
   const candidates = await mountScreen(
-    harness({ tripId: "paris", section: "inspiration" }, next.raw),
+    harness({ tripId: "paris", section: "inspiration", postFilter: "all" }, next.raw),
     "src/app/trip/[tripId]/(tabs)/candidates.tsx",
   );
   assert.ok(words(candidates.tree).includes("서점 저장"));
@@ -3063,7 +3063,8 @@ test("posts resume one at a time: home shows what is left, skip and save move to
 
   const homeH = harness({ tripId: "paris" }, raw);
   const home = await mountScreen(homeH, "src/app/trip/[tripId]/(tabs)/index.tsx");
-  assert.ok(words(home.tree).includes(`게시물 ${posts.length - 1}개가 남았어요`));
+  assert.ok(words(home.tree).includes(`${posts.length - 1}`));
+  assert.ok(words(home.tree).includes("개 안 봤어요"));
   await act(async () => tapText(home, "이어서 보기 · 2번째 게시물"));
   assert.deepEqual(JSON.parse(JSON.stringify(homeH.navigation.at(-1).params)), { tripId: "paris", postId: posts[1].id, review: "1" });
   await act(async () => home.tree.unmount());
