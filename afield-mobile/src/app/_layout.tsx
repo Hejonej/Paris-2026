@@ -102,6 +102,10 @@ function Shell() {
           options={{ title: "저장한 게시물" }}
         />
         <Stack.Screen
+          name="trip/[tripId]/duplicates"
+          options={{ title: "겹치는 장소 정리" }}
+        />
+        <Stack.Screen
           name="trip/[tripId]/recommend"
           options={{ title: "장소 발견" }}
         />

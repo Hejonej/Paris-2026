@@ -264,3 +264,39 @@ test("description lines read as places can be merged into one place with a memo"
   assert.equal(cands[0].description, "이게 시드니다\n플랫화이트 맛있음\n분위기 값");
   assert.equal(ed.mergePostCandidates(trips, "t", "p", "a", ["a"]).ok, false);
 });
+
+test("same address places are found, merged with memo and sources, or kept apart; revisits become must-go", () => {
+  const d = load("src/duplicates.ts");
+  const planner = load("src/planner.ts");
+  const place = (id, extra) => ({ id, name: id, query: id, image: "", area: "Sydney", category: "카페", description: "", sourcePostIds: [], matchStatus: "confirmed", ...extra });
+  const trip = {
+    id: "t", city: "Sydney", start: "2030-12-19", end: "2030-12-22", candidates: ["a", "b", "c"],
+    importedPlaces: [
+      place("a", { address: "80 Commonwealth St, Surry Hills NSW 2010, Australia", note: "최애 카페", sourcePostIds: ["p1"] }),
+      place("b", { address: "80 Commonwealth St, Surry Hills NSW 2010", note: "플랫화이트", sourcePostIds: ["p2"] }),
+      place("c", { googlePlaceId: "g1", address: "1 Other St, Sydney NSW 2000" }),
+    ],
+    days: [{ date: "2030-12-19", items: [{ id: "e1", name: "b", time: "09:00", placeId: "b", visitedOn: "2030-12-19" }] }],
+  };
+  const pairs = d.findDuplicates(trip);
+  assert.equal(pairs.length, 1);
+  const [keep, drop] = d.keeperOf(trip, ...pairs[0]);
+  assert.equal(keep.id, "b", "the scheduled one stays");
+  const merged = d.mergePlaces([trip], "t", keep.id, drop.id).trips[0];
+  const b = merged.importedPlaces.find((p) => p.id === "b");
+  assert.deepEqual(plain(b.sourcePostIds), ["p2", "p1"]);
+  assert.match(b.note, /플랫화이트[\s\S]*최애 카페/);
+  assert.ok(!merged.candidates.includes("a"));
+  const apart = d.markNotDuplicate([trip], "t", "a", "b").trips[0];
+  assert.equal(d.findDuplicates(apart).length, 0);
+
+  const again = d.markRevisit([merged], "t", "b", "아침 커피로");
+  assert.equal(again.ok, true);
+  const t2 = again.trips[0];
+  const copy = t2.importedPlaces.find((p) => p.id === again.id);
+  assert.equal(copy.revisitOf, "b");
+  assert.match(copy.note, /^또 가고 싶어요 · 아침 커피로/);
+  assert.equal(t2.days[0].items[0].visitedOn, "2030-12-19", "the first visit stays recorded");
+  assert.ok(planner.defaultConditions(t2).mustIds.includes(again.id));
+  assert.equal(d.markRevisit(again.trips, "t", "b").id, again.id, "asking twice keeps one revisit");
+});

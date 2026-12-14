@@ -15,6 +15,7 @@ import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
 import { useTrips } from "../../../../store";
 import { setPendingUndo } from "../../../../candidateUndo";
+import { RevisitButton } from "../../../../revisitUI";
 import { placeNoteFromPost } from "../../../../instagram";
 import { ui } from "../../../../theme";
 export default function Place() {
@@ -88,9 +89,17 @@ export default function Place() {
     address: string;
     googlePlaceId?: string;
   }) {
+    // The memo first: if this turns out to be a place already saved, it travels with the merge.
+    if (note.trim() !== savedNote) setPlaceNote(tripId, placeId, note);
     const result = confirmPlace(tripId, placeId, details);
     setMessage(result.message);
-    if (result.ok && note.trim() !== savedNote) setPlaceNote(tripId, placeId, note);
+    if (result.ok && result.mergedInto) {
+      router.replace({
+        pathname: "/trip/[tripId]/place/[placeId]",
+        params: { tripId, placeId: result.mergedInto, returnTo, date: initialDate },
+      });
+      return;
+    }
     if (result.ok) {
       setManualName(details.name);
       setManualQuery(details.query);
@@ -453,6 +462,12 @@ export default function Place() {
         >
           {message}
         </Text>
+      )}
+      {imported && trip.days.some((d) => d.items.some((e) => (e.placeId || e.location?.placeId) === placeId && e.visitedOn)) && (
+        <View style={{ marginTop: 24 }}>
+          <Label>다녀온 곳 · 다시 가기</Label>
+          <RevisitButton trip={trip} placeId={placeId} name={info.name} />
+        </View>
       )}
       {saved && (
         <View style={{ marginTop: 32, paddingTop: 8, borderTopWidth: 1, borderColor: ui.line }}>

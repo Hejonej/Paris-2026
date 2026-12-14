@@ -1,5 +1,6 @@
 import { SwipeRow } from "../../../../swipeRow";
 import { takePendingUndo } from "../../../../candidateUndo";
+import { findDuplicates } from "../../../../duplicates";
 import { PostStatus, postState } from "../../../../postStatus";
 import type { RemovedCandidate } from "../../../../candidateEditing";
 import { multiCity, placeCity } from "../../../../tripCity";
@@ -228,6 +229,17 @@ export default function Candidates() {
             onChangeText={setQuery}
             clearButtonMode="while-editing"
           />
+          {tab === "places" && findDuplicates(trip).length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: "/trip/[tripId]/duplicates", params: { tripId } })}
+              style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: 10, backgroundColor: ui.surface, borderWidth: 1, borderColor: ui.line, marginBottom: 12 }}
+            >
+              <Ionicons name="copy-outline" size={18} color={ui.ink} />
+              <Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: ui.ink }}>{`겹치는 장소 ${findDuplicates(trip).length}쌍`}</Text>
+              <Text style={{ fontSize: 14, fontWeight: "600", color: ui.blue }}>정리하기 ›</Text>
+            </Pressable>
+          )}
           <View
             style={{
               flexDirection: "row",

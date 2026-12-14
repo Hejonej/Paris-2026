@@ -37,6 +37,7 @@ import { addPostToTrip } from "./inbox";
 import { mergeTrips } from "./backup";
 import { setSegments, validSegmentList } from "./segments";
 import { setSkip } from "./overview";
+import { markNotDuplicate, markRevisit, mergePlaces, samePlace } from "./duplicates";
 import { mergePostCandidates, removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
 import { markPostReviewed } from "./inspirationProgress";
 import type { TripSegment } from "./data";
@@ -149,13 +150,16 @@ type Store = {
       address: string;
       googlePlaceId?: string;
     },
-  ) => Result;
+  ) => Result & { mergedInto?: string };
   edit: (tripId: string, details: TripDetails) => Result;
   setSegments: (tripId: string, segments: TripSegment[]) => Result;
   toggleSkip: (tripId: string, key: string) => Result;
   removeCandidate: (tripId: string, placeId: string) => Result & { removed?: RemovedCandidate };
   restoreCandidate: (removed: RemovedCandidate) => Result;
   mergePostCandidates: (tripId: string, postId: string, keepId: string, ids: string[]) => Result;
+  mergePlaces: (tripId: string, keepId: string, dropId: string) => Result;
+  markNotDuplicate: (tripId: string, a: string, b: string) => Result;
+  markRevisit: (tripId: string, placeId: string, when?: string) => Result & { id?: string };
   markPostReviewed: (tripId: string, postId: string, how: "skipped" | "saved" | undefined) => Result;
   attachPostCapture: (
     tripId: string,
@@ -208,6 +212,9 @@ export function validTripList(parsed: any): parsed is Trip[] {
                 (t.journal === undefined ||
                   (Array.isArray(t.journal) &&
                     t.journal.every(validJournalEntry))) &&
+                (t.notDuplicates === undefined ||
+                  (Array.isArray(t.notDuplicates) &&
+                    t.notDuplicates.every((k: unknown) => typeof k === "string" && k.length <= 400))) &&
                 (t.coverUri === undefined ||
                   (typeof t.coverUri === "string" &&
                     (t.coverUri === "" || /^file:\/\//.test(t.coverUri)))) &&
@@ -641,7 +648,24 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     },
     confirmPlace: (id, p, details) => {
       const result = updateImportedPlace(current.current, id, p, details);
-      if (result.ok) update(result.trips);
+      if (!result.ok) return { ok: false, message: result.message };
+      // Already saved under another name: keep that one and add this one's memo and sources to it.
+      const trip = result.trips.find((t) => t.id === id);
+      const mine = trip?.importedPlaces?.find((x) => x.id === p);
+      const twin =
+        mine && !mine.revisitOf
+          ? trip!.importedPlaces!.find(
+              (x) => x.id !== p && !x.revisitOf && trip!.candidates.includes(x.id) && samePlace(x, mine),
+            )
+          : undefined;
+      if (twin) {
+        const merged = mergePlaces(result.trips, id, twin.id, p);
+        if (merged.ok) {
+          update(merged.trips);
+          return { ok: true, message: `이미 저장된 ‘${twin.name}’과 같은 곳이라 메모와 출처만 덧붙였어요.`, mergedInto: twin.id };
+        }
+      }
+      update(result.trips);
       return { ok: result.ok, message: result.message };
     },
     edit: (id, details) => {
@@ -663,6 +687,21 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const result = markPostReviewed(current.current, id, postId, how);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
+    },
+    mergePlaces: (id, keepId, dropId) => {
+      const result = mergePlaces(current.current, id, keepId, dropId);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    markNotDuplicate: (id, a, b) => {
+      const result = markNotDuplicate(current.current, id, a, b);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    markRevisit: (id, placeId, when) => {
+      const result = markRevisit(current.current, id, placeId, when);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message, id: result.id };
     },
     mergePostCandidates: (id, postId, keepId, ids) => {
       const result = mergePostCandidates(current.current, id, postId, keepId, ids);

@@ -1,3 +1,4 @@
+import { pendingRevisits } from "./duplicates";
 import { reservedMinutes } from "./visitTiming";
 import { routeConflicts, collectPendingTransfers } from "./routeChecks";
 import { bestRoute, assessRoute, validRouteContext } from "./routeFacts";
@@ -156,7 +157,8 @@ export function defaultConditions(trip: Trip): PlanningConditions {
     rest: "16:30",
     buffer: 30,
     selectedIds: available.length > 100 ? [] : available.map((p) => p.id),
-    mustIds: [],
+    // 또 가고 싶어요: places to go back to are always in, as must-go.
+    mustIds: pendingRevisits(trip).map((p) => p.id).filter((id) => available.some((p) => p.id === id)),
     durations: {},
     stays: [],
     flights: [],
@@ -1213,6 +1215,8 @@ export function syncPlanningPlaces(
       selectedIds.length <= 100
         ? selectedIds
         : c.selectedIds.filter((id) => available.includes(id)),
-    mustIds: c.mustIds.filter((id) => available.includes(id)),
+    mustIds: [...new Set([...c.mustIds, ...pendingRevisits(trip).map((p) => p.id)])].filter((id) =>
+      available.includes(id) && (selectedIds.length <= 100 ? selectedIds : c.selectedIds).includes(id),
+    ),
   };
 }

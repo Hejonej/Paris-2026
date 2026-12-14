@@ -50,6 +50,8 @@ export type MoveHistory = {
   }[];
 };
 export type Trip = {
+  // Pairs ("idA|idB") the traveler said are different places, so 겹치는 장소 doesn't ask again.
+  notDuplicates?: string[];
   replanHistory?: MoveHistory[];
   journal?: JournalEntry[];
   coverUri?: string;
@@ -155,6 +157,8 @@ export type ImportedPlace = Place & {
   matchStatus: "needs_confirmation" | "confirmed";
   // The user's own memo ("브런치는 주말만", "친구 추천"). Optional; older data has none.
   note?: string;
+  // "또 가고 싶어요": a second visit to this place id (the first visit stays recorded).
+  revisitOf?: string;
 };
 export function tripPlaces(trip?: Trip): (Place | ImportedPlace)[] {
   return [
