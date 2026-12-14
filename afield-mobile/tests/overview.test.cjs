@@ -209,3 +209,42 @@ test("captured carousel text becomes the place memo, not just the caption", () =
   );
   assert.match(described, /^최애 카페\. 플랫화이트 맛집/);
 });
+
+test("a #tag list image becomes one place per tag with the line under it as its memo", () => {
+  const cap = load("src/capture.ts");
+  const screenText = [
+    "[img-1] #armorica",
+    "캐주얼한 프렌치를 먹고싶다면 바로 여기. 공연도 하고 분위기 너무 좋음",
+    "#Smallsdeli",
+    "역대급 맛있는 샌드위치집 (현지인들밖에 없음)",
+    "#sailsonlavenderbay",
+    "물가 바로 옆에 붙어있는 끝내주는 레스토랑",
+    "#chubbycheekspaddington",
+    "중독적인 맛의 타이집",
+    "#barcopains",
+    "스테이크부터 굴, 빠떼, 등등 다양한 요리가 있는 와인바",
+    "#nomadsydney",
+    "멜번과 시드니 두군데서 엄청 유명한 힙한 레스토랑",
+    "#Avners",
+    "갓 오픈하 샌드위치집 (거의 식당수준으로 양많음)",
+    "#kimusabi",
+    "아시아에서는 잘 못보는 서양식 퓨전 스시들을 파는 곳. 독특하고 진짜 맛있음!",
+  ].join("\n");
+  const found = cap.hashtagListCandidates(screenText);
+  assert.equal(found.length, 8);
+  assert.deepEqual(plain(found.map((c) => c.name)), [
+    "Armorica", "Smalls Deli", "Sails on Lavender Bay", "Chubby Cheeks Paddington",
+    "Bar Copains", "Nomad Sydney", "Avners", "Kimusabi",
+  ]);
+  assert.match(found[1].description, /샌드위치집/);
+  // A hashtag cloud is not a list of places.
+  assert.equal(cap.hashtagListCandidates("#sydney #travel #cafe").length, 0);
+  // Merged into the extraction, with descriptions kept on names the service already found.
+  const post = { id: "p", candidates: [], capture: { kind: "screenshots", media: [], screenText: "" } };
+  const merged = cap.mergeExtraction(post, {
+    ok: true, at: "2026-12-14T00:00:00Z",
+    result: { candidates: [{ id: "x", name: "Smalls Deli", kind: "screen", confidence: "high" }], screenText },
+  });
+  assert.equal(merged.added, 8);
+  assert.match(merged.post.candidates.find((c) => c.name === "Smalls Deli").description, /샌드위치집/);
+});

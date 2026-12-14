@@ -503,8 +503,10 @@ export function confirmCandidates(
       "imported-" + stableId(tripId + "|" + key(candidate.name));
     while (custom.some((p) => p.id === id)) id += "x";
     // Multi-city chapters: the city the post itself talks about (else left open, not the first city).
+    // The place's own words first (a list post can span cities), then the whole post.
     const city = multiCity(trip)
-      ? guessTripCity(trip, post.name, post.caption, post.capture?.screenText)
+      ? guessTripCity(trip, candidate.name, candidate.description) ||
+        guessTripCity(trip, post.name, post.caption, post.capture?.screenText)
       : trip.city;
     const place: ImportedPlace = {
       id,

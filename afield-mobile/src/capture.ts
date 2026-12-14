@@ -188,6 +188,61 @@ export function normalizeExtraction(raw: unknown, mediaIds: string[]): Extractio
   }
   return { candidates: out, screenText: clip(data.screenText, 20000) };
 }
+// "#tag" list images (a hashtag line per place, its description on the next line):
+// each tag becomes a place candidate and the line(s) under it its description. Works on the
+// screen text alone, so it also helps when the extraction service skipped hashtags.
+const TAG_WORDS = new Set(
+  ("a an and at by de du in la le of on the to bar bars bay beach bakery bistro brewery cafe cafes coffee " +
+    "deli dining eatery espresso food garden gardens grill hall harbour harbor hotel house inn kitchen " +
+    "lane market museum noodle noodles oyster park pasta pizza pub restaurant rooftop room sandwich " +
+    "shop square st station street sushi tavern tea terrace wine wines club gallery tower point " +
+    "smalls sails lavender chubby cheeks paddington surry hills bondi manly newtown darlinghurst " +
+    "chippendale redfern sydney melbourne fitzroy collingwood carlton richmond shanghai copains " +
+    "nomad golden age little big old new blue red black white green").split(" "),
+);
+function splitTag(tag: string) {
+  const t = tag.toLowerCase();
+  if (/[A-Z].*[A-Z]/.test(tag.slice(1))) return tag.replace(/([a-z])([A-Z])/g, "$1 $2"); // CamelCase
+  // Fewest known words covering the whole tag; otherwise keep it as one word.
+  const best: (string[] | undefined)[] = [[]];
+  for (let i = 1; i <= t.length; i++)
+    for (let j = Math.max(0, i - 14); j < i; j++) {
+      const w = t.slice(j, i);
+      if (best[j] && TAG_WORDS.has(w) && (!best[i] || best[j]!.length + 1 < best[i]!.length)) best[i] = [...best[j]!, w];
+    }
+  const words = best[t.length];
+  const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+  if (!words || words.length < 2 || words.length > 5) return /^[a-z]/.test(tag) ? cap(tag) : tag;
+  const small = new Set(["a", "an", "and", "at", "by", "de", "du", "in", "la", "le", "of", "on", "the", "to"]);
+  return words.map((w, i) => (i && small.has(w) ? w : cap(w))).join(" ");
+}
+export function hashtagListCandidates(screenText: string): ExtractedCandidate[] {
+  const lines = (screenText || "")
+    .split("\n")
+    .map((l) => l.replace(/^\s*\[[^\]]{1,60}\]\s*/, "").trim())
+    .filter(Boolean);
+  const out: ExtractedCandidate[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^#([\p{L}\p{N}_'’.&-]{2,40})$/u);
+    if (!m) continue;
+    const desc: string[] = [];
+    for (let j = i + 1; j < lines.length && desc.length < 3 && !lines[j].startsWith("#"); j++) desc.push(lines[j]);
+    // Only a list: a tag with words under it. Hashtag clouds (#sydney #travel) are left alone.
+    if (!desc.length || desc.join(" ").length < 4) continue;
+    const name = splitTag(m[1].replace(/_/g, " "));
+    const k = placeKey(name);
+    if (k.length < 2 || out.some((c) => placeKey(c.name) === k)) continue;
+    out.push({
+      id: "candidate-" + stableId(k),
+      name,
+      kind: "screen",
+      confidence: "medium",
+      evidence: "#" + m[1],
+      description: desc.join("\n").slice(0, 500),
+    });
+  }
+  return out.length >= 2 ? out : [];
+}
 export type ExtractionOutcome =
   | { ok: true; result: ExtractionResult; at: string }
   | { ok: false; status: "failed" | "unavailable"; message: string; at: string };
@@ -199,7 +254,13 @@ export function mergeExtraction(post: InspirationPost, outcome: ExtractionOutcom
   let capture: CaptureSource;
   if (outcome.ok) {
     const existing = new Set(post.candidates.map((c) => placeKey(c.name)));
-    const fresh = outcome.result.candidates.filter((c) => !existing.has(placeKey(c.name)));
+    const found = [...outcome.result.candidates];
+    for (const c of hashtagListCandidates(outcome.result.screenText)) {
+      const same = found.findIndex((f) => placeKey(f.name) === placeKey(c.name));
+      if (same < 0) found.push(c);
+      else if (!found[same].description) found[same] = { ...found[same], description: c.description };
+    }
+    const fresh = found.filter((c) => !existing.has(placeKey(c.name)));
     added = fresh.length;
     candidates = [...post.candidates, ...fresh];
     capture = {

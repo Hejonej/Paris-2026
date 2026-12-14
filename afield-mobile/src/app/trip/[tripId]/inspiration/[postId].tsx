@@ -1,5 +1,5 @@
 import { placeText } from "../../../../placeText";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { View, Text, Pressable, Linking } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Page, H, P, Label, Action, Field, s } from "../../../../ui";
@@ -17,6 +17,19 @@ export default function Inspiration() {
   const trip = trips.find((t) => t.id === tripId);
   const post = trip?.inspirations?.find((p) => p.id === postId);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Places the screen reading just found start checked, so a list of 8 saves in one tap.
+  const seenCandidates = useRef<Set<string> | null>(null);
+  const candidateKey = (post?.candidates || []).map((c) => c.id).join("|");
+  useEffect(() => {
+    const ids = (post?.candidates || []).map((c) => c.id);
+    if (!seenCandidates.current) {
+      seenCandidates.current = new Set(ids);
+      return;
+    }
+    const fresh = (post?.candidates || []).filter((c) => c.kind === "screen" && !seenCandidates.current!.has(c.id));
+    ids.forEach((id) => seenCandidates.current!.add(id));
+    if (fresh.length) setSelected((old) => new Set([...old, ...fresh.map((c) => c.id)]));
+  }, [candidateKey]);
   const [manual, setManual] = useState("");
   const manualNames = [...new Set(manual.split(/\n|,|·/).map((n) => n.replace(/^\s*(\d+[.)]|[-•*])\s*/, "").trim()).filter((n) => n.length >= 2))];
   const [showOriginal, setShowOriginal] = useState(false);
@@ -228,7 +241,11 @@ export default function Inspiration() {
           <Text style={{ fontSize: 13, color: ui.muted, marginTop: 5 }}>
             {candidateSource(c)} · 위치 확인 필요
           </Text>
-          {!!c.evidence && (
+          {!!c.description ? (
+            <Text numberOfLines={2} style={{ fontSize: 13, lineHeight: 19, color: ui.ink, marginTop: 3 }}>
+              {c.description}
+            </Text>
+          ) : !!c.evidence && (
             <Text numberOfLines={2} style={{ fontSize: 12, color: ui.muted, marginTop: 3 }}>
               화면 글자 “{c.evidence}”
             </Text>
