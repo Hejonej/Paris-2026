@@ -182,6 +182,7 @@ export function normalizeExtraction(raw: unknown, mediaIds: string[]): Extractio
       kind: "screen",
       confidence,
       evidence: clip(r.evidence, 200) || undefined,
+      description: clip(r.description, 500) || undefined,
       mediaIds: ids.length ? [...new Set(ids)].slice(0, 10) : undefined,
     });
   }
@@ -282,6 +283,7 @@ export function validCandidate(c: any): boolean {
     ["mention", "caption", "manual", "screen"].includes(c.kind) &&
     ["high", "medium", "low"].includes(c.confidence) &&
     (c.evidence === undefined || typeof c.evidence === "string") &&
+    (c.description === undefined || typeof c.description === "string") &&
     (c.mediaIds === undefined ||
       (Array.isArray(c.mediaIds) && c.mediaIds.every((x: unknown) => typeof x === "string")))
   );

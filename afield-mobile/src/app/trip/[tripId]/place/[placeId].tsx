@@ -15,7 +15,7 @@ import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
 import { useTrips } from "../../../../store";
 import { setPendingUndo } from "../../../../candidateUndo";
-import { placeNoteFromCaption } from "../../../../instagram";
+import { placeNoteFromPost } from "../../../../instagram";
 import { ui } from "../../../../theme";
 export default function Place() {
   const {
@@ -76,8 +76,11 @@ export default function Place() {
     ? trip.inspirations?.filter((p) => info.sourcePostIds.includes(p.id)) || []
     : [];
   const suggestedNote = () => {
-    const from = sources.find((p) => p.caption.trim());
-    return from ? placeNoteFromCaption(from.caption, info!.name) : "";
+    for (const p of sources) {
+      const n = placeNoteFromPost(p, info!.name);
+      if (n) return n;
+    }
+    return "";
   };
   function accept(details: {
     name: string;
@@ -285,9 +288,7 @@ export default function Place() {
               tone="link"
               onPress={() => {
                 // Places saved before memos existed: start from the post's own words.
-                const from = sources.find((p) => p.caption.trim());
-                if (!note && from)
-                  setNote(placeNoteFromCaption(from.caption, info.name));
+                if (!note) setNote(suggestedNote());
                 setNoteOpen(true);
               }}
             />

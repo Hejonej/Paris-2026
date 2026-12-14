@@ -96,6 +96,8 @@ export type ExtractedCandidate = {
   confidence: "high" | "medium" | "low";
   // Text actually seen on screen that suggested this name (screen candidates only).
   evidence?: string;
+  // What the screen says about this place (subtitles/stickers on its images), for the memo.
+  description?: string;
   mediaIds?: string[];
 };
 // Where an inspiration came from. Missing means Instagram (posts saved before sources were generalized).

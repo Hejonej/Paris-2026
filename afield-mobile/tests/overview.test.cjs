@@ -176,3 +176,36 @@ test("removing a candidate keeps its post seen, refuses scheduled places, and re
   assert.deepEqual(plain(back.trips[0].importedPlaces.map((p) => p.id)), ["a", "b", "c"]);
   assert.equal(back.trips[0].inspirations[0].reviewed, undefined);
 });
+
+test("captured carousel text becomes the place memo, not just the caption", () => {
+  const ig = load("src/instagram.ts");
+  const caption = "시드니 가면 강제 아침형 인간이 됩니다. (가게들이 새벽같이 빨리 열고 빨리 닫음)";
+  const screenText = [
+    "[img-3] anotherthing.mag",
+    "팔로우",
+    "3/13",
+    "날씨 좋은 날 야외 테라스에 앉아주세요. 제발",
+    "#1 Paramount Coffee Project",
+    "서리힐즈",
+    "이게 시드니다.... 최애 카페 제일 먼저 소개드립니다. 분위기 미침.",
+    "51",
+    "anotherthing.mag 시드니 가면 강제 아침형 인간이 됩니다. (가게들이 새벽같이 빨리 열고 빨리 닫음)",
+    "[img-4] 라떼 아트 is 예술 ..",
+    "후드 굿즈 <3",
+    "따뜻한 플랫화이트 너무 맛있었어요. (분위기 값도 조금 쳐줌)",
+    "[img-5] #2 Single O",
+    "서리힐즈 두 번째 카페",
+  ].join("\n");
+  const note = ig.placeNoteFromScreen(screenText, "Paramount Coffee Project", [], caption);
+  assert.match(note, /최애 카페/);
+  assert.match(note, /플랫화이트/);
+  assert.doesNotMatch(note, /Single O|팔로우|anotherthing|3\/13|강제 아침형/);
+  const full = ig.placeNoteFromPost({ caption, capture: { screenText }, candidates: [] }, "Paramount Coffee Project");
+  assert.match(full, /최애 카페[\s\S]*강제 아침형/);
+  // The extraction's own description wins when the service returns one.
+  const described = ig.placeNoteFromPost(
+    { caption, capture: { screenText }, candidates: [{ name: "Paramount Coffee Project", description: "최애 카페. 플랫화이트 맛집" }] },
+    "Paramount Coffee Project",
+  );
+  assert.match(described, /^최애 카페\. 플랫화이트 맛집/);
+});
