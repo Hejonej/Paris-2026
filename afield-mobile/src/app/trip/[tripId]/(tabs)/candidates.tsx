@@ -1,7 +1,9 @@
+import { SwipeRow } from "../../../../swipeRow";
+import type { RemovedCandidate } from "../../../../candidateEditing";
 import { multiCity, placeCity } from "../../../../tripCity";
 import { cityLabel, tripCities } from "../../../../segments";
 import { placeText } from "../../../../placeText";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Text, Pressable, View, Image, FlatList, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,7 +20,14 @@ export default function Candidates() {
   const { tripId, section, startPost, postFilter, returnTo, date } =
     useTripParams();
   const router = useRouter();
-  const { trips } = useTrips();
+  const { trips, removeCandidate, restoreCandidate } = useTrips();
+  // Last swipe-removed place, for 되돌리기 (or a message when it could not be removed).
+  const [undo, setUndo] = useState<{ text: string; removed?: RemovedCandidate }>();
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(undefined), 6000);
+    return () => clearTimeout(t);
+  }, [undo]);
   const trip = trips.find((t) => t.id === tripId);
   const list = tripPlaces(trip).filter((p) => trip?.candidates.includes(p.id));
   const { posts, pendingPosts, completedPostIds } = inspirationProgress(trip);
@@ -115,6 +124,7 @@ export default function Candidates() {
     </>
   );
   return (
+    <View style={{ flex: 1, backgroundColor: ui.bg }}>
     <FlatList
       style={{ backgroundColor: ui.bg, flex: 1 }}
       contentContainerStyle={{ padding: 20, paddingBottom: 80 }}
@@ -133,7 +143,7 @@ export default function Candidates() {
           <P>
             {tab === "posts"
               ? "게시물은 발견의 출처예요. 방문할 장소를 따로 골라 주세요."
-              : "주소가 확인된 장소는 AI가 날짜와 시간을 제안할 수 있어요. 저장만으로 일정에 추가되지는 않아요."}
+              : "주소가 확인된 장소는 AI가 날짜와 시간을 제안할 수 있어요. 잘못 고른 장소는 왼쪽으로 밀어서 뺄 수 있어요."}
           </P>
           <View
             style={{
@@ -407,6 +417,15 @@ export default function Candidates() {
             />
           </Pressable>
         ) : (
+          <SwipeRow
+            accessibilityLabel={placeText(r.place.name)}
+            label={scheduled(r.place.id).length ? "일정에 있음" : "빼기"}
+            onRemove={() => {
+              const result = removeCandidate(tripId, r.place.id);
+              if (!result.ok || !result.removed) return setUndo({ text: result.message });
+              setUndo({ text: `‘${placeText(r.place.name)}’을 뺐어요`, removed: result.removed });
+            }}
+          >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${placeText(r.place.name)} 저장 장소 열기`}
@@ -493,8 +512,32 @@ export default function Candidates() {
               ›
             </Text>
           </Pressable>
+          </SwipeRow>
         )
       }
     />
+    {!!undo && (
+      <View
+        accessibilityLiveRegion="polite"
+        style={{ position: "absolute", left: 16, right: 16, bottom: 16, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: ui.ink, borderRadius: 10, paddingHorizontal: 16, minHeight: 48 }}
+      >
+        <Text style={{ flex: 1, color: "#fff", fontSize: 14 }} numberOfLines={2}>
+          {undo.text}
+        </Text>
+        {!!undo.removed && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              if (undo.removed) restoreCandidate(undo.removed);
+              setUndo(undefined);
+            }}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ color: "#9DB8FF", fontSize: 15, fontWeight: "700" }}>되돌리기</Text>
+          </Pressable>
+        )}
+      </View>
+    )}
+    </View>
   );
 }

@@ -39,6 +39,13 @@ function harness(params, initialRaw = null, options = {}) {
   native.Modal = ({ visible, children, ...props }) =>
     visible ? React.createElement("Modal", props, children) : null;
   native.ActivityIndicator = "ActivityIndicator";
+  // Enough of Animated/PanResponder for swipe rows; gestures are exercised through props.
+  native.Animated = {
+    Value: class { constructor(v) { this.v = v; } setValue(v) { this.v = v; } },
+    View: "AnimatedView",
+    timing: () => ({ start: (cb) => cb && cb({ finished: true }) }),
+  };
+  native.PanResponder = { create: (config) => ({ panHandlers: {}, config }) };
   native.FlatList = ({
     data = [],
     renderItem,
@@ -3134,4 +3141,29 @@ test("tapping a city's 숙소 없음 opens that city's stay sheet even when the 
   assert.ok(!words(v.tree).includes("미배치 장소 모두 선택"));
   assert.ok(words(v.tree).includes(" 숙소로 저장"));
   await act(async () => v.tree.unmount());
+});
+
+test("a place picked twice can be swiped out of 가고 싶은 곳 and put back with 되돌리기", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  await act(async () =>
+    base.store.importInstagram("paris", [
+      { id: "dup1", url: "https://instagram.com/p/Dup1/", name: "카페", caption: "Cafe Kitsune\nKitsune Cafe", owner: "", username: "", collection: "Test", category: "카페",
+        candidates: [{ id: "k1", name: "Cafe Kitsune", kind: "manual", confidence: "medium" }, { id: "k2", name: "Kitsune Cafe", kind: "manual", confidence: "medium" }] },
+    ]),
+  );
+  const post = base.store.trips[0].inspirations.find((p) => p.name === "카페");
+  await act(async () => base.store.confirmInstagram("paris", [{ postId: post.id, candidateId: "k1" }, { postId: post.id, candidateId: "k2" }]));
+  const dupe = base.store.trips[0].importedPlaces.find((p) => p.name === "Kitsune Cafe");
+  const before = base.store.trips[0].candidates.length;
+  const row = base.tree.root.findAll((n) => n.props && n.props.accessibilityLabel === "Kitsune Cafe" && typeof n.props.onRemove === "function")[0];
+  assert.ok(row, "swipe row for the duplicate");
+  await act(async () => row.props.onRemove());
+  assert.equal(base.store.trips[0].candidates.length, before - 1);
+  assert.ok(!base.store.trips[0].importedPlaces.some((p) => p.id === dupe.id));
+  assert.ok(words(base.tree).includes("되돌리기"));
+  await act(async () => tapText(base, "되돌리기"));
+  assert.equal(base.store.trips[0].candidates.length, before);
+  assert.ok(base.store.trips[0].importedPlaces.some((p) => p.id === dupe.id));
+  await act(async () => base.tree.unmount());
 });

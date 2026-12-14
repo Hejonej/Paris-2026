@@ -37,6 +37,7 @@ import { addPostToTrip } from "./inbox";
 import { mergeTrips } from "./backup";
 import { setSegments, validSegmentList } from "./segments";
 import { setSkip } from "./overview";
+import { removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
 import { markPostReviewed } from "./inspirationProgress";
 import type { TripSegment } from "./data";
 import { bindEntryLocation, setLegMode } from "./routing";
@@ -152,6 +153,8 @@ type Store = {
   edit: (tripId: string, details: TripDetails) => Result;
   setSegments: (tripId: string, segments: TripSegment[]) => Result;
   toggleSkip: (tripId: string, key: string) => Result;
+  removeCandidate: (tripId: string, placeId: string) => Result & { removed?: RemovedCandidate };
+  restoreCandidate: (removed: RemovedCandidate) => Result;
   markPostReviewed: (tripId: string, postId: string, how: "skipped" | "saved" | undefined) => Result;
   attachPostCapture: (
     tripId: string,
@@ -657,6 +660,16 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     },
     markPostReviewed: (id, postId, how) => {
       const result = markPostReviewed(current.current, id, postId, how);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    removeCandidate: (id, placeId) => {
+      const result = removeCandidate(current.current, id, placeId);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message, removed: result.removed };
+    },
+    restoreCandidate: (removed) => {
+      const result = restoreCandidate(current.current, removed);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
     },

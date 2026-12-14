@@ -156,3 +156,23 @@ test("a screen recording attached to an imported post becomes its capture, ready
   assert.equal(again.post.capture.kind, "screen_recording");
   assert.equal(cap.attachPostCapture([t], "t", "nope", picked, "x").ok, false);
 });
+
+const ce = load("src/candidateEditing.ts");
+test("removing a candidate keeps its post seen, refuses scheduled places, and restores in place", () => {
+  const place = (id, posts) => ({ id, name: id, category: "", area: "", description: "", image: "", query: id, sourcePostIds: posts, matchStatus: "needs_confirmation" });
+  const t = {
+    ...trip, candidates: ["a", "b", "c"], importedPlaces: [place("a", ["p"]), place("b", ["p"]), place("c", ["q"])],
+    inspirations: [{ id: "p", candidates: [] }, { id: "q", candidates: [] }],
+    days: [{ date: "2026-12-20", items: [{ id: "e", placeId: "c", name: "c", time: "10:00" }] }],
+  };
+  const r = ce.removeCandidate([t], "t", "b");
+  assert.equal(r.ok, true);
+  assert.deepEqual(plain(r.trips[0].candidates), ["a", "c"]);
+  assert.equal(r.trips[0].importedPlaces.length, 2);
+  assert.equal(r.trips[0].inspirations[0].reviewed, "saved");
+  assert.equal(ce.removeCandidate([t], "t", "c").ok, false);
+  const back = ce.restoreCandidate(r.trips, r.removed);
+  assert.deepEqual(plain(back.trips[0].candidates), ["a", "b", "c"]);
+  assert.deepEqual(plain(back.trips[0].importedPlaces.map((p) => p.id)), ["a", "b", "c"]);
+  assert.equal(back.trips[0].inspirations[0].reviewed, undefined);
+});
