@@ -392,7 +392,7 @@ export default function Candidates() {
                 size={16}
                 color={ui.muted}
               />
-              <Text style={{ fontSize: 12, color: ui.muted }}>
+              <Text style={{ fontSize: 13, color: ui.muted }}>
                 {r.post.capture ? "" : platformLabel(platformOf(r.post)) + " · "}
                 {r.post.collection}
               </Text>
@@ -496,7 +496,7 @@ export default function Candidates() {
               )}
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 13,
                   lineHeight: 20,
                   color: ui.muted,
                   marginTop: 4,

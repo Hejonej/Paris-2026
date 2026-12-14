@@ -289,7 +289,7 @@ export default function Journal() {
                     {entry.visitedOn ? "✓ " : ""}
                     {entry.name}
                   </Text>
-                  <Text style={{ fontSize: 12, color: ui.muted, marginTop: 4 }}>
+                  <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4 }}>
                     {dateLabel(d)}
                   </Text>
                 </View>

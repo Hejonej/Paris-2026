@@ -34,7 +34,7 @@ export function MediaStrip({
             }}
           />
           {m.frameAtMs !== undefined && (
-            <Text style={{ fontSize: 11, color: ui.muted, marginTop: 2 }}>{clock(m.frameAtMs)}</Text>
+            <Text style={{ fontSize: 13, color: ui.muted, marginTop: 2 }}>{clock(m.frameAtMs)}</Text>
           )}
         </View>
       ))}
@@ -106,7 +106,7 @@ export function CapturePanel({
               onPress={() => void attach()}
             />
             {isVideo && (
-              <Text style={{ fontSize: 12, lineHeight: 18, color: ui.muted }}>
+              <Text style={{ fontSize: 13, lineHeight: 18, color: ui.muted }}>
                 릴스는 링크만으로 장소를 읽을 수 없어요. 영상을 화면 녹화하거나 캡처해서 붙이면 화면 글자에서 장소를 찾아줘요.
               </Text>
             )}
@@ -126,7 +126,7 @@ export function CapturePanel({
   return (
     <View style={{ marginBottom: 12 }}>
       {!!capture.media.length && <MediaStrip media={capture.media} />}
-      <Text style={{ fontSize: 12, color: ui.muted, marginTop: 4 }}>
+      <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4 }}>
         {capture.kind === "screen_recording"
           ? `화면 녹화 ${Math.round((capture.videoDurationMs || 0) / 1000)}초 · 장면 ${capture.media.length}장 보관`
           : `스크린샷 ${capture.media.length}장 보관`}

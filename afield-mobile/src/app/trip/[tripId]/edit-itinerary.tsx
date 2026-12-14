@@ -119,7 +119,7 @@ function DragRow({
           {placeText(entry.name)}
         </Text>
         {!!locked && (
-          <Text style={{ fontSize: 11, color: ui.muted, marginTop: 3 }}>
+          <Text style={{ fontSize: 13, color: ui.muted, marginTop: 3 }}>
             잠금 · {locked}
           </Text>
         )}

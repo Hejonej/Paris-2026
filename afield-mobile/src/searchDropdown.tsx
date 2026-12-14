@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   caption: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "500",
     color: ui.muted,
     paddingHorizontal: 14,

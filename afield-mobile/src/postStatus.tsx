@@ -19,7 +19,7 @@ export function PostStatus({ status }: { status: PostState }) {
   }[status];
   return (
     <View style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: look.bg, marginBottom: 10 }}>
-      <Text style={{ fontSize: 12, fontWeight: "700", color: look.fg }}>{look.text}</Text>
+      <Text style={{ fontSize: 13, fontWeight: "700", color: look.fg }}>{look.text}</Text>
     </View>
   );
 }

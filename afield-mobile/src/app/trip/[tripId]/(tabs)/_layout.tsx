@@ -92,8 +92,8 @@ export default function TripTabs() {
         headerStyle: { backgroundColor: ui.bg },
         headerTitleAlign: "center",
         tabBarLabelStyle: {
-          fontSize: 11,
-          lineHeight: 14,
+          fontSize: 13,
+          lineHeight: 16,
           marginTop: 2,
           fontWeight: "500",
         },

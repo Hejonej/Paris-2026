@@ -111,7 +111,7 @@ export default function InboxItemScreen() {
   const extraction = current.post.capture?.extraction;
   return (
     <Page>
-      <Text style={{ fontSize: 12, color: ui.muted }}>
+      <Text style={{ fontSize: 13, color: ui.muted }}>
         {platformLabel(current.post.platform)} · {current.via === "share" ? "공유로 받음" : "붙여넣기"} ·{" "}
         {current.receivedAt.slice(0, 10)}
       </Text>
@@ -194,7 +194,7 @@ export default function InboxItemScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 15, color: ui.ink }}>{c.name}</Text>
-              <Text style={{ fontSize: 12, color: ui.muted }}>
+              <Text style={{ fontSize: 13, color: ui.muted }}>
                 {candidateSource(c)}
                 {c.confidence === "low" && c.kind !== "screen" ? " · 불확실" : ""}
                 {c.evidence ? ` · “${c.evidence}”` : ""}
@@ -260,7 +260,7 @@ export default function InboxItemScreen() {
             onPress={() => setMessage(inbox.reject(current.id, chosen).message)}
           />
           {target !== "library" && (
-            <Text style={{ fontSize: 12, color: ui.muted }}>
+            <Text style={{ fontSize: 13, color: ui.muted }}>
               여행의 ‘가고 싶은 곳’에 주소 미확인으로 들어가요. 주소 확인과 일정은 나중에 해도 돼요.
             </Text>
           )}
@@ -285,7 +285,7 @@ export default function InboxItemScreen() {
           {decided.map(({ d, c }) => (
             <View key={d.candidateId} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 6, gap: 8 }}>
               <Text style={{ flex: 1, fontSize: 14, color: d.target === "rejected" ? ui.muted : ui.ink }}>{c!.name}</Text>
-              <Text style={{ fontSize: 12, color: ui.muted }}>
+              <Text style={{ fontSize: 13, color: ui.muted }}>
                 {d.target === "rejected" ? "장소 아님" : d.target === "library" ? "내 보관함" : live.find((t) => t.id === d.tripId)?.name || "여행"}
               </Text>
               <Pressable accessibilityRole="button" onPress={() => setMessage(inbox.undo(current.id, d.candidateId).message)} style={{ minHeight: 32, justifyContent: "center", paddingHorizontal: 6 }}>

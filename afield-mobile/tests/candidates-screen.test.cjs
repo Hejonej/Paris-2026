@@ -3133,7 +3133,7 @@ test("tapping a city's 숙소 없음 opens that city's stay sheet even when the 
   const seed = harness({ tripId: id }, raw0);
   const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/index.tsx");
   const trip = base.store.trips.find((t) => t.id === id);
-  await act(async () => tapText(base, "숙소 없음"));
+  await act(async () => tapText(base, "＋ 숙소 추가"));
   const params = JSON.parse(JSON.stringify(seed.navigation.at(-1).params));
   assert.equal(params.focus, "stays");
   assert.equal(params.date, trip.start);

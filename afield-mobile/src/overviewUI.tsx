@@ -25,20 +25,48 @@ export function TripOverview({ trip }: { trip: Trip }) {
     setError(r.ok ? "" : r.message);
   };
 
+  const cityName = (c: string) => (/^[a-z]/.test(c) ? c.charAt(0).toUpperCase() + c.slice(1) : c);
+  // The first empty slot, top to bottom: the 빈칸 badge walks through them one by one.
+  const firstGap = rows.find((r) => (r.kind === "move" ? !r.flight && !r.skipped : r.missingNights.length > 0));
+  const fillNext = () => {
+    if (!firstGap) return;
+    if (firstGap.kind === "move") open("flights");
+    else open("stays", firstGap.segment.start);
+  };
+  // An empty slot: a dashed row that reads as "tap to add", with the quiet opt-out on the right.
+  const addRow = (key: string, label: string, detail: string, onPress: () => void, a11y: string, optOut?: { text: string; onPress: () => void }) => (
+    <View key={key} style={styles.addWrap}>
+      <Pressable accessibilityRole="button" accessibilityLabel={a11y} onPress={onPress} style={styles.add}>
+        <Text style={styles.addText} numberOfLines={1}>
+          {`＋ ${label}`}
+          {!!detail && <Text style={styles.addDetail}>{`  ${detail}`}</Text>}
+        </Text>
+      </Pressable>
+      {optOut && (
+        <Pressable accessibilityRole="button" onPress={optOut.onPress} hitSlop={8} style={styles.optOut}>
+          <Text style={styles.optOutText}>{optOut.text}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+  // A filled slot: what it is, and a › to say it can be changed.
+  const filledRow = (key: string, text: string, onPress: () => void, a11y: string) => (
+    <Pressable key={key} accessibilityRole="button" accessibilityLabel={a11y} onPress={onPress} style={styles.filled}>
+      <Text style={styles.filledText} numberOfLines={1}>{text}</Text>
+      <Text style={styles.chevron}>›</Text>
+    </Pressable>
+  );
+
   const move = (r: MoveRow) => {
-    const where = r.to ? `→ ${r.to}` : `${r.from} → 집으로`;
+    const where = r.to ? `→ ${cityName(r.to)}` : `${cityName(r.from || "")} → 집으로`;
     if (r.flight) {
       const f = r.flight;
       const time = f.departTime || f.time;
       return (
-        <Pressable key={r.key} accessibilityRole="button" onPress={() => open("flights")} style={styles.move}>
+        <View key={r.key} style={styles.move}>
           <Text style={styles.plane}>✈</Text>
-          <Text style={styles.moveText}>
-            {md(f.departDate || f.date)}
-            {time ? ` ${time}` : ""} {where}
-            {f.number ? ` · ${f.number}` : ""}
-          </Text>
-        </Pressable>
+          {filledRow(r.key + ":f", `${md(f.departDate || f.date)}${time ? ` ${time}` : ""} ${where}${f.number ? ` · ${f.number}` : ""}`, () => open("flights"), `${md(r.date)} ${where} 항공편 수정`)}
+        </View>
       );
     }
     if (r.skipped)
@@ -56,50 +84,40 @@ export function TripOverview({ trip }: { trip: Trip }) {
     return (
       <View key={r.key} style={styles.move}>
         <Text style={styles.plane}>✈</Text>
-        <Text style={[styles.moveText, styles.muted]}>
-          {md(r.date)} {where} ·{" "}
-          <Text accessibilityRole="button" accessibilityLabel={`${md(r.date)} ${where} 항공편 추가`} onPress={() => open("flights")} style={styles.link}>
-            ＋ 항공편
-          </Text>
-          {"  "}
-          <Text accessibilityRole="button" onPress={() => skip(r.key)} style={styles.quiet}>
-            비행기 아님
-          </Text>
-        </Text>
+        {addRow(r.key + ":add", "항공편 추가", `${md(r.date)} ${where}`, () => open("flights"), `${md(r.date)} ${where} 항공편 추가`, {
+          text: "비행기 아님",
+          onPress: () => skip(r.key),
+        })}
       </View>
     );
   };
 
   const city = (r: CityRow) => {
     const n = r.nights.length;
+    const partial = r.stays.length > 0 || r.missingNights.length < n;
     return (
       <View key={r.key} style={styles.city}>
         <View style={styles.dot} />
         <Text style={styles.cityName}>
-          {r.segment.city}
+          {cityName(r.segment.city)}
           <Text style={styles.cityMeta}>
             {"  "}
             {range(r.segment.start, r.segment.end)}
             {n ? ` · ${n}박` : ""}
           </Text>
         </Text>
-        {r.stays.map((s) => (
-          <Text key={s.id} style={styles.stay} numberOfLines={1} onPress={() => open("stays")}>
-            {s.name || s.query || "이름 없는 숙소"}
-          </Text>
-        ))}
-        {!!r.missingNights.length && (
-          <Text style={styles.stay}>
-            <Text accessibilityRole="button" onPress={() => open("stays", r.segment.start)} style={styles.missing}>
-              ● {r.stays.length || r.missingNights.length < n ? `${r.missingNights.map(md).join(", ")} 밤 숙소 없음` : "숙소 없음"}
-            </Text>
-            {r.missingNights.length === 1 && (
-              <Text accessibilityRole="button" onPress={() => skip(nightKey(r.missingNights[0]))} style={styles.quiet}>
-                {"  "}숙소 없이 지내요
-              </Text>
-            )}
-          </Text>
+        {r.stays.map((s) =>
+          filledRow(s.id, `숙소 · ${s.name || s.query || "이름 없는 숙소"}`, () => open("stays", r.segment.start), `${s.name || "숙소"} 수정`),
         )}
+        {!!r.missingNights.length &&
+          addRow(
+            r.key + ":stay",
+            partial ? `${r.missingNights.map(md).join(", ")} 밤 숙소 추가` : "숙소 추가",
+            partial ? "" : `${range(r.segment.start, r.segment.end)} ${r.missingNights.length}박`,
+            () => open("stays", r.segment.start),
+            `${cityName(r.segment.city)} 숙소 추가`,
+            r.missingNights.length === 1 ? { text: "숙소 없이", onPress: () => skip(nightKey(r.missingNights[0])) } : undefined,
+          )}
         {r.skippedNights.map((night) => (
           <Text key={night} style={[styles.stay, styles.muted]}>
             {md(night)} 밤 숙소 없이{" "}
@@ -116,7 +134,13 @@ export function TripOverview({ trip }: { trip: Trip }) {
     <View style={styles.wrap}>
       <View style={styles.head}>
         <Text style={styles.title}>여행 한눈에</Text>
-        <Text style={gaps ? styles.badge : styles.done}>{gaps ? `빈칸 ${gaps}개` : "다 채웠어요"}</Text>
+        {gaps ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`빈칸 ${gaps}개 차례로 채우기`} onPress={fillNext} hitSlop={8}>
+            <Text style={styles.badge}>{`빈칸 ${gaps}개 · 채우기 ›`}</Text>
+          </Pressable>
+        ) : (
+          <Text style={styles.done}>다 채웠어요</Text>
+        )}
       </View>
       <View style={styles.line}>
         <View style={styles.rail} />
@@ -135,19 +159,27 @@ const styles = StyleSheet.create({
   wrap: { paddingTop: 20, paddingBottom: 8, borderBottomWidth: 1, borderColor: ui.line },
   head: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
   title: { fontSize: 17, fontWeight: "700", color: ui.ink },
-  badge: { fontSize: 12, fontWeight: "600", color: ui.danger, backgroundColor: ui.dangerSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, overflow: "hidden" },
-  done: { fontSize: 12, fontWeight: "600", color: ui.muted },
+  badge: { fontSize: 13, fontWeight: "600", color: ui.danger, backgroundColor: ui.dangerSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, overflow: "hidden" },
+  done: { fontSize: 13, fontWeight: "600", color: ui.muted },
   line: { paddingLeft: 22, position: "relative" },
   rail: { position: "absolute", left: 6, top: 10, bottom: 10, width: 2, backgroundColor: ui.line },
   move: { minHeight: 36, justifyContent: "center", paddingVertical: 6 },
-  plane: { position: "absolute", left: -23, fontSize: 12, color: ui.muted, backgroundColor: ui.bg, width: 14, textAlign: "center" },
+  plane: { position: "absolute", left: -23, top: 16, fontSize: 13, color: ui.muted, backgroundColor: ui.bg, width: 14, textAlign: "center" },
   moveText: { fontSize: 14, lineHeight: 20, color: ui.ink },
   city: { paddingVertical: 8 },
   dot: { position: "absolute", left: -21, top: 14, width: 10, height: 10, borderRadius: 5, backgroundColor: ui.ink },
   cityName: { fontSize: 16, fontWeight: "700", color: ui.ink, lineHeight: 24 },
   cityMeta: { fontSize: 13, fontWeight: "400", color: ui.muted },
   stay: { fontSize: 14, lineHeight: 22, color: ui.ink },
-  missing: { color: ui.danger, fontWeight: "600" },
+  addWrap: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 4 },
+  add: { flex: 1, minHeight: 40, justifyContent: "center", paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderStyle: "dashed", borderColor: "#B8B8B8", backgroundColor: ui.surface },
+  addText: { fontSize: 14, fontWeight: "600", color: ui.blue },
+  addDetail: { fontSize: 13, fontWeight: "400", color: ui.muted },
+  optOut: { minHeight: 40, justifyContent: "center" },
+  optOutText: { fontSize: 13, color: ui.muted },
+  filled: { flexDirection: "row", alignItems: "center", minHeight: 36, gap: 8 },
+  filledText: { flex: 1, fontSize: 14, lineHeight: 20, color: ui.ink },
+  chevron: { fontSize: 18, color: ui.muted },
   muted: { color: ui.muted },
   link: { color: ui.blue, fontWeight: "600" },
   quiet: { color: ui.muted, fontSize: 13, textDecorationLine: "underline" },

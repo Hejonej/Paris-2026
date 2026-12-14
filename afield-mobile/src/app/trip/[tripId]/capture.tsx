@@ -120,7 +120,7 @@ export default function CaptureImport() {
         onPress={choose}
         disabled={!!busy}
       />
-      <Text style={{ fontSize: 12, lineHeight: 18, color: ui.muted, marginBottom: 8 }}>
+      <Text style={{ fontSize: 13, lineHeight: 18, color: ui.muted, marginBottom: 8 }}>
         스크린샷 최대 20장 또는 화면 녹화. 영상은 1.5초 간격으로 최대 24장면을 뽑아 읽어요.
         음성으로만 말하는 장소는 아직 인식하지 않아요.
       </Text>
@@ -175,7 +175,7 @@ export default function CaptureImport() {
             maxLength={20000}
             style={{ minHeight: 96, textAlignVertical: "top" }}
           />
-          <Text style={{ fontSize: 12, color: ui.muted, marginBottom: 8 }}>
+          <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 8 }}>
             붙여 넣은 글은 서버 없이 이 기기에서 줄 단위로 후보를 만들어요.
           </Text>
         </>

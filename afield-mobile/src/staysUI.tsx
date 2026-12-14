@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
   thumb: { width: 52, height: 52, borderRadius: 8, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center" },
   thumbEmpty: { backgroundColor: ui.subtle },
   body: { flex: 1, minWidth: 0 },
-  meta: { fontSize: 12, fontWeight: "600", color: ui.muted },
+  meta: { fontSize: 13, fontWeight: "600", color: ui.muted },
   name: { fontSize: 16, fontWeight: "600", color: ui.ink, marginTop: 1 },
   detail: { fontSize: 13, color: ui.muted, marginTop: 2, lineHeight: 19 },
   link: { color: ui.blue, fontWeight: "600", fontSize: 13 },

@@ -113,7 +113,7 @@ export function ItemRow({
       })}
     >
       <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 12, color: ui.muted }}>
+        <Text style={{ fontSize: 13, color: ui.muted }}>
           {platformLabel(item.post.platform)} · {when(item.receivedAt)}
         </Text>
         <Text numberOfLines={1} style={{ fontSize: 15, color: ui.ink, marginTop: 2 }}>

@@ -68,7 +68,7 @@ export function CitySearch({
           ? `국가 · ${country}`
           : "한글·영문으로 검색하고 도시를 선택해 주세요."}
       </Text>
-      <Text style={{ fontSize: 12, color: ui.muted, marginBottom: 12 }}>
+      <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 12 }}>
         도시 데이터 · GeoNames (CC BY 4.0)
       </Text>
     </View>

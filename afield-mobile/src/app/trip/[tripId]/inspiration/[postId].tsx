@@ -249,7 +249,7 @@ export default function Inspiration() {
               {c.description}
             </Text>
           ) : !!c.evidence && (
-            <Text numberOfLines={2} style={{ fontSize: 12, color: ui.muted, marginTop: 3 }}>
+            <Text numberOfLines={2} style={{ fontSize: 13, color: ui.muted, marginTop: 3 }}>
               화면 글자 “{c.evidence}”
             </Text>
           )}
