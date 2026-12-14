@@ -1,0 +1,139 @@
+import React from "react";
+import {
+  Tabs,
+  useLocalSearchParams,
+  useRouter,
+  usePathname,
+} from "expo-router";
+import { AppHeader } from "../../../../appHeader";
+import { Pressable, Text, useWindowDimensions } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ui } from "../../../../theme";
+import { useTrips } from "../../../../store";
+import { Redirect } from "expo-router";
+export default function TripTabs() {
+  const { tripId, returnTo, date } = useLocalSearchParams<{
+    tripId: string;
+    returnTo?: string;
+    date?: string;
+  }>();
+  const router = useRouter();
+  const pathname = usePathname();
+  const returningPlan = returnTo === "plan" && pathname.endsWith("/candidates");
+  const returning =
+    returnTo === "itinerary" && pathname.endsWith("/candidates");
+  const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
+  const { trips } = useTrips();
+  const trip = trips.find((t) => t.id === tripId);
+  const icon =
+    (name: React.ComponentProps<typeof Ionicons>["name"]) =>
+    ({ color, size }: { color: string; size: number }) => (
+      <Ionicons name={name} color={color} size={size} />
+    );
+  if (!trip) return <Redirect href="/chapters" />;
+  return (
+    <Tabs
+      screenOptions={{
+        freezeOnBlur: false,
+        header: ({ options }) => (
+          <AppHeader
+            title={
+              typeof options.headerTitle === "string"
+                ? options.headerTitle
+                : options.title || "Afield"
+            }
+            backContent={options.headerLeft?.({
+              tintColor: ui.ink,
+              canGoBack: true,
+            })}
+          />
+        ),
+        headerLeft: () => (
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={8}
+            accessibilityLabel={
+              returningPlan
+                ? "AI 계획으로 돌아가기"
+                : returning
+                  ? "일정으로 돌아가기"
+                  : "여행 목록으로"
+            }
+            onPress={() =>
+              returningPlan
+                ? router.dismissTo({
+                    pathname: "/trip/[tripId]/plan",
+                    params: { tripId },
+                  })
+                : returning
+                  ? router.navigate({
+                      pathname: "/trip/[tripId]/itinerary",
+                      params: { tripId, date, returnTo: "" },
+                    })
+                  : router.dismissTo("/chapters")
+            }
+            style={{
+              paddingHorizontal: 16,
+              minHeight: 48,
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ color: ui.accent, fontSize: 18, fontWeight: "600" }}>
+              {returningPlan
+                ? "‹ AI 계획"
+                : returning
+                  ? "‹ 일정"
+                  : "‹ 여행 목록"}
+            </Text>
+          </Pressable>
+        ),
+        headerStyle: { backgroundColor: ui.bg },
+        headerTitleAlign: "center",
+        tabBarLabelStyle: {
+          fontSize: 11,
+          lineHeight: 14,
+          marginTop: 2,
+          fontWeight: "500",
+        },
+        tabBarIconStyle: { width: 24, height: 24 },
+        tabBarItemStyle: { minHeight: 44 },
+        headerTitleStyle: { fontWeight: "700" },
+        tabBarActiveTintColor: ui.ink,
+        tabBarInactiveTintColor: ui.muted,
+        tabBarStyle: {
+          backgroundColor: ui.surface,
+          borderTopColor: ui.line,
+          height: 60 + Math.max(0, (fontScale - 1) * 16) + insets.bottom,
+          paddingBottom: Math.max(insets.bottom, 8),
+          paddingTop: 6,
+        },
+      }}
+    >
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: "홈",
+          headerTitle: trip.name,
+          tabBarIcon: icon("home-outline"),
+        }}
+      />
+      <Tabs.Screen
+        name="itinerary"
+        options={{ title: "일정", tabBarIcon: icon("calendar-outline") }}
+      />
+      <Tabs.Screen
+        name="candidates"
+        options={{
+          title: "가고 싶은 곳",
+          tabBarIcon: icon("bookmark-outline"),
+        }}
+      />
+      <Tabs.Screen
+        name="journal"
+        options={{ title: "기록", tabBarIcon: icon("book-outline") }}
+      />
+    </Tabs>
+  );
+}

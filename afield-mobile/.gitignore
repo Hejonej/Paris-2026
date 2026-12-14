@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+dist/
+.DS_Store
+*.tsbuildinfo
+
+.npm-cache/
+
+.afield-maps.local.json
+.afield-bridge.local.json
