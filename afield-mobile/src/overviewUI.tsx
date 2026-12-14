@@ -33,14 +33,11 @@ export function TripOverview({ trip }: { trip: Trip }) {
     if (firstGap.kind === "move") open("flights");
     else open("stays", firstGap.segment.start);
   };
-  // An empty slot: a dashed row that reads as "tap to add", with the quiet opt-out on the right.
-  const addRow = (key: string, label: string, detail: string, onPress: () => void, a11y: string, optOut?: { text: string; onPress: () => void }) => (
-    <View key={key} style={styles.addWrap}>
-      <Pressable accessibilityRole="button" accessibilityLabel={a11y} onPress={onPress} style={styles.add}>
-        <Text style={styles.addText} numberOfLines={1}>
-          {`＋ ${label}`}
-          {!!detail && <Text style={styles.addDetail}>{`  ${detail}`}</Text>}
-        </Text>
+  // An empty slot: a small chip that reads as "tap to add", with the quiet opt-out beside it.
+  const chip = (key: string, label: string, onPress: () => void, a11y: string, optOut?: { text: string; onPress: () => void }) => (
+    <View key={key} style={styles.chips}>
+      <Pressable accessibilityRole="button" accessibilityLabel={a11y} onPress={onPress} hitSlop={6} style={styles.chip}>
+        <Text style={styles.chipText}>{`＋ ${label}`}</Text>
       </Pressable>
       {optOut && (
         <Pressable accessibilityRole="button" onPress={optOut.onPress} hitSlop={8} style={styles.optOut}>
@@ -84,10 +81,13 @@ export function TripOverview({ trip }: { trip: Trip }) {
     return (
       <View key={r.key} style={styles.move}>
         <Text style={styles.plane}>✈</Text>
-        {addRow(r.key + ":add", "항공편 추가", `${md(r.date)} ${where}`, () => open("flights"), `${md(r.date)} ${where} 항공편 추가`, {
-          text: "비행기 아님",
-          onPress: () => skip(r.key),
-        })}
+        <View style={styles.moveLine}>
+          <Text style={[styles.moveText, styles.muted, { flexShrink: 1 }]} numberOfLines={1}>{`${md(r.date)} ${where}`}</Text>
+          {chip(r.key + ":add", "항공편", () => open("flights"), `${md(r.date)} ${where} 항공편 추가`, {
+            text: "비행기 아님",
+            onPress: () => skip(r.key),
+          })}
+        </View>
       </View>
     );
   };
@@ -110,10 +110,9 @@ export function TripOverview({ trip }: { trip: Trip }) {
           filledRow(s.id, `숙소 · ${s.name || s.query || "이름 없는 숙소"}`, () => open("stays", r.segment.start), `${s.name || "숙소"} 수정`),
         )}
         {!!r.missingNights.length &&
-          addRow(
+          chip(
             r.key + ":stay",
-            partial ? `${r.missingNights.map(md).join(", ")} 밤 숙소 추가` : "숙소 추가",
-            partial ? "" : `${range(r.segment.start, r.segment.end)} ${r.missingNights.length}박`,
+            partial ? `${r.missingNights.map(md).join(", ")} 밤 숙소` : "숙소 추가",
             () => open("stays", r.segment.start),
             `${cityName(r.segment.city)} 숙소 추가`,
             r.missingNights.length === 1 ? { text: "숙소 없이", onPress: () => skip(nightKey(r.missingNights[0])) } : undefined,
@@ -164,18 +163,18 @@ const styles = StyleSheet.create({
   line: { paddingLeft: 22, position: "relative" },
   rail: { position: "absolute", left: 6, top: 10, bottom: 10, width: 2, backgroundColor: ui.line },
   move: { minHeight: 36, justifyContent: "center", paddingVertical: 6 },
-  plane: { position: "absolute", left: -23, top: 16, fontSize: 13, color: ui.muted, backgroundColor: ui.bg, width: 14, textAlign: "center" },
+  plane: { position: "absolute", left: -23, top: 12, fontSize: 13, color: ui.muted, backgroundColor: ui.bg, width: 14, textAlign: "center" },
   moveText: { fontSize: 14, lineHeight: 20, color: ui.ink },
   city: { paddingVertical: 8 },
   dot: { position: "absolute", left: -21, top: 14, width: 10, height: 10, borderRadius: 5, backgroundColor: ui.ink },
   cityName: { fontSize: 16, fontWeight: "700", color: ui.ink, lineHeight: 24 },
   cityMeta: { fontSize: 13, fontWeight: "400", color: ui.muted },
   stay: { fontSize: 14, lineHeight: 22, color: ui.ink },
-  addWrap: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 4 },
-  add: { flex: 1, minHeight: 40, justifyContent: "center", paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderStyle: "dashed", borderColor: "#B8B8B8", backgroundColor: ui.surface },
-  addText: { fontSize: 14, fontWeight: "600", color: ui.blue },
-  addDetail: { fontSize: 13, fontWeight: "400", color: ui.muted },
-  optOut: { minHeight: 40, justifyContent: "center" },
+  moveLine: { flexDirection: "row", alignItems: "center", gap: 10 },
+  chips: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 2 },
+  chip: { height: 30, justifyContent: "center", paddingHorizontal: 12, borderRadius: 15, backgroundColor: ui.blueSoft },
+  chipText: { fontSize: 13, fontWeight: "700", color: ui.blue },
+  optOut: { height: 30, justifyContent: "center" },
   optOutText: { fontSize: 13, color: ui.muted },
   filled: { flexDirection: "row", alignItems: "center", minHeight: 36, gap: 8 },
   filledText: { flex: 1, fontSize: 14, lineHeight: 20, color: ui.ink },
