@@ -57,7 +57,7 @@ export function validRouteContext(value: unknown): value is RouteContext {
         v.warnings.every((w) => typeof w === "string" && w.length <= 1000))) &&
     Number.isFinite(Date.parse(v.retrievedAt)) &&
     Array.isArray(v.routes) &&
-    v.routes.length <= 500 &&
+    v.routes.length <= 4000 &&
     v.routes.every(
       (r) =>
         !!r &&

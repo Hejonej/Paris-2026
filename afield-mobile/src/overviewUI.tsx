@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { nightKey, tripOverview, type CityRow, type MoveRow } from "./overview";
+import { GROUND_MODES, nightKey, tripOverview, type CityRow, type GroundMode, type MoveRow } from "./overview";
+import { Ionicons } from "@expo/vector-icons";
 import { useTrips } from "./store";
 import { ui } from "./theme";
 import type { Trip } from "./data";
@@ -15,6 +16,8 @@ export function TripOverview({ trip }: { trip: Trip }) {
   const router = useRouter();
   const store = useTrips();
   const [error, setError] = useState("");
+  // The move whose "how do I get there" choices are open.
+  const [choosing, setChoosing] = useState("");
   const { rows, gaps } = tripOverview(trip);
   if (!rows.length) return null;
   // `date`: the city whose stay to open right away (its first day).
@@ -54,40 +57,76 @@ export function TripOverview({ trip }: { trip: Trip }) {
     </Pressable>
   );
 
+  // The marker on the rail says how a move goes and whether that is settled:
+  // filled = decided (plane, train, bus…), hollow dashed = still open.
+  const ICON: Record<GroundMode | "flight", keyof typeof Ionicons.glyphMap> = {
+    flight: "airplane",
+    train: "train",
+    bus: "bus",
+    car: "car",
+    ferry: "boat",
+  };
+  const marker = (kind: GroundMode | "flight" | undefined) => (
+    <View style={[styles.marker, kind ? styles.markerDone : styles.markerOpen]}>
+      <Ionicons name={kind ? ICON[kind] : "ellipsis-horizontal"} size={12} color={kind ? "#fff" : ui.muted} />
+    </View>
+  );
   const move = (r: MoveRow) => {
     const where = r.to ? `→ ${cityName(r.to)}` : `${cityName(r.from || "")} → 집으로`;
+    const label = `${md(r.date)} ${where}`;
     if (r.flight) {
       const f = r.flight;
       const time = f.departTime || f.time;
       return (
         <View key={r.key} style={styles.move}>
-          <Text style={styles.plane}>✈</Text>
-          {filledRow(r.key + ":f", `${md(f.departDate || f.date)}${time ? ` ${time}` : ""} ${where}${f.number ? ` · ${f.number}` : ""}`, () => open("flights"), `${md(r.date)} ${where} 항공편 수정`)}
+          {marker("flight")}
+          {filledRow(r.key + ":f", `${md(f.departDate || f.date)}${time ? ` ${time}` : ""} ${where}${f.number ? ` · ${f.number}` : ""}`, () => open("flights"), `${label} 항공편 수정`)}
         </View>
       );
     }
-    if (r.skipped)
-      return (
-        <View key={r.key} style={styles.move}>
-          <Text style={styles.plane}>→</Text>
-          <Text style={[styles.moveText, styles.muted]}>
-            {md(r.date)} {where} · 비행기 없이 이동{" "}
-            <Text accessibilityRole="button" onPress={() => skip(r.key)} style={styles.link}>
-              되돌리기
-            </Text>
-          </Text>
-        </View>
-      );
+    const modeLabel = r.mode ? GROUND_MODES.find((m) => m.id === r.mode)!.label : r.skipped ? "비행기 없이" : "";
+    const picking = choosing === r.key;
     return (
       <View key={r.key} style={styles.move}>
-        <Text style={styles.plane}>✈</Text>
-        <View style={styles.moveLine}>
-          <Text style={[styles.moveText, styles.muted, { flexShrink: 1 }]} numberOfLines={1}>{`${md(r.date)} ${where}`}</Text>
-          {chip(r.key + ":add", "항공편", () => open("flights"), `${md(r.date)} ${where} 항공편 추가`, {
-            text: "비행기 아님",
-            onPress: () => skip(r.key),
-          })}
-        </View>
+        {marker(r.mode)}
+        {modeLabel && !picking ? (
+          filledRow(r.key + ":m", `${label} · ${modeLabel}`, () => setChoosing(r.key), `${label} 이동 방법 바꾸기`)
+        ) : (
+          <View style={styles.moveLine}>
+            <Text style={[styles.moveText, { flexShrink: 1 }]} numberOfLines={1}>
+              {label}
+              <Text style={styles.muted}>{"  이동 방법?"}</Text>
+            </Text>
+          </View>
+        )}
+        {(!modeLabel || picking) && (
+          <View style={styles.chips}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${label} 항공편 추가`} onPress={() => open("flights")} style={styles.chip}>
+              <Text style={styles.chipText}>＋ 항공편</Text>
+            </Pressable>
+            {GROUND_MODES.map((m) => (
+              <Pressable
+                key={m.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${label} ${m.label}로 이동`}
+                accessibilityState={{ selected: r.mode === m.id }}
+                onPress={() => {
+                  const res = store.setMoveMode(trip.id, r.key, m.id);
+                  setError(res.ok ? "" : res.message);
+                  setChoosing("");
+                }}
+                style={[styles.modeChip, r.mode === m.id && styles.modeChipOn]}
+              >
+                <Text style={[styles.modeChipText, r.mode === m.id && { color: "#fff" }]}>{m.label}</Text>
+              </Pressable>
+            ))}
+            {picking && (
+              <Pressable accessibilityRole="button" onPress={() => { store.setMoveMode(trip.id, r.key, undefined); setChoosing(""); }} style={styles.optOut}>
+                <Text style={styles.optOutText}>미정으로</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
       </View>
     );
   };
@@ -163,15 +202,20 @@ const styles = StyleSheet.create({
   line: { paddingLeft: 22, position: "relative" },
   rail: { position: "absolute", left: 6, top: 10, bottom: 10, width: 2, backgroundColor: ui.line },
   move: { minHeight: 36, justifyContent: "center", paddingVertical: 6 },
-  plane: { position: "absolute", left: -23, top: 12, fontSize: 13, color: ui.muted, backgroundColor: ui.bg, width: 14, textAlign: "center" },
   moveText: { fontSize: 14, lineHeight: 20, color: ui.ink },
   city: { paddingVertical: 8 },
   dot: { position: "absolute", left: -21, top: 14, width: 10, height: 10, borderRadius: 5, backgroundColor: ui.ink },
   cityName: { fontSize: 16, fontWeight: "700", color: ui.ink, lineHeight: 24 },
   cityMeta: { fontSize: 13, fontWeight: "400", color: ui.muted },
   stay: { fontSize: 14, lineHeight: 22, color: ui.ink },
-  moveLine: { flexDirection: "row", alignItems: "center", gap: 10 },
-  chips: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 2 },
+  moveLine: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 36 },
+  marker: { position: "absolute", left: -27, top: 7, width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  markerDone: { backgroundColor: ui.ink },
+  markerOpen: { backgroundColor: ui.bg, borderWidth: 1.5, borderStyle: "dashed", borderColor: "#9A9A9A" },
+  modeChip: { height: 30, justifyContent: "center", paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: ui.line, backgroundColor: ui.surface },
+  modeChipOn: { backgroundColor: ui.ink, borderColor: ui.ink },
+  modeChipText: { fontSize: 13, fontWeight: "600", color: ui.ink },
+  chips: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 2 },
   chip: { height: 30, justifyContent: "center", paddingHorizontal: 12, borderRadius: 15, backgroundColor: ui.blueSoft },
   chipText: { fontSize: 13, fontWeight: "700", color: ui.blue },
   optOut: { height: 30, justifyContent: "center" },

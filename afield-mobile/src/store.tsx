@@ -36,7 +36,7 @@ import {
 import { addPostToTrip } from "./inbox";
 import { mergeTrips } from "./backup";
 import { setSegments, validSegmentList } from "./segments";
-import { setSkip } from "./overview";
+import { setMoveMode, setSkip, type GroundMode } from "./overview";
 import { markNotDuplicate, markRevisit, mergePlaces, samePlace } from "./duplicates";
 import { mergePostCandidates, removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
 import { markPostReviewed } from "./inspirationProgress";
@@ -154,6 +154,7 @@ type Store = {
   edit: (tripId: string, details: TripDetails) => Result;
   setSegments: (tripId: string, segments: TripSegment[]) => Result;
   toggleSkip: (tripId: string, key: string) => Result;
+  setMoveMode: (tripId: string, key: string, mode: GroundMode | undefined) => Result;
   removeCandidate: (tripId: string, placeId: string) => Result & { removed?: RemovedCandidate };
   restoreCandidate: (removed: RemovedCandidate) => Result;
   mergePostCandidates: (tripId: string, postId: string, keepId: string, ids: string[]) => Result;
@@ -715,6 +716,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     },
     restoreCandidate: (removed) => {
       const result = restoreCandidate(current.current, removed);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    setMoveMode: (id, key, mode) => {
+      const result = setMoveMode(current.current, id, key, mode, defaultConditions);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
     },

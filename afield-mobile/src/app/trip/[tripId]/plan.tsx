@@ -1075,14 +1075,17 @@ export default function Plan() {
                   onPress={() => update("pace", p.id)}
                   style={{
                     flex: 1,
-                    minHeight: 44,
+                    minHeight: 48,
                     alignItems: "center",
                     justifyContent: "center",
-                    backgroundColor: c.pace === p.id ? "#E8E8E8" : ui.line,
-                    borderRadius: 10,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: c.pace === p.id ? ui.blue : ui.line,
+                    backgroundColor: c.pace === p.id ? ui.blueSoft : ui.surface,
                   }}
                 >
-                  <Text style={{ fontSize: 16, color: ui.ink }}>
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: c.pace === p.id ? ui.blue : ui.ink }}>
+                    {c.pace === p.id ? "✓ " : ""}
                     {placeText(p.name)}
                   </Text>
                 </Pressable>

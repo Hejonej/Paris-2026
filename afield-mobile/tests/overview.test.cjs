@@ -300,3 +300,37 @@ test("same address places are found, merged with memo and sources, or kept apart
   assert.ok(planner.defaultConditions(t2).mustIds.includes(again.id));
   assert.equal(d.markRevisit(again.trips, "t", "b").id, again.id, "asking twice keeps one revisit");
 });
+
+test("a move can be set to train/bus/car/ferry and back to undecided", () => {
+  const trip = { id: "t", city: "Sydney", start: "2030-12-18", end: "2030-12-24", candidates: [], days: [],
+    segments: [{ id: "s1", city: "Sydney", start: "2030-12-18", end: "2030-12-21" }, { id: "s2", city: "Uluru", start: "2030-12-21", end: "2030-12-24" }],
+    planning: { skips: [] } };
+  const key = ov.tripOverview(trip).rows.find((r) => r.kind === "move" && r.to === "Uluru").key;
+  const fallback = () => ({ skips: [] });
+  let t = ov.setMoveMode([trip], "t", key, "bus", fallback).trips[0];
+  let row = ov.tripOverview(t).rows.find((r) => r.key === key);
+  assert.equal(row.mode, "bus");
+  assert.equal(row.skipped, true);
+  t = ov.setMoveMode([t], "t", key, undefined, fallback).trips[0];
+  row = ov.tripOverview(t).rows.find((r) => r.key === key);
+  assert.equal(row.mode, undefined);
+  assert.equal(row.skipped, false);
+});
+
+test("hundreds of places are grouped per day within the day's city, must-go first, capped by pace", () => {
+  const { groupDays, km } = require("../scripts/large-plan.cjs");
+  const where = (q) => { const [lat, lng] = q.split(",").map(Number); return { lat, lng }; };
+  const places = [];
+  for (let i = 0; i < 300; i++) places.push({ id: "p" + i, query: `${-33.8 + (i % 30) * 0.01},${151.2 + Math.floor(i / 30) * 0.01}`, city: i < 200 ? "Sydney" : "Melbourne", must: i === 150 });
+  const days = [
+    { date: "2030-12-19", city: "Sydney" }, { date: "2030-12-20", city: "Sydney" },
+    { date: "2030-12-24", city: "Melbourne" },
+  ];
+  const groups = groupDays(days, places, 6, where);
+  assert.equal(groups.length, 3);
+  assert.ok(groups.every((g) => g.placeIds.length === 6));
+  assert.ok(groups[0].placeIds.includes("p150"), "must-go goes in first");
+  assert.ok(groups[2].placeIds.every((id) => Number(id.slice(1)) >= 200), "Melbourne day only gets Melbourne places");
+  const spread = (g) => Math.max(...g.queries.map((a) => Math.max(...g.queries.map((b) => km(where(a), where(b))))));
+  assert.ok(spread(groups[1]) < 5, "a day stays within a few km");
+});

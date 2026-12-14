@@ -4,6 +4,8 @@ import type { TravelMode, Trip } from "./data";
 import { entryLocation } from "./routing";
 import { dayBase, planningModes, readyPlaces, localToday } from "./planner";
 import { validRouteContext } from "./routeFacts";
+import { citiesOn } from "./segments";
+import { placeCity } from "./tripCity";
 import type { RouteContext, RouteFact } from "./routeFacts";
 async function connection(signal?: AbortSignal) {
   let token = Constants.expoConfig?.extra?.devRoutesToken;
@@ -128,10 +130,8 @@ export async function planningRoutes(
     }
     for (const a of b.anchors) if (a.query) addresses.add(a.query);
   }
-  if (addresses.size > 12)
-    throw Error(
-      "개발 단계에서는 한 번에 주소 12개까지 동선을 비교해요. 제안 기간이나 선택한 장소를 줄여 주세요.",
-    );
+  // Many places: group them by day first, then fetch travel times only inside each day.
+  if (addresses.size > 12) return largePlanRoutes(trip, used, signal);
   const japan =
     /japan|일본|日本|東京|tokyo|도쿄|osaka|오사카|kyoto|교토|fukuoka|후쿠오카|sapporo|삿포로|nagoya|나고야|yokohama|요코하마/i.test(
       (trip.country || "") + " " + trip.city,
@@ -179,6 +179,46 @@ export async function planningRoutes(
       "Google API는 일본 대중교통 시간을 제공하지 않아요. 위치가 가까운 순서로 배치안을 만들되 전철·버스 시간은 미확인으로 표시해요. 임시 이동 공간은 실제 소요시간이 아니며 적용 전에 확인해야 해요.",
     ];
   }
+  return data;
+}
+function routeModes(trip: Trip) {
+  const c = trip.planning!;
+  const japan = /japan|일본|日本|東京|tokyo|도쿄|osaka|오사카|kyoto|교토|fukuoka|후쿠오카|sapporo|삿포로|nagoya|나고야|yokohama|요코하마/i.test(
+    (trip.country || "") + " " + trip.city,
+  );
+  const allowed = planningModes(c);
+  return [...new Set([...allowed, ...(allowed.includes("transit") ? ["walking" as const] : [])])].filter(
+    (m) => !(japan && m === "transit"),
+  );
+}
+async function largePlanRoutes(trip: Trip, used: Set<string | undefined>, signal?: AbortSignal): Promise<RouteContext> {
+  const c = trip.planning!;
+  const places = readyPlaces(trip)
+    .filter((p) => c.selectedIds.includes(p.id) && !used.has(p.id))
+    .map((p) => ({
+      id: p.id,
+      query: p.query,
+      must: c.mustIds.includes(p.id),
+      city: placeCity(trip, p as { area?: string; address?: string }),
+    }));
+  const days = trip.days
+    .filter((d) => d.date >= localToday() && d.date >= (c.rangeStart || trip.start) && d.date <= (c.rangeEnd || trip.end))
+    .map((d) => {
+      const b = dayBase(trip, c, d.date);
+      const addresses = [
+        b.origin?.query,
+        b.destination?.query,
+        ...d.items.map((e) => entryLocation(e)?.query),
+        ...b.anchors.map((a) => a.query),
+      ].filter((q): q is string => !!q);
+      const on = citiesOn(trip, d.date);
+      return { date: d.date, city: on[on.length - 1]?.city || trip.city, base: b.origin?.query, addresses: [...new Set(addresses)].slice(0, 6) };
+    });
+  const perDay = { relaxed: 4, balanced: 6, active: 8 }[c.pace] || 6;
+  const data = await call({ kind: "large-plan", places, days, modes: routeModes(trip), perDay }, signal);
+  if (!validRouteContext(data)) throw Error("지도 응답 형식을 확인하지 못했어요.");
+  data.policyVersion = 3;
+  data.allowUnverifiedTransit = planningModes(c).includes("transit");
   return data;
 }
 const legCache = new Map<string, RouteFact>();

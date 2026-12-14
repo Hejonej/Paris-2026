@@ -11,8 +11,16 @@ export type MoveRow = {
   from?: string;
   to?: string;
   flight?: Flight;
-  skipped: boolean;
+  skipped: boolean; // not by plane (with or without a chosen mode)
+  mode?: GroundMode;
 };
+export type GroundMode = "train" | "bus" | "car" | "ferry";
+export const GROUND_MODES: { id: GroundMode; label: string }[] = [
+  { id: "train", label: "기차" },
+  { id: "bus", label: "버스" },
+  { id: "car", label: "차" },
+  { id: "ferry", label: "배" },
+];
 export type CityRow = {
   kind: "city";
   key: string;
@@ -65,7 +73,9 @@ export function tripOverview(trip: TripLike): { rows: OverviewRow[]; gaps: numbe
   };
   const move = (date: string, from?: string, to?: string, window = 1): MoveRow => {
     const key = moveKey(date, to || "home");
-    return { kind: "move", key, date, from, to, flight: findFlight(date, from, to, window), skipped: skips.has(key) };
+    const chosen = [...skips].find((k) => k.startsWith(key + "="))?.slice(key.length + 1) as GroundMode | undefined;
+    const mode = GROUND_MODES.some((m) => m.id === chosen) ? chosen : undefined;
+    return { kind: "move", key, date, from, to, flight: findFlight(date, from, to, window), skipped: skips.has(key) || !!mode, mode };
   };
 
   const rows: OverviewRow[] = [];
@@ -117,6 +127,16 @@ export function nextStayGap(trip: TripLike): { checkIn: string; checkOut: string
     return { checkIn: run[0], checkOut: addDays(run[run.length - 1], 1) };
   }
   return { checkIn: trip.start, checkOut: trip.end };
+}
+
+// How a move goes when it is not a flight ("move:…=train"); undefined puts it back to undecided.
+export function setMoveMode(trips: Trip[], id: string, key: string, mode: GroundMode | undefined, fallback: (t: Trip) => NonNullable<Trip["planning"]>) {
+  const trip = trips.find((t) => t.id === id && !t.deletedAt);
+  if (!trip || key.length > 110) return { trips, ok: false, message: "여행 정보를 찾을 수 없어요." };
+  const base = trip.planning || fallback(trip);
+  const rest = (base.skips || []).filter((k) => k !== key && !k.startsWith(key + "="));
+  const next = { ...base, skips: (mode ? [...rest, `${key}=${mode}`] : rest).slice(-100) };
+  return { trips: trips.map((t) => (t.id === id ? { ...t, planning: next } : t)), ok: true, message: "" };
 }
 
 // Mark or unmark a move/night as not needed. Only touches `skips`, so it never fails because
