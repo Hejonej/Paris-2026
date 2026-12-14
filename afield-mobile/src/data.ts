@@ -142,6 +142,9 @@ export type InspirationPost = {
   candidates: ExtractedCandidate[];
   platform?: SourcePlatform;
   capture?: CaptureSource;
+  // The traveler went through this post: "skipped" = no place worth saving. A post with a
+  // saved place counts as seen without this.
+  reviewed?: "skipped" | "saved";
 };
 export type ImportedPlace = Place & {
   sourcePostIds: string[];

@@ -21,6 +21,7 @@ export function useTripParams() {
     date?: string | string[];
     setup?: string | string[];
     focus?: string | string[];
+    review?: string | string[];
   }>();
   // A tab opened from the tab bar does not receive the parent [tripId] segment as a local param,
   // so screens inside (tabs) would see an empty tripId ("여행을 찾을 수 없어요"). Fall back to the
@@ -44,5 +45,6 @@ export function useTripParams() {
     date: routeValue(params.date),
     setup: routeValue(params.setup),
     focus: routeValue(params.focus),
+    review: routeValue(params.review),
   };
 }

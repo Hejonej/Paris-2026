@@ -5,7 +5,7 @@ import React, { useCallback, useState } from "react";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Text, Pressable, View, Image, FlatList, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { inspirationProgress } from "../../../../inspirationProgress";
+import { inspirationProgress, nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
 import { H, P, Action, Label, Field, s } from "../../../../ui";
 import { StatusLine } from "../../../../sheet";
 import { tripPlaces, dateLabel } from "../../../../data";
@@ -82,8 +82,10 @@ export default function Candidates() {
                     : confirmed(p) && !scheduled(p.id).length)),
           )
           .map((place) => ({ kind: "place", id: place.id, place }));
-  const nextPost =
-    pendingPosts.find((p) => p.id === startPost) || pendingPosts[0];
+  // "안 본 게시물": posts with nothing saved and not marked "장소 없음" (see reviewProgress).
+  const unseen = reviewProgress(trip);
+  const nextUnseen =
+    unseen.left.find((p) => p.id === startPost) || nextPostToReview(trip);
   const importMore = (
     <>
     <Action
@@ -251,25 +253,30 @@ export default function Candidates() {
               </Pressable>
             ))}
           </View>
-          {tab === "posts" && nextPost && !q && (
-            <View
+          {nextUnseen && !q && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`안 본 게시물 ${unseen.left.length}개 이어서 보기`}
+              onPress={() =>
+                router.push({
+                  pathname: "/trip/[tripId]/inspiration/[postId]",
+                  params: { tripId, postId: nextUnseen.id, review: "1", returnTo, date },
+                })
+              }
               style={{
                 borderLeftWidth: 2,
                 borderColor: ui.ink,
                 paddingLeft: 14,
+                paddingVertical: 4,
                 marginBottom: 16,
               }}
             >
-              <Label>다음 게시물</Label>
+              <Label>안 본 게시물 {unseen.left.length}개 · {unseen.seen}/{unseen.total} 봤어요</Label>
               <Text style={s.title} numberOfLines={2}>
-                {nextPost.name}
+                {nextUnseen.name}
               </Text>
-              <Action
-                title="게시물 열고 장소 고르기 →"
-                tone="link"
-                onPress={() => openPost(nextPost.id)}
-              />
-            </View>
+              <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue, marginTop: 6 }}>이어서 보기 →</Text>
+            </Pressable>
           )}
           {tab === "places" && ready.length > 0 && (
             <View

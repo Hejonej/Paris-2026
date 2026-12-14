@@ -8,9 +8,12 @@ import { useTrips } from "../../../../store";
 import { platformOf, platformLabel, postLink } from "../../../../capture";
 import { CapturePanel, candidateSource } from "../../../../captureUI";
 import { ui } from "../../../../theme";
+import { nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
 export default function Inspiration() {
-  const { tripId, postId, returnTo, date } = useTripParams();
-  const { trips, confirmInstagram, addInspirationCandidate } = useTrips();
+  const { tripId, postId, returnTo, date, review } = useTripParams();
+  const { trips, confirmInstagram, addInspirationCandidate, markPostReviewed } = useTrips();
+  // Opened from "이어서 보기": one post at a time, save or skip, then straight to the next.
+  const reviewMode = review === "1";
   const trip = trips.find((t) => t.id === tripId);
   const post = trip?.inspirations?.find((p) => p.id === postId);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -30,7 +33,22 @@ export default function Inspiration() {
   const availableCandidates = post.candidates.filter(
     (c) => !alreadySaved.some((p) => p.name === c.name),
   );
-  function savePlaces(candidateIds: string[]) {
+  const posts = trip?.inspirations || [];
+  const progress = reviewProgress(trip);
+  function goNext(notice?: string) {
+    const next = nextPostToReview(trip, postId);
+    if (next)
+      router.replace({
+        pathname: "/trip/[tripId]/inspiration/[postId]",
+        params: { tripId, postId: next.id, review: "1", returnTo, date, ...(notice ? { notice } : {}) },
+      });
+    else
+      router.dismissTo({
+        pathname: "/trip/[tripId]/(tabs)/candidates",
+        params: { tripId, section: "places", returnTo, date },
+      });
+  }
+  function savePlaces(candidateIds: string[], advance = false) {
     const result = confirmInstagram(
       tripId,
       candidateIds.map((candidateId) => ({ postId, candidateId })),
@@ -39,6 +57,10 @@ export default function Inspiration() {
     if (result.ok) {
       setSelected(new Set());
       const ids = result.placeIds || [];
+      if (reviewMode) {
+        if (advance) goNext(result.message);
+        return;
+      }
       if (ids.length === 1)
         router.push({
           pathname: "/trip/[tripId]/place/[placeId]",
@@ -46,8 +68,23 @@ export default function Inspiration() {
         });
     }
   }
+  const index = posts.findIndex((p) => p.id === postId);
   return (
+    <View style={{ flex: 1, backgroundColor: ui.bg }}>
     <Page>
+      {reviewMode && (
+        <View style={{ marginBottom: 14 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <Text style={{ fontSize: 13, fontWeight: "600", color: ui.muted }}>
+              {`${index + 1} / ${posts.length}`}
+            </Text>
+            <Text style={{ fontSize: 13, color: ui.muted }}>{`남은 게시물 ${progress.left.filter((p) => p.id !== postId).length}개`}</Text>
+          </View>
+          <View style={{ height: 4, borderRadius: 2, backgroundColor: ui.line, marginTop: 8, overflow: "hidden" }}>
+            <View style={{ height: 4, backgroundColor: ui.ink, width: `${Math.max(2, Math.round((progress.seen / Math.max(1, posts.length)) * 100))}%` }} />
+          </View>
+        </View>
+      )}
       <Label>
         {platformLabel(platformOf(post))}
         {post.capture ? " 캡처에서 발견" : "에서 발견"}
@@ -220,7 +257,7 @@ export default function Inspiration() {
           }}
         />
       </View>
-      {selected.size > 0 && (
+      {!reviewMode && selected.size > 0 && (
         <Action
           title={
             selected.size === 1
@@ -246,16 +283,51 @@ export default function Inspiration() {
           {message}
         </Text>
       )}
-      <Action
-        title="저장한 장소 목록 보기"
-        secondary
-        onPress={() =>
-          router.dismissTo({
-            pathname: "/trip/[tripId]/(tabs)/candidates",
-            params: { tripId, section: "places", returnTo, date },
-          })
-        }
-      />
+      {!reviewMode && (
+        <Action
+          title="저장한 장소 목록 보기"
+          secondary
+          onPress={() =>
+            router.dismissTo({
+              pathname: "/trip/[tripId]/(tabs)/candidates",
+              params: { tripId, section: "places", returnTo, date },
+            })
+          }
+        />
+      )}
+      {!reviewMode && !alreadySaved.length && (
+        <Action
+          title={post.reviewed === "skipped" ? "‘장소 없음’ 표시 지우기" : "이 게시물엔 장소가 없어요"}
+          tone="link"
+          onPress={() => markPostReviewed(tripId, postId, post.reviewed === "skipped" ? undefined : "skipped")}
+        />
+      )}
     </Page>
+    {reviewMode && (
+      <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28, borderTopWidth: 1, borderColor: ui.line, backgroundColor: ui.surface }}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            if (!alreadySaved.length) markPostReviewed(tripId, postId, "skipped");
+            goNext();
+          }}
+          style={{ flex: 1, minHeight: 50, borderRadius: 10, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center" }}
+        >
+          <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>
+            {alreadySaved.length ? "다음 게시물" : "장소 없음 · 넘기기"}
+          </Text>
+        </Pressable>
+        {selected.size > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => savePlaces([...selected], true)}
+            style={{ flex: 1, minHeight: 50, borderRadius: 10, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center" }}
+          >
+            <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>{`${selected.size}곳 저장 · 다음 ›`}</Text>
+          </Pressable>
+        )}
+      </View>
+    )}
+    </View>
   );
 }

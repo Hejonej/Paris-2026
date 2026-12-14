@@ -36,6 +36,7 @@ import { addPostToTrip } from "./inbox";
 import { mergeTrips } from "./backup";
 import { setSegments, validSegmentList } from "./segments";
 import { setSkip } from "./overview";
+import { markPostReviewed } from "./inspirationProgress";
 import type { TripSegment } from "./data";
 import { bindEntryLocation, setLegMode } from "./routing";
 import type { EntryLocation, TravelMode } from "./data";
@@ -150,6 +151,7 @@ type Store = {
   edit: (tripId: string, details: TripDetails) => Result;
   setSegments: (tripId: string, segments: TripSegment[]) => Result;
   toggleSkip: (tripId: string, key: string) => Result;
+  markPostReviewed: (tripId: string, postId: string, how: "skipped" | "saved" | undefined) => Result;
   setTag: (
     tripId: string,
     date: string,
@@ -221,6 +223,7 @@ export function validTripList(parsed: any): parsed is Trip[] {
                         typeof p.owner === "string" &&
                         typeof p.username === "string" &&
                         validSourceFields(p) &&
+                        (p.reviewed === undefined || p.reviewed === "skipped" || p.reviewed === "saved") &&
                         Array.isArray(p.candidates) &&
                         p.candidates.every(validCandidate),
                     ))) &&
@@ -638,6 +641,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     },
     setSegments: (id, segments) => {
       const result = setSegments(current.current, id, segments);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    markPostReviewed: (id, postId, how) => {
+      const result = markPostReviewed(current.current, id, postId, how);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
     },

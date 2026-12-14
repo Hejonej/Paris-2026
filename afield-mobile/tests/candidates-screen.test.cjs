@@ -1355,13 +1355,14 @@ test("imported-post landing makes choosing a place primary and skips already rev
   assert.ok(words(view.tree).includes("게시물을 가져왔어요"));
   const primary = view.tree.root.findAll(
     (n) =>
-      n.type === "Text" && n.children.includes("게시물 열고 장소 고르기 →"),
+      n.type === "Text" && n.children.includes("이어서 보기 →"),
   )[0];
   assert.ok(primary);
   await act(async () => primary.parent.props.onPress());
   assert.equal(h.navigation.at(-1).params.postId, newPost.id);
+  assert.equal(h.navigation.at(-1).params.review, "1");
   assert.ok(
-    words(view.tree).indexOf("게시물 열고 장소 고르기") <
+    words(view.tree).indexOf("이어서 보기 →") <
       words(view.tree).indexOf("다른 Instagram JSON 가져오기"),
   );
   await act(async () => view.tree.unmount());
@@ -3030,4 +3031,52 @@ test("an imported place gets a pre-filled, editable memo under its name", async 
     "수정한 메모",
   );
   await act(async () => view.tree.unmount());
+});
+
+test("posts resume one at a time: home shows what is left, skip and save move to the next post", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  await act(async () =>
+    base.store.importInstagram(
+      "paris",
+      Array.from({ length: 4 }, (_, i) => ({
+        id: `r${i}`, url: `https://instagram.com/p/Resume${i}/`, name: `Resume post ${i}`, caption: `Resume Cafe ${i}`,
+        owner: "", username: "", collection: "Test", category: "카페",
+        candidates: [{ id: `rc${i}`, name: `Resume Cafe ${i}`, kind: "manual", confidence: "medium" }],
+      })),
+    ),
+  );
+  const posts = base.store.trips[0].inspirations;
+  // Saving a place from the first post counts it as seen.
+  await act(async () => base.store.confirmInstagram("paris", [{ postId: posts[0].id, candidateId: posts[0].candidates[0].id }]));
+  const raw = seed.raw;
+  await act(async () => base.tree.unmount());
+
+  const homeH = harness({ tripId: "paris" }, raw);
+  const home = await mountScreen(homeH, "src/app/trip/[tripId]/(tabs)/index.tsx");
+  assert.ok(words(home.tree).includes(`게시물 ${posts.length - 1}개가 남았어요`));
+  await act(async () => tapText(home, "이어서 보기 · 2번째 게시물"));
+  assert.deepEqual(JSON.parse(JSON.stringify(homeH.navigation.at(-1).params)), { tripId: "paris", postId: posts[1].id, review: "1" });
+  await act(async () => home.tree.unmount());
+
+  // Post 2: no place → skip; it is remembered and the next unseen post opens.
+  const h2 = harness({ tripId: "paris", postId: posts[1].id, review: "1" }, raw);
+  const v2 = await mountScreen(h2, "src/app/trip/[tripId]/inspiration/[postId].tsx");
+  assert.ok(words(v2.tree).includes(`2 / ${posts.length}`));
+  await act(async () => tapText(v2, "장소 없음 · 넘기기"));
+  assert.equal(v2.store.trips[0].inspirations[1].reviewed, "skipped");
+  assert.equal(h2.navigation.at(-1).params.postId, posts[2].id);
+  const raw2 = h2.raw;
+  await act(async () => v2.tree.unmount());
+
+  // Post 3: pick its place → "1곳 저장 · 다음" saves without leaving for the place screen.
+  const h3 = harness({ tripId: "paris", postId: posts[2].id, review: "1" }, raw2);
+  const v3 = await mountScreen(h3, "src/app/trip/[tripId]/inspiration/[postId].tsx");
+  await act(async () => v3.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox")[0].props.onPress());
+  await act(async () => tapText(v3, "1곳 저장 · 다음 ›"));
+  assert.ok(v3.store.trips[0].importedPlaces.some((p) => p.sourcePostIds.includes(posts[2].id)));
+  assert.equal(h3.navigation.at(-1).params.postId, posts[3].id);
+  const { reviewProgress } = h3.load("src/inspirationProgress.ts");
+  assert.equal(reviewProgress(v3.store.trips[0]).left.length, 1);
+  await act(async () => v3.tree.unmount());
 });
