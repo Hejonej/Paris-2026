@@ -14,6 +14,7 @@ import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
 import { useTrips } from "../../../../store";
+import { setPendingUndo } from "../../../../candidateUndo";
 import { placeNoteFromCaption } from "../../../../instagram";
 import { ui } from "../../../../theme";
 export default function Place() {
@@ -25,7 +26,7 @@ export default function Place() {
     addToDay,
   } = useTripParams();
   const router = useRouter();
-  const { trips, saveCandidate, place, confirmPlace, setPlaceNote } =
+  const { trips, saveCandidate, place, confirmPlace, setPlaceNote, removeCandidate } =
     useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const info = tripPlaces(trip).find((p) => p.id === placeId);
@@ -40,6 +41,7 @@ export default function Place() {
   const [addressOpen, setAddressOpen] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [removeMessage, setRemoveMessage] = useState("");
   const [manualName, setManualName] = useState(info?.name || "");
   const [manualQuery, setManualQuery] = useState(info?.query || "");
   const savedNote = info && "note" in info ? info.note || "" : "";
@@ -450,6 +452,28 @@ export default function Place() {
         >
           {message}
         </Text>
+      )}
+      {saved && (
+        <View style={{ marginTop: 32, paddingTop: 8, borderTopWidth: 1, borderColor: ui.line }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${placeText(info.name)} 가고 싶은 곳에서 빼기`}
+            onPress={() => {
+              const r = removeCandidate(tripId, placeId);
+              if (!r.ok || !r.removed) return setRemoveMessage(r.message);
+              setPendingUndo({ text: `‘${placeText(info.name)}’을 뺐어요`, removed: r.removed });
+              list();
+            }}
+            style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}
+          >
+            <Text style={{ color: ui.danger, fontSize: 15, fontWeight: "600" }}>가고 싶은 곳에서 빼기</Text>
+          </Pressable>
+          {!!removeMessage && (
+            <Text accessibilityRole="alert" style={{ color: ui.muted, fontSize: 13, textAlign: "center" }}>
+              {removeMessage}
+            </Text>
+          )}
+        </View>
       )}
       <Sheet
         visible={addressOpen && confirmed}

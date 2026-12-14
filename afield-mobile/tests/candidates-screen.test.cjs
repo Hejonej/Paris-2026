@@ -41,9 +41,11 @@ function harness(params, initialRaw = null, options = {}) {
   native.ActivityIndicator = "ActivityIndicator";
   // Enough of Animated/PanResponder for swipe rows; gestures are exercised through props.
   native.Animated = {
-    Value: class { constructor(v) { this.v = v; } setValue(v) { this.v = v; } },
+    Value: class { constructor(v) { this.v = v; } setValue(v) { this.v = v; } stopAnimation() {} interpolate() { return 0; } },
     View: "AnimatedView",
     timing: () => ({ start: (cb) => cb && cb({ finished: true }) }),
+    sequence: () => ({ start() {}, stop() {} }),
+    loop: () => ({ start() {}, stop() {} }),
   };
   native.PanResponder = { create: (config) => ({ panHandlers: {}, config }) };
   native.FlatList = ({
@@ -3166,4 +3168,38 @@ test("a place picked twice can be swiped out of 가고 싶은 곳 and put back w
   assert.equal(base.store.trips[0].candidates.length, before);
   assert.ok(base.store.trips[0].importedPlaces.some((p) => p.id === dupe.id));
   await act(async () => base.tree.unmount());
+});
+
+test("long-press edit mode and the place screen button both take a place out", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  await act(async () =>
+    base.store.importInstagram("paris", [
+      { id: "dup2", url: "https://instagram.com/p/Dup2/", name: "빵집", caption: "Du Pain\nDu Pain et des Idees", owner: "", username: "", collection: "Test", category: "카페",
+        candidates: [{ id: "d1", name: "Du Pain", kind: "manual", confidence: "medium" }, { id: "d2", name: "Du Pain et des Idees", kind: "manual", confidence: "medium" }] },
+    ]),
+  );
+  const post = base.store.trips[0].inspirations.find((p) => p.name === "빵집");
+  await act(async () => base.store.confirmInstagram("paris", [{ postId: post.id, candidateId: "d1" }, { postId: post.id, candidateId: "d2" }]));
+  const before = base.store.trips[0].candidates.length;
+  const opener = base.tree.root.findAll((n) => n.props && n.props.accessibilityLabel === "Du Pain 저장 장소 열기" && typeof n.props.onLongPress === "function")[0];
+  assert.ok(opener, "row accepts a long press");
+  await act(async () => opener.props.onLongPress());
+  assert.ok(words(base.tree).includes("빼려는 장소의 − 를 누르세요"));
+  const minus = base.tree.root.findAll((n) => n.props && n.props.accessibilityLabel === "Du Pain 빼기" && n.props.accessibilityRole === "button" && typeof n.props.onPress === "function");
+  assert.ok(minus.length, "edit mode shows a − button");
+  await act(async () => minus[minus.length - 1].props.onPress());
+  assert.equal(base.store.trips[0].candidates.length, before - 1);
+  assert.ok(words(base.tree).includes("되돌리기"));
+  await act(async () => base.tree.unmount());
+
+  const other = base.store.trips[0].importedPlaces.find((p) => p.name === "Du Pain et des Idees");
+  const ph = harness({ tripId: "paris", placeId: other.id }, seed.raw);
+  const place = await mountScreen(ph, "src/app/trip/[tripId]/place/[placeId].tsx");
+  const button = place.tree.root.findAll((n) => n.props && n.props.accessibilityLabel === "Du Pain et des Idees 가고 싶은 곳에서 빼기" && typeof n.props.onPress === "function")[0];
+  assert.ok(button, "place screen has a remove button at the bottom");
+  await act(async () => button.props.onPress());
+  assert.ok(!place.store.trips[0].candidates.includes(other.id));
+  assert.equal(ph.load("src/candidateUndo.ts").takePendingUndo().text, "‘Du Pain et des Idees’을 뺐어요");
+  await act(async () => place.tree.unmount());
 });

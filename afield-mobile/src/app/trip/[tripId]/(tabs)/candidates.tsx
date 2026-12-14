@@ -1,4 +1,5 @@
 import { SwipeRow } from "../../../../swipeRow";
+import { takePendingUndo } from "../../../../candidateUndo";
 import type { RemovedCandidate } from "../../../../candidateEditing";
 import { multiCity, placeCity } from "../../../../tripCity";
 import { cityLabel, tripCities } from "../../../../segments";
@@ -22,6 +23,9 @@ export default function Candidates() {
   const router = useRouter();
   const { trips, removeCandidate, restoreCandidate } = useTrips();
   // Last swipe-removed place, for 되돌리기 (or a message when it could not be removed).
+  const [swiping, setSwiping] = useState(false);
+  // 꾹 누르기: every place row wiggles and shows a "−" button to take it out.
+  const [editing, setEditing] = useState(false);
   const [undo, setUndo] = useState<{ text: string; removed?: RemovedCandidate }>();
   useEffect(() => {
     if (!undo) return;
@@ -43,6 +47,12 @@ export default function Candidates() {
   const cityTabs = trip && multiCity(trip) ? tripCities(trip).map((c) => c.city) : [];
   const cityOf = (p: (typeof list)[number]) => (trip ? placeCity(trip, p as { area?: string; address?: string }) : "");
   const [query, setQuery] = useState("");
+  useFocusEffect(
+    useCallback(() => {
+      const pending = takePendingUndo();
+      if (pending) setUndo(pending);
+    }, []),
+  );
   useFocusEffect(
     useCallback(() => {
       if (section === "inspiration") {
@@ -126,6 +136,7 @@ export default function Candidates() {
   return (
     <View style={{ flex: 1, backgroundColor: ui.bg }}>
     <FlatList
+      scrollEnabled={!swiping}
       style={{ backgroundColor: ui.bg, flex: 1 }}
       contentContainerStyle={{ padding: 20, paddingBottom: 80 }}
       data={rows}
@@ -143,7 +154,7 @@ export default function Candidates() {
           <P>
             {tab === "posts"
               ? "게시물은 발견의 출처예요. 방문할 장소를 따로 골라 주세요."
-              : "주소가 확인된 장소는 AI가 날짜와 시간을 제안할 수 있어요. 잘못 고른 장소는 왼쪽으로 밀어서 뺄 수 있어요."}
+              : "주소가 확인된 장소는 AI가 날짜와 시간을 제안할 수 있어요. 잘못 고른 장소는 왼쪽으로 밀거나 꾹 눌러서 뺄 수 있어요."}
           </P>
           <View
             style={{
@@ -418,6 +429,8 @@ export default function Candidates() {
           </Pressable>
         ) : (
           <SwipeRow
+            onSwiping={setSwiping}
+            editing={editing}
             accessibilityLabel={placeText(r.place.name)}
             label={scheduled(r.place.id).length ? "일정에 있음" : "빼기"}
             onRemove={() => {
@@ -429,8 +442,11 @@ export default function Candidates() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${placeText(r.place.name)} 저장 장소 열기`}
+            accessibilityHint="꾹 누르면 여러 장소를 한 번에 뺄 수 있어요"
+            onLongPress={() => setEditing(true)}
+            delayLongPress={450}
             onPress={() =>
-              router.push({
+              editing ? setEditing(false) : router.push({
                 pathname: "/trip/[tripId]/place/[placeId]",
                 params: { tripId, placeId: r.place.id, returnTo, date },
               })
@@ -516,6 +532,17 @@ export default function Candidates() {
         )
       }
     />
+    {editing && !undo && (
+      <View
+        accessibilityLiveRegion="polite"
+        style={{ position: "absolute", left: 16, right: 16, bottom: 16, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: ui.ink, borderRadius: 10, paddingHorizontal: 16, minHeight: 48 }}
+      >
+        <Text style={{ flex: 1, color: "#fff", fontSize: 14 }}>빼려는 장소의 − 를 누르세요</Text>
+        <Pressable accessibilityRole="button" onPress={() => setEditing(false)} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 4 }}>
+          <Text style={{ color: "#fff", fontSize: 15, fontWeight: "700" }}>완료</Text>
+        </Pressable>
+      </View>
+    )}
     {!!undo && (
       <View
         accessibilityLiveRegion="polite"
