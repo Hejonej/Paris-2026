@@ -17,8 +17,9 @@ export function TripOverview({ trip }: { trip: Trip }) {
   const [error, setError] = useState("");
   const { rows, gaps } = tripOverview(trip);
   if (!rows.length) return null;
-  const open = (focus: "stays" | "flights") =>
-    router.push({ pathname: "/trip/[tripId]/plan", params: { tripId: trip.id, focus } });
+  // `date`: the city whose stay to open right away (its first day).
+  const open = (focus: "stays" | "flights", date?: string) =>
+    router.push({ pathname: "/trip/[tripId]/plan", params: { tripId: trip.id, focus, ...(date ? { date } : {}) } });
   const skip = (key: string) => {
     const r = store.toggleSkip(trip.id, key);
     setError(r.ok ? "" : r.message);
@@ -89,7 +90,7 @@ export function TripOverview({ trip }: { trip: Trip }) {
         ))}
         {!!r.missingNights.length && (
           <Text style={styles.stay}>
-            <Text accessibilityRole="button" onPress={() => open("stays")} style={styles.missing}>
+            <Text accessibilityRole="button" onPress={() => open("stays", r.segment.start)} style={styles.missing}>
               ● {r.stays.length || r.missingNights.length < n ? `${r.missingNights.map(md).join(", ")} 밤 숙소 없음` : "숙소 없음"}
             </Text>
             {r.missingNights.length === 1 && (

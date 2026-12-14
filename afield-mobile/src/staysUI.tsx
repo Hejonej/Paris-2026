@@ -1,6 +1,6 @@
 // Stays by city: one row per city of the chapter, dates already filled from the city's nights.
 // "＋ 숙소 찾기" opens a sheet with a hotel search; picking one and saving is the whole flow.
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Sheet } from "./sheet";
@@ -31,7 +31,9 @@ export function StaysByCity({
   conditions: c,
   onSave,
   onToggleNight,
+  openFor,
 }: {
+  openFor?: string; // a city's first day: open its stay sheet right away
   trip: Trip;
   conditions: PlanningConditions;
   onSave: (stays: Stay[]) => string; // returns an error message, or ""
@@ -45,6 +47,14 @@ export function StaysByCity({
   const planned = cities.reduce((n, r) => n + r.nights.length - r.missingNights.length - r.skippedNights.length, 0);
   const skipped = cities.flatMap((r) => r.skippedNights);
   const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !openFor) return;
+    opened.current = true;
+    const row = cities.find((r) => r.segment.start === openFor && r.missingNights.length);
+    if (row) openNew(row);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openFor]);
 
   const openNew = (row: CityRow) => {
     const run = firstRun(row.missingNights);

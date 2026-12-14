@@ -64,7 +64,7 @@ function TimeInput({
   );
 }
 export default function Plan() {
-  const { tripId, setup, focus: focusParam } = useTripParams();
+  const { tripId, setup, focus: focusParam, date: focusDate } = useTripParams();
   // Opened from "여행 한눈에": show only that part (stays, flights or city segments).
   const focus = ["stays", "flights", "segments"].includes(focusParam) ? focusParam : "";
   const [segmentProposal, setSegmentProposal] = useState<TripSegment[]>([]);
@@ -149,7 +149,7 @@ export default function Plan() {
   useEffect(() => {
     if (store.ready && trip) {
       setC(syncPlanningPlaces(trip, trip.planning || defaultConditions(trip)));
-      setStep(trip.planning?.wizardStep || 0);
+      setStep(focus ? 0 : trip.planning?.wizardStep || 0);
     }
   }, [store.ready, tripId]);
   const readyKey = trip
@@ -1214,6 +1214,7 @@ export default function Plan() {
           <StaysByCity
             trip={trip}
             conditions={c}
+            openFor={focus === "stays" ? focusDate : undefined}
             onSave={(stays) => {
               const next = { ...c, stays };
               const r = store.savePlanning(tripId, next);

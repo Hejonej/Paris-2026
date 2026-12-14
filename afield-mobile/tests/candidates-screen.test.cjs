@@ -3109,3 +3109,29 @@ test("a reel's places: several names typed at once are saved together and the po
   await act(async () => v.tree.unmount());
 });
 
+
+test("tapping a city's 숙소 없음 opens that city's stay sheet even when the planner was left on a later step", async () => {
+  const maker = harness({ tripId: "paris" });
+  const made = await mountScreen(maker, "src/app/trip/[tripId]/(tabs)/index.tsx");
+  let id;
+  await act(async () => { id = made.store.create("Later", "Rome", "2030-03-01", "2030-03-04", "Italy"); });
+  const { defaultConditions } = maker.load("src/planner.ts");
+  const fresh = made.store.trips.find((t) => t.id === id);
+  await act(async () => made.store.savePlanning(id, { ...defaultConditions(fresh), wizardStep: 1 }));
+  const raw0 = maker.raw;
+  await act(async () => made.tree.unmount());
+  const seed = harness({ tripId: id }, raw0);
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/index.tsx");
+  const trip = base.store.trips.find((t) => t.id === id);
+  await act(async () => tapText(base, "숙소 없음"));
+  const params = JSON.parse(JSON.stringify(seed.navigation.at(-1).params));
+  assert.equal(params.focus, "stays");
+  assert.equal(params.date, trip.start);
+  const raw = seed.raw;
+  await act(async () => base.tree.unmount());
+  const h = harness(params, raw);
+  const v = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
+  assert.ok(!words(v.tree).includes("미배치 장소 모두 선택"));
+  assert.ok(words(v.tree).includes(" 숙소로 저장"));
+  await act(async () => v.tree.unmount());
+});
