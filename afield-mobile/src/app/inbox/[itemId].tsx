@@ -14,7 +14,8 @@ import { MediaStrip, candidateSource } from "../../captureUI";
 import { Chip } from "../../inboxUI";
 import { routeValue } from "../../route";
 import { shoppingList } from "../../shopping";
-import { ShoppingRow } from "../../shoppingUI";
+import { ShoppingRow, ProductReview, readProducts } from "../../shoppingUI";
+import type { ProductDraft } from "../../shopping";
 
 const hint = {
   link_only:
@@ -36,6 +37,7 @@ export default function InboxItemScreen() {
   const [area, setArea] = useState("");
   const [name, setName] = useState("");
   const [product, setProduct] = useState("");
+  const [drafts, setDrafts] = useState<ProductDraft[] | null>(null);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const locked = useRef(false);
@@ -101,6 +103,20 @@ export default function InboxItemScreen() {
     try {
       const result = await extractInboxItem(current, area || tripCity, inbox.applyExtraction, setBusy);
       setMessage(result.message);
+    } finally {
+      locked.current = false;
+      setBusy("");
+    }
+  }
+  async function findProducts() {
+    const media = current.post.capture?.media || [];
+    if (locked.current || !media.length) return;
+    locked.current = true;
+    setMessage("");
+    try {
+      const r = await readProducts(media, shopOpts.where, setBusy);
+      setMessage(r.message);
+      setDrafts(r.drafts.length ? r.drafts : null);
     } finally {
       locked.current = false;
       setBusy("");
@@ -292,6 +308,20 @@ export default function InboxItemScreen() {
         <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4, lineHeight: 19 }}>
           쇼핑템 추천 게시물이면 상품을 여기 적어 두세요. 보관함 ‘쇼핑템’에서 구매완료로 체크할 수 있어요.
         </Text>
+      )}
+      {!!current.post.capture?.media.length && !drafts && (
+        <Action title="이 스크린샷에서 쇼핑템 찾기" tone="link" disabled={!!busy} onPress={findProducts} />
+      )}
+      {drafts && (
+        <ProductReview
+          drafts={drafts}
+          media={current.post.capture?.media || []}
+          onCancel={() => setDrafts(null)}
+          onAdd={(chosen) => {
+            setMessage(inbox.addProducts(chosen, current.post.capture?.media || [], { ...shopOpts, sourceItemId: current.id }).message);
+            setDrafts(null);
+          }}
+        />
       )}
       {postShopping.map((x) => (
         <View key={x.id} style={{ borderBottomWidth: 1, borderBottomColor: ui.line }}>

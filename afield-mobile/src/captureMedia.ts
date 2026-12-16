@@ -137,3 +137,32 @@ export async function uploadImages(media: CaptureMedia[]): Promise<ExtractImage[
   }
   return out;
 }
+
+// Product photos for 쇼핑템: images only, kept as private resized JPEG copies (the picker's URIs
+// live in a cache iOS clears). Width/height kept so they can also be sent for product reading.
+export async function pickPhotos(limit: number): Promise<CaptureMedia[] | undefined> {
+  if (limit < 1) return undefined;
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ["images"],
+    allowsMultipleSelection: limit > 1,
+    selectionLimit: limit,
+    quality: 1,
+    exif: false,
+  });
+  if (result.canceled || !result.assets?.length) return undefined;
+  if (!FileSystem.documentDirectory) throw Error("이 기기에서 파일을 저장할 수 없어요.");
+  const folder = FileSystem.documentDirectory + "shopping-photos/" + rid() + "/";
+  await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+  const out: CaptureMedia[] = [];
+  for (const asset of result.assets.slice(0, limit)) {
+    const context = ImageManipulator.manipulate(asset.uri);
+    const long = Math.max(asset.width || 0, asset.height || 0);
+    if (long > 2048) context.resize((asset.height || 0) > (asset.width || 0) ? { height: 2048 } : { width: 2048 });
+    const ref = await context.renderAsync();
+    const saved = await ref.saveAsync({ compress: 0.8, format: SaveFormat.JPEG });
+    const to = folder + "photo-" + out.length + ".jpg";
+    await FileSystem.moveAsync({ from: saved.uri, to });
+    out.push({ id: "p" + out.length, uri: to, width: saved.width, height: saved.height });
+  }
+  return out.length ? out : undefined;
+}

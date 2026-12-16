@@ -103,5 +103,6 @@ export function countFileLinks(b: Backup) {
     for (const p of t.inspirations || []) n += p.capture?.media.length || 0;
   }
   for (const i of b.inbox.items) n += i.post.capture?.media.length || 0;
+  for (const s of b.inbox.shopping || []) n += s.photos?.length || 0;
   return n;
 }

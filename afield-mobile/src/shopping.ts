@@ -21,6 +21,8 @@ export type ShoppingItem = {
   addedAt: string;
   // Set when the user checks it off as bought.
   boughtAt?: string;
+  // Product photos: private file:// copies on this device (picked or from the screenshot it was read from).
+  photos?: string[];
 };
 export type ShoppingInput = {
   name: string;
@@ -29,7 +31,11 @@ export type ShoppingInput = {
   note?: string;
   tripId?: string;
   sourceItemId?: string;
+  photos?: string[];
 };
+export const MAX_SHOPPING_PHOTOS = 6;
+const photoList = (list: string[] | undefined) =>
+  [...new Set((list || []).filter((u) => typeof u === "string" && /^file:\/\//.test(u)))].slice(0, MAX_SHOPPING_PHOTOS);
 
 const key = (s: string) =>
   s
@@ -70,6 +76,7 @@ export function addShopping(state: InboxState, input: ShoppingInput, now: string
     sourceUrl: source?.post.url || "",
     platform: source?.post.platform,
     addedAt: now,
+    ...(photoList(input.photos).length ? { photos: photoList(input.photos) } : {}),
   };
   return {
     ok: true,
@@ -141,7 +148,9 @@ export function updateShopping(state: InboxState, id: string, patch: Partial<Sho
     where: patch.where === undefined ? old.where : one(patch.where, 80),
     note: patch.note === undefined ? old.note : text(patch.note, 500),
     tripId: patch.tripId === undefined ? old.tripId : patch.tripId || undefined,
+    photos: patch.photos === undefined ? old.photos : photoList(patch.photos).length ? photoList(patch.photos) : undefined,
   };
+  if (!next.photos) delete next.photos;
   return { state: { ...state, shopping: list.map((s) => (s.id === id ? next : s)) }, ok: true, message: "저장했어요." };
 }
 
@@ -207,7 +216,63 @@ export function validShopping(list: unknown): list is ShoppingItem[] {
         optStr(s.sourceItemId) &&
         optStr(s.candidateId) &&
         optStr(s.platform) &&
-        optStr(s.boughtAt),
+        optStr(s.boughtAt) &&
+        (s.photos === undefined || (Array.isArray(s.photos) && s.photos.every(str))),
     )
   );
+}
+
+// What the screenshot reader found: products to review before they go on the list.
+export type ProductDraft = { name: string; brand: string; where: string; note: string; imageIds: string[] };
+export function normalizeProducts(raw: unknown, imageIds: string[]): ProductDraft[] {
+  const list = Array.isArray((raw as any)?.products) ? (raw as any).products : [];
+  const known = new Set(imageIds);
+  const out: ProductDraft[] = [];
+  for (const p of list.slice(0, 40)) {
+    if (!p || typeof p !== "object") continue;
+    const name = one(typeof p.name === "string" ? p.name : "", 90);
+    if (!name) continue;
+    const brand = one(typeof p.brand === "string" ? p.brand : "", 60);
+    if (out.some((o) => sameThing(o, { name, brand }))) continue;
+    out.push({
+      name,
+      brand,
+      where: one(typeof p.where === "string" ? p.where : "", 80),
+      note: text(typeof p.note === "string" ? p.note : "", 500),
+      imageIds: Array.isArray(p.imageIds) ? p.imageIds.filter((x: unknown) => typeof x === "string" && known.has(x)) : [],
+    });
+  }
+  return out;
+}
+// Adds the chosen drafts; each gets the screenshot(s) it was read from as its photo.
+export function addProducts(
+  state: InboxState,
+  drafts: ProductDraft[],
+  media: { id: string; uri: string }[],
+  opts: { tripId?: string; where?: string; sourceItemId?: string },
+  now: string,
+) {
+  let next = state;
+  let added = 0;
+  let skipped = 0;
+  for (const d of drafts) {
+    const photos = d.imageIds.map((id) => media.find((m) => m.id === id)?.uri || "").filter(Boolean);
+    const r = addShopping(
+      next,
+      { name: d.name, brand: d.brand, where: d.where || opts.where, note: d.note, tripId: opts.tripId, sourceItemId: opts.sourceItemId, photos },
+      now,
+    );
+    if (r.ok) {
+      next = r.state;
+      added++;
+    } else skipped++;
+  }
+  return {
+    state: next,
+    ok: added > 0,
+    added,
+    message: added
+      ? `쇼핑템 ${added}개를 담았어요.${skipped ? ` ${skipped}개는 이미 있어요.` : ""}`
+      : "이미 쇼핑 리스트에 있는 것들이에요.",
+  };
 }
