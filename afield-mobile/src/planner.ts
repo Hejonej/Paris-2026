@@ -156,7 +156,7 @@ export function defaultConditions(trip: Trip): PlanningConditions {
     dinner: "18:30",
     rest: "16:30",
     buffer: 30,
-    selectedIds: available.length > 100 ? [] : available.map((p) => p.id),
+    selectedIds: available.length > MAX_PLAN_PLACES ? [] : available.map((p) => p.id),
     // 또 가고 싶어요: places to go back to are always in, as must-go.
     mustIds: pendingRevisits(trip).map((p) => p.id).filter((id) => available.some((p) => p.id === id)),
     durations: {},
@@ -166,6 +166,8 @@ export function defaultConditions(trip: Trip): PlanningConditions {
     notes: "",
   };
 }
+// The plan endpoint reads up to 260 places; keep a little headroom.
+export const MAX_PLAN_PLACES = 250;
 export function validConditions(c: unknown): c is PlanningConditions {
   if (!c || typeof c !== "object") return false;
   const x = c as PlanningConditions;
@@ -195,7 +197,7 @@ export function validConditions(c: unknown): c is PlanningConditions {
     [x.selectedIds, x.mustIds].every(
       (a) =>
         Array.isArray(a) &&
-        a.length <= 100 &&
+        a.length <= MAX_PLAN_PLACES &&
         a.every((v) => typeof v === "string"),
     ) &&
     typeof x.notes === "string" &&
@@ -274,11 +276,16 @@ export function validConditions(c: unknown): c is PlanningConditions {
         Number.isFinite(minutes(f.time)) &&
         Number.isInteger(f.duration) &&
         f.duration >= 15 &&
-        f.duration <= 600,
+        f.duration <= 1080,
     )
   );
 }
 export function conditionsError(trip: Trip, c: PlanningConditions) {
+  if (Array.isArray(c?.selectedIds) && c.selectedIds.length > MAX_PLAN_PLACES)
+    return `한 번에 최대 ${MAX_PLAN_PLACES}곳까지 제안받을 수 있어요. 지금 ${c.selectedIds.length}곳이 선택돼 있어요. 구간 버튼을 다시 누르거나 장소를 ${MAX_PLAN_PLACES}곳 이하로 골라 주세요.`;
+  const badFixed = Array.isArray(c?.fixed) && c.fixed.find((f) => f && !(Number.isInteger(f.duration) && f.duration >= 15 && f.duration <= 1080));
+  if (badFixed)
+    return `고정 일정 "${badFixed.name || badFixed.date}"의 시간은 15분에서 1080분(18시간) 사이로 적어 주세요.`;
   if (!validConditions(c))
     return "입력한 시간과 여행 조건을 다시 확인해 주세요.";
   if (minutes(c.start) >= minutes(c.end))
@@ -1212,11 +1219,11 @@ export function syncPlanningPlaces(
     ...c,
     knownPlaceIds: available,
     selectedIds:
-      selectedIds.length <= 100
+      selectedIds.length <= MAX_PLAN_PLACES
         ? selectedIds
         : c.selectedIds.filter((id) => available.includes(id)),
     mustIds: [...new Set([...c.mustIds, ...pendingRevisits(trip).map((p) => p.id)])].filter((id) =>
-      available.includes(id) && (selectedIds.length <= 100 ? selectedIds : c.selectedIds).includes(id),
+      available.includes(id) && (selectedIds.length <= MAX_PLAN_PLACES ? selectedIds : c.selectedIds).includes(id),
     ),
   };
 }

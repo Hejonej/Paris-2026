@@ -21,7 +21,7 @@ function load(file) {
 }
 const fc = load("src/flightCapture.ts");
 const { requestFlightExtraction, FLIGHT_ENDPOINT } = load("src/flightExtraction.ts");
-const { validConditions, defaultConditions } = load("src/planner.ts");
+const { validConditions, defaultConditions, conditionsError } = load("src/planner.ts");
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 // Text as iOS Live Text copies it from a Korean OTA booking screenshot.
@@ -169,4 +169,18 @@ test("segment validation and date edits", () => {
   assert.deepEqual(plain(shorter.trips[0].segments.map((s) => [s.start, s.end])), [["2026-12-20", "2026-12-30"], ["2026-12-30", "2027-01-01"]]);
   const cleared = editing.editTrip([withSegs], "t", { name: "x", city: "Sydney", country: "", start: "", end: "" });
   assert.equal(cleared.trips[0].segments, undefined);
+});
+
+test("more than the cap of selected places gets a clear message, not the generic one", () => {
+  const trip = { start: "2026-12-19", end: "2026-12-21", city: "Sydney", candidates: [], places: [], days: [{ date: "2026-12-19", items: [] }, { date: "2026-12-20", items: [] }, { date: "2026-12-21", items: [] }] };
+  const c = { ...defaultConditions(trip), selectedIds: Array.from({ length: 260 }, (_, i) => `p${i}`) };
+  assert.match(conditionsError(trip, c), /최대 250곳.*260곳/);
+});
+
+test("an all-day fixed tour is allowed and a too-long one says which entry is wrong", () => {
+  const trip = { start: "2026-12-23", end: "2026-12-25", city: "Melbourne", candidates: [], places: [], days: [{ date: "2026-12-23", items: [] }, { date: "2026-12-24", items: [] }, { date: "2026-12-25", items: [] }] };
+  const tour = { id: "f1", name: "그레이트 오션 로드 투어", date: "2026-12-25", time: "07:00", duration: 780, query: "" };
+  const ok = { ...defaultConditions(trip), fixed: [tour] };
+  assert.equal(validConditions(ok), true);
+  assert.match(conditionsError(trip, { ...ok, fixed: [{ ...tour, duration: 1500 }] }), /그레이트 오션 로드 투어.*1080분/);
 });

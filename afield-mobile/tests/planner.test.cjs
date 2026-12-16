@@ -418,9 +418,9 @@ test("a selected generation range never adds anchors or places to excluded days"
   assert.equal(r.trips[0].days[0].items.length, 0);
 });
 
-test("more than 100 available venues require an explicit subset rather than silently taking the first 100", () => {
+test("more than the cap of available venues require an explicit subset rather than silently taking the first ones", () => {
   const t = trip();
-  t.importedPlaces = Array.from({ length: 101 }, (_, i) => ({
+  t.importedPlaces = Array.from({ length: planner.MAX_PLAN_PLACES + 1 }, (_, i) => ({
     ...t.importedPlaces[0],
     id: `many${i}`,
     name: `Test venue ${i}`,
