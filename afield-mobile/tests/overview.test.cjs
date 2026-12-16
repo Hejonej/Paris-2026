@@ -242,6 +242,17 @@ test("feed screenshots of one carousel: each slide's overlay text is its place's
   }
 });
 
+test("a list post's opening line does not follow every place saved from it", () => {
+  const ig = load("src/instagram.ts");
+  const caption = "에디터가 간 곳 중 정말 좋았던 곳만\n모으고 또 모아 여러분께 소개해드립니다!\n맛집부터 쇼핑, 카페까지";
+  const screenText = "[m0] Luigi Panini\n써리힐즈에 있는 샌드위치 가게.\n[m1] Room Ten\n작은 카페.";
+  const post = { caption, capture: { screenText }, candidates: [{ name: "Luigi Panini" }, { name: "Room Ten" }] };
+  assert.equal(ig.placeNoteFromPost(post, "Luigi Panini"), "써리힐즈에 있는 샌드위치 가게.");
+  assert.equal(ig.placeNoteFromPost({ ...post, capture: { screenText: "" } }, "Room Ten"), "");
+  // A post about one place still starts its memo with the caption.
+  assert.match(ig.placeNoteFromPost({ caption, candidates: [{ name: "Luigi Panini" }] }, "Luigi Panini"), /^에디터가/);
+});
+
 test("a #tag list image becomes one place per tag with the line under it as its memo", () => {
   const cap = load("src/capture.ts");
   const screenText = [

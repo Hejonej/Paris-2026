@@ -344,11 +344,14 @@ export function importPosts(
   };
 }
 // The post's own words about one place, used to pre-fill the editable memo when it is saved.
-// Prefers the caption lines around the place's name; otherwise the start of the caption.
+// Prefers the caption lines around the place's name; otherwise the start of the caption, but only
+// for a post about one place: a list post's opening ("에디터가 간 곳 중 정말 좋았던 곳만…") says
+// nothing about any one of its places, so it would follow every place saved from it.
 export function placeNoteFromCaption(
   caption: string,
   name: string,
   otherNames: string[] = [],
+  intro = otherNames.filter((o) => key(o) !== key(name)).length === 0,
 ): string {
   const clean = (l: string) =>
     l
@@ -379,7 +382,7 @@ export function placeNoteFromCaption(
     }
     note = part.join("\n");
   }
-  if (key(note).length < 4) note = lines.filter((l) => key(l) !== k).slice(0, 4).join("\n");
+  if (key(note).length < 4) note = intro ? lines.filter((l) => key(l) !== k).slice(0, 4).join("\n") : "";
   return note.length > 300 ? note.slice(0, 299).trimEnd() + "…" : note;
 }
 // Splits a capture's screenText ("[id] text" per image) into per-image blocks, in order.
@@ -481,7 +484,8 @@ export function placeNoteFromPost(
   // On screen every place found in the post bounds the others' slides, picked or not.
   const screenOthers = [...otherNames, ...(post.candidates || []).map((c) => c.name)];
   const screen = described || placeNoteFromScreen(post.capture?.screenText || "", name, screenOthers, post.caption);
-  const caption = placeNoteFromCaption(post.caption, name, otherNames);
+  const places = new Set([...otherNames, ...(post.candidates || []).map((c) => c.name), name].map(key));
+  const caption = placeNoteFromCaption(post.caption, name, otherNames, places.size <= 1);
   if (!screen) return caption;
   if (!caption || key(screen).includes(key(caption))) return screen;
   const both = screen + "\n" + caption;
