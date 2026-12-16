@@ -395,45 +395,77 @@ function screenBlocks(screenText: string) {
   }
   return blocks;
 }
-// The words on a captured post's images about one place: the images where its name shows and the
-// ones right after it (carousels often continue on the next slide), until another place starts.
-// App chrome (user names, counts, buttons) and the caption, which has its own memo path, are left out.
+// The words on a captured post's images about one place: the image that shows its name as a title
+// (else the first that mentions it) and the ones right after it (carousels often continue on the
+// next slide), until another place starts. App chrome (status bar, user names, counts, buttons),
+// 📍 lists and the caption under the photo, which has its own memo path, are left out.
 export function placeNoteFromScreen(
   screenText: string,
   name: string,
   otherNames: string[] = [],
   caption = "",
 ): string {
-  const blocks = screenBlocks(screenText);
   const k = key(name);
-  if (k.length < 2 || !blocks.length) return "";
+  const raw = screenBlocks(screenText);
+  if (k.length < 2 || !raw.length) return "";
   const others = otherNames.map(key).filter((o) => o.length >= 2 && o !== k);
   const has = (l: string, n: string) => key(l).includes(n);
   const captionKeys = repairText(caption)
     .split("\n")
     .map((l) => key(l))
     .filter((l) => l.length >= 6);
-  const chrome = /^(팔로우|팔로잉|follow|following|좋아요|댓글|공유|저장|더 보기|번역 보기|ai로 번역하기|회원님을 위한.*|오디오 이용할 수 없음|광고|sponsored|\d+\s*\/\s*\d+|[\d,.]+[kKmM만천]?)$/i;
-  const keep = (l: string) => {
-    const t = l.replace(/\s+/g, " ").trim();
-    if (!t || chrome.test(t)) return false;
-    if (/^@?[a-z0-9._]{3,30}$/i.test(t)) return false; // a bare username
-    if (/^\d{4}년 \d{1,2}월 \d{1,2}일$/.test(t)) return false;
-    const lk = key(t);
-    if (captionKeys.some((c) => lk.includes(c) || c.includes(lk))) return false;
-    return lk.length >= 2;
+  const chrome = /^(팔로우|팔로잉|follow|following|좋아요|댓글|공유|저장|더 보기|번역 보기|ai로 번역하기|회원님을 위한.*|오디오 이용할 수 없음|광고|sponsored|instagram|스토리|내 스토리|your story|\d{1,2}:\d{2}|5g|4g|lte|\d+\s*\/\s*\d+|[\d,.]+[kKmM만천]?)$/i;
+  // A feed screenshot shows the caption under the photo, starting with the poster's user name
+  // ("y.e.j.u.n.e 시드니 브런치…"); everything from there down is caption or comments.
+  const captionStart = (t: string) => /^[a-z0-9._]{3,30}\s+[^\s·•|-]/.test(t) && /^[^\s]*[._\d]|^[a-z0-9._]+\s+[^\x00-\x7F]/.test(t);
+  // Lines on most screenshots of one post (header, caption, 📍 list) are not about one slide.
+  const seen = new Map<string, number>();
+  for (const b of raw) {
+    const end = b.lines.findIndex((l) => captionStart(l.trim()));
+    const own = (end < 0 ? b.lines : b.lines.slice(0, end)).filter((l) => !/^\s*📍/u.test(l));
+    for (const l of new Set(own.map(key))) seen.set(l, (seen.get(l) || 0) + 1);
+  }
+  const repeated = (l: string) => raw.length >= 3 && (seen.get(key(l)) || 0) >= Math.max(3, raw.length / 2);
+  const blocks = raw.map((b) => {
+    const lines: string[] = [];
+    for (const l of b.lines) {
+      const t = l.replace(/\s+/g, " ").trim();
+      if (captionStart(t)) break;
+      if (!t || chrome.test(t) || /^📍/u.test(t) || repeated(t)) continue;
+      if (/^@?[a-z0-9._]{3,30}$/i.test(t) && !/[A-Z]/.test(t.charAt(0))) continue; // a bare user name
+      if (/^\d{4}년 \d{1,2}월 \d{1,2}일$/.test(t)) continue;
+      const lk = key(t);
+      if (lk.length < 2 || captionKeys.some((c) => lk.includes(c) || c.includes(lk))) continue;
+      lines.push(t);
+    }
+    return lines;
+  });
+  // "Luigi Panini", "#1 Paramount Coffee Project", "1. Room Ten": the line is the name itself.
+  const isTitle = (l: string, n: string) => {
+    const lk = key(l);
+    if (lk === n) return true; // "5 Loaves 2 Fish"
+    const bare = key(l.replace(/^\s*#?\s?\d{1,2}[.)]?\s+/, ""));
+    return bare.includes(n) && bare.length <= n.length + 4;
   };
-  const start = blocks.findIndex((b) => b.lines.some((l) => has(l, k)));
+  let start = blocks.findIndex((lines) => lines.some((l) => isTitle(l, k)));
+  if (start < 0) start = blocks.findIndex((lines) => lines.some((l) => has(l, k)));
   if (start < 0) return "";
   const part: string[] = [];
-  for (let i = start; i < blocks.length && i < start + 3; i++) {
-    const lines = blocks[i].lines;
-    // The next numbered place ("#2 …", "2. …") or another chosen place ends this one.
-    if (i > start && lines.some((l) => others.some((o) => has(l, o)) || /^#\s?\d{1,2}\s+\S/.test(l.trim()))) break;
-    for (const l of lines) {
-      if (has(l, k) && key(l).length <= k.length + 4) continue; // the name line itself
-      if (keep(l) && !part.includes(l.trim())) part.push(l.replace(/\s+/g, " ").trim());
-    }
+  const add = (l: string) => {
+    if (!part.includes(l)) part.push(l);
+  };
+  const first = blocks[start];
+  const at = first.findIndex((l) => isTitle(l, k));
+  if (at >= 0) {
+    // Overlay text sits under its title; lines above it are photo text, used only if nothing is below.
+    const below = first.slice(at + 1).filter((l) => !others.some((o) => isTitle(l, o)));
+    (below.length ? below : first.slice(0, at)).forEach(add);
+  } else first.filter((l) => !(has(l, k) && key(l).length <= k.length + 4)).forEach(add);
+  for (let i = start + 1; i < blocks.length && i < start + 3; i++) {
+    const lines = blocks[i];
+    // The next numbered place ("#2 …", "2. …") or another place of the post ends this one.
+    if (lines.some((l) => others.some((o) => isTitle(l, o) || has(l, o)) || /^#\s?\d{1,2}\s+\S/.test(l))) break;
+    lines.forEach(add);
   }
   const note = part.join("\n");
   return note.length > 400 ? note.slice(0, 399).trimEnd() + "…" : note;
@@ -446,7 +478,9 @@ export function placeNoteFromPost(
   otherNames: string[] = [],
 ): string {
   const described = post.candidates?.find((c) => key(c.name) === key(name))?.description?.trim() || "";
-  const screen = described || placeNoteFromScreen(post.capture?.screenText || "", name, otherNames, post.caption);
+  // On screen every place found in the post bounds the others' slides, picked or not.
+  const screenOthers = [...otherNames, ...(post.candidates || []).map((c) => c.name)];
+  const screen = described || placeNoteFromScreen(post.capture?.screenText || "", name, screenOthers, post.caption);
   const caption = placeNoteFromCaption(post.caption, name, otherNames);
   if (!screen) return caption;
   if (!caption || key(screen).includes(key(caption))) return screen;

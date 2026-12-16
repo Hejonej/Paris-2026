@@ -5,7 +5,7 @@
 //         POST /extract-flights (flight booking screenshot → flight legs).
 
 const MAX_IMAGES = 24;
-const MAX_IMAGE_B64 = 1_500_000; // ~1.1MB JPEG; the app sends ~150–300KB per image
+const MAX_IMAGE_B64 = 1_500_000; // ~1.1MB JPEG; the app sends ~250–400KB per image (2048px long edge)
 const PLATFORMS = ["instagram", "xiaohongshu", "youtube", "tiktok", "web", "other"];
 // Optional plain-text Worker variable to switch models without code changes.
 const DEFAULT_MODEL = "gpt-6.2-sol";
@@ -21,10 +21,11 @@ const SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["name", "evidence", "confidence", "imageIds"],
+        required: ["name", "evidence", "description", "confidence", "imageIds"],
         properties: {
           name: { type: "string" },
           evidence: { type: "string" },
+          description: { type: "string" },
           confidence: { type: "string", enum: ["high", "medium", "low"] },
           imageIds: { type: "array", items: { type: "string" } },
         },
@@ -43,9 +44,26 @@ landmarks) whose names actually appear as text in the images.
   If one frame shows the Chinese name and another the romanized/English name of the same place,
   return one candidate and write the other form in evidence.
 - evidence: the exact on-screen text line(s) that contain the name (max ~120 chars).
+- description: what the images say about this place, copied in the original wording from on-image
+  subtitles, stickers and overlay text on the images where it appears and the slides right after
+  it, until the next place starts (e.g. "#2 ..."). Leave out the name itself, app UI (usernames,
+  follow buttons, like counts, page counters like 3/13) and the post caption under the image.
+  Max ~300 chars. Empty string if the images say nothing about it.
 - imageIds: ids of the images where it appears.
 - confidence: high = clearly a place name (pin emoji 📍, address, "店", map label); medium = likely;
   low = ambiguous (could be a dish, a brand, or a city/area only).
+- Hashtag lists: when an image lists places as "#tag" lines, each followed by a line about it,
+  every such tag is a place. Write name as the real place name with spaces and capitals restored
+  ("#sailsonlavenderbay" → "Sails on Lavender Bay", "#Avners" → "Avner's"), put the tag itself in
+  evidence, and the line(s) under it in description. Use medium confidence unless clearly a venue.
+- Feed screenshots: when the images are screenshots of one social post (same header and caption on
+  each), every slide usually shows one place as a big title with a few lines of overlay text under it.
+  That overlay text is the description, word for word, of the place in that title. A place named only
+  in the caption or a 📍 list under the photo is still a candidate, but its description comes only from
+  a slide that shows its name as a title (empty if none does). Status bar, story bubbles, header,
+  like counts and the caption never go into any description.
+- One place per venue: sentences, subtitles and reviews about a place (e.g. "분위기 미침", "플랫화이트
+  너무 맛있었어요") are never candidates of their own; they go in that place's description.
 - Do not include cities or countries alone, hashtags without a place, usernames that are not shops,
   prices, or dishes. Never invent or translate a name that is not on screen. Never add addresses.
 - screenText: all legible text, grouped per image as "[id] text", duplicates across frames removed.
