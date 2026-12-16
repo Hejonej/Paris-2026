@@ -73,6 +73,7 @@ export default function Plan() {
   const [segmentProposal, setSegmentProposal] = useState<TripSegment[]>([]);
   // City segments picked on the AI plan step (several at once, e.g. both Sydney stays).
   const [segPick, setSegPick] = useState<string[]>([]);
+  const [progress, setProgress] = useState<{ batch: number; batches: number; label: string }>();
   const [editingFlights, setEditingFlights] = useState<string[]>([]);
   const [flightNote, setFlightNote] = useState<{ id: string; text: string }>();
   const navigation = useNavigation();
@@ -219,6 +220,7 @@ export default function Plan() {
         controller.current.signal,
         fetch,
         routes,
+        setProgress,
       );
       const saved = store.saveDraft(tripId, proposal);
       if (!saved.ok) setError(saved.message);
@@ -235,6 +237,7 @@ export default function Plan() {
     } finally {
       running.current = false;
       setBusy(false);
+      setProgress(undefined);
       setFeedbackKey((v) => v + 1);
     }
   }
@@ -879,8 +882,9 @@ export default function Plan() {
         >
           <ActivityIndicator />
           <P>
-            Google에서 이동 시간을 조회하고 {active.length}곳의 방문 날짜와
-            시간을 정하고 있어요. 기존 일정은 그대로 유지해요.
+            {progress
+              ? `장소가 많아서 나눠 짜고 있어요 · ${progress.label} (${progress.batch}/${progress.batches}). 몇 분 걸릴 수 있어요. 기존 일정은 그대로 유지해요.`
+              : `Google에서 이동 시간을 조회하고 ${active.length}곳의 방문 날짜와 시간을 정하고 있어요. 기존 일정은 그대로 유지해요.`}
           </P>
           <Action
             title="제안 생성 취소"

@@ -4,6 +4,7 @@ import { fillRouteSlots } from "./routeScheduling";
 import type { RouteContext } from "./routeFacts";
 import { planningModes, timedFlights } from "./planner";
 import { citiesOn, cityLabel } from "./segments";
+import { placeCity } from "./tripCity";
 import type { Trip } from "./data";
 import { inferActivity } from "./activities";
 import {
@@ -19,7 +20,8 @@ import {
 import type { PlanDraft, PlanRow } from "./planner";
 export const PLAN_ENDPOINT =
   "https://travel-ai.luckyjungheywon.workers.dev/plan";
-export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
+export const PLAN_BODY_LIMIT = 200000;
+export function buildPlanRequest(trip: Trip, routeContext?: RouteContext, checkSize = true) {
   const c = trip.planning;
   if (!c) throw Error("여행 조건을 먼저 저장해 주세요.");
   const error = conditionsError(trip, c);
@@ -209,7 +211,7 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
           "Choose only among allowed modes; actual routes and durations are unverified.",
       },
     });
-  if (JSON.stringify(payload).length > 200000)
+  if (checkSize && JSON.stringify(payload).length > PLAN_BODY_LIMIT)
     throw Error(
       "한 번에 보낼 여행 조건이 많아요. 이번에 제안받을 기간이나 장소 수를 줄여 주세요.",
     );
@@ -434,7 +436,158 @@ export function decodePlan(
       })),
   };
 }
+// Big plans (many places or days) are split into city-and-date batches that run one after another.
+// Each batch sees the visits accepted by earlier batches as fixed entries, so a place is used once,
+// and places a batch could not fit move on to the next batch of the same city.
+export const PLAN_BATCH_PLACES = 40;
+export const PLAN_BATCH_DAYS = 4;
+export type PlanBatch = { start: string; end: string; cities: string[] };
+export type PlanProgress = { batch: number; batches: number; label: string };
+
+export function planBatches(trip: Trip): PlanBatch[] {
+  const c = trip.planning!;
+  const from = c.rangeStart || trip.start;
+  const to = c.rangeEnd || trip.end;
+  const today = localToday();
+  const dates = trip.days
+    .map((d) => d.date)
+    .filter((d) => d >= from && d <= to && d >= today)
+    .sort();
+  const batches: PlanBatch[] = [];
+  for (const date of dates) {
+    const cities = citiesOn(trip, date).map((x) => x.city);
+    const last = batches[batches.length - 1];
+    const days = last ? trip.days.filter((d) => d.date >= last.start && d.date <= last.end).length : 0;
+    if (last && last.cities.join("|") === cities.join("|") && days < PLAN_BATCH_DAYS && addDay(last.end) === date)
+      last.end = date;
+    else batches.push({ start: date, end: date, cities });
+  }
+  return batches;
+}
+function addDay(date: string) {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+function needsBatches(trip: Trip, routeContext?: RouteContext) {
+  const c = trip.planning;
+  if (!c) return false;
+  const used = new Set(trip.days.flatMap((d) => d.items.map((e) => e.placeId || e.location?.placeId)));
+  const count = readyPlaces(trip).filter((p) => c.selectedIds.includes(p.id) && !used.has(p.id)).length;
+  if (count > PLAN_BATCH_PLACES) return true;
+  try {
+    return JSON.stringify(buildPlanRequest(trip, routeContext, false)).length > PLAN_BODY_LIMIT;
+  } catch {
+    return false; // let the normal path report the real problem
+  }
+}
+function batchRoutes(routeContext: RouteContext | undefined, drop: Set<string>, batch: PlanBatch) {
+  if (!routeContext) return undefined;
+  return {
+    ...routeContext,
+    routes: routeContext.routes.filter((r) => !drop.has(r.from) && !drop.has(r.to)),
+    geography: routeContext.geography && {
+      ...routeContext.geography,
+      groups: routeContext.geography.groups
+        .filter((g) => g.date >= batch.start && g.date <= batch.end)
+        .map((g) => ({ ...g, placeIds: g.placeIds.filter((id) => !drop.has(id)) })),
+    },
+  };
+}
+function short(date: string) {
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
+}
+
 export async function generatePlan(
+  trip: Trip,
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+  routeContext?: RouteContext,
+  onProgress?: (p: PlanProgress) => void,
+): Promise<PlanDraft> {
+  if (!needsBatches(trip, routeContext)) return generateOne(trip, signal, fetcher, routeContext);
+  buildPlanRequest(trip, routeContext, false); // reports input problems (conditions, dates, flights) before any request
+  const c = trip.planning!;
+  const used = new Set(trip.days.flatMap((d) => d.items.map((e) => e.placeId || e.location?.placeId)));
+  const all = readyPlaces(trip).filter((p) => c.selectedIds.includes(p.id) && !used.has(p.id));
+  const batches = planBatches(trip);
+  let remaining = [...all];
+  const accepted: PlanRow[] = [];
+  const reasons = new Map<string, string>();
+  const issues: string[] = [];
+  let firstError: unknown;
+  let ran = 0;
+  for (const [i, batch] of batches.entries()) {
+    if (signal?.aborted) break;
+    const pool = remaining.filter((p) => {
+      const city = placeCity(trip, p);
+      return !city || batch.cities.includes(city);
+    });
+    if (!pool.length) continue;
+    const must = pool.filter((p) => c.mustIds.includes(p.id));
+    const picked = [...must, ...pool.filter((p) => !c.mustIds.includes(p.id))].slice(0, PLAN_BATCH_PLACES);
+    const ids = new Set(picked.map((p) => p.id));
+    const label = `${batch.cities.join("·") || cityLabel(trip)} ${short(batch.start)}${batch.end !== batch.start ? `–${short(batch.end)}` : ""}`;
+    onProgress?.({ batch: i + 1, batches: batches.length, label });
+    const batchTrip: Trip = {
+      ...trip,
+      planning: {
+        ...c,
+        rangeStart: batch.start,
+        rangeEnd: batch.end,
+        selectedIds: [...ids],
+        mustIds: c.mustIds.filter((id) => ids.has(id)),
+      },
+      days: trip.days.map((day) => ({
+        ...day,
+        items: [
+          ...day.items,
+          ...accepted
+            .filter((r) => r.date === day.date)
+            .map((r) => ({
+              id: "batch-protected-" + r.id,
+              name: r.name,
+              time: r.time,
+              placeId: r.placeId,
+              durationMinutes: r.duration,
+              tag: r.tag,
+              location: r.query ? { label: r.name, query: r.query, description: r.reason, placeId: r.placeId } : undefined,
+            })),
+        ],
+      })),
+    };
+    const drop = new Set(all.filter((p) => !ids.has(p.id)).map((p) => p.id));
+    try {
+      const draft = await generateOne(batchTrip, signal, fetcher, batchRoutes(routeContext, drop, batch));
+      ran++;
+      accepted.push(...draft.rows.filter((r) => r.placeId && ids.has(r.placeId)));
+      for (const u of draft.unplaced) reasons.set(u.id, u.reason);
+      const placed = new Set(accepted.map((r) => r.placeId));
+      remaining = remaining.filter((p) => !placed.has(p.id));
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      firstError = firstError || e;
+      issues.push(`${label} 구간은 제안을 받지 못했어요: ${e instanceof Error ? e.message : "연결 오류"}`);
+    }
+  }
+  if (!ran) throw firstError instanceof Error ? firstError : Error("제안을 만들지 못했어요. 연결을 확인해 주세요.");
+  const combined = decodePlan(
+    trip,
+    { suggestions: accepted.map((r) => ({ type: "ADD", placeId: r.placeId, date: r.date, time: r.time, reason: r.reason })) },
+    routeContext,
+  );
+  combined.unplaced = combined.unplaced.map((p) => ({
+    ...p,
+    reason: reasons.get(p.id) || "이번 기간에 남은 시간이 없어 넣지 못했어요.",
+  }));
+  combined.issues.unshift(
+    `장소가 많아서 ${ran}번에 나눠 짰어요. 앞 구간에 넣지 못한 곳은 같은 도시의 다음 구간으로 넘겼어요.`,
+    ...issues,
+  );
+  return combined;
+}
+
+async function generateOne(
   trip: Trip,
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
