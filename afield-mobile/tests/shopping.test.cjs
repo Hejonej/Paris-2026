@@ -122,3 +122,46 @@ test("backup carries shopping items and restore only adds", () => {
   const plainOld = backup.mergeInbox(inbox.emptyInbox(), inbox.emptyInbox()).inbox;
   assert.equal("shopping" in plainOld, false, "no empty list written for users without shopping items");
 });
+
+test("product photos: only private file copies, max 6, editable, kept valid", () => {
+  const uris = Array.from({ length: 8 }, (_, i) => `file:///doc/shopping-photos/a/photo-${i}.jpg`);
+  let s = shop.addShopping(inbox.emptyInbox(), { name: "팀탐", photos: ["https://x/y.jpg", ...uris] }, now).state;
+  const x = s.shopping[0];
+  assert.equal(x.photos.length, 6);
+  assert.ok(x.photos.every((u) => u.startsWith("file://")));
+  assert.equal(inbox.validInbox(plain(s)), true);
+  s = shop.updateShopping(s, x.id, { photos: [] }).state;
+  assert.equal("photos" in s.shopping[0], false);
+  const bad = plain(s);
+  bad.shopping[0].photos = [3];
+  assert.equal(inbox.validInbox(bad), false);
+  const noPhoto = shop.addShopping(inbox.emptyInbox(), { name: "사진 없음" }, now).state.shopping[0];
+  assert.equal("photos" in noPhoto, false);
+});
+
+test("products read from screenshots are cleaned, deduped, and added with their screenshot as photo", () => {
+  const drafts = shop.normalizeProducts(
+    {
+      products: [
+        { name: " 레저렉션 핸드 밤 ", brand: "Aesop", where: "QV", note: "$45", imageIds: ["m0", "zz"] },
+        { name: "레저렉션 핸드밤", brand: "aesop", where: "", note: "", imageIds: [] },
+        { name: "", brand: "x", where: "", note: "", imageIds: [] },
+        "junk",
+      ],
+    },
+    ["m0", "m1"],
+  );
+  assert.equal(drafts.length, 1);
+  assert.deepEqual(plain(drafts[0].imageIds), ["m0"]);
+  assert.deepEqual(plain(shop.normalizeProducts({ nope: 1 }, [])), []);
+  const media = [{ id: "m0", uri: "file:///doc/capture/m0.jpg" }];
+  let r = shop.addProducts(inbox.emptyInbox(), drafts, media, { tripId: "mel", where: "Melbourne" }, now);
+  assert.equal(r.added, 1);
+  const x = r.state.shopping[0];
+  assert.equal(x.where, "QV");
+  assert.equal(x.tripId, "mel");
+  assert.deepEqual(plain(x.photos), ["file:///doc/capture/m0.jpg"]);
+  r = shop.addProducts(r.state, drafts, media, {}, now);
+  assert.equal(r.ok, false);
+  assert.equal(r.state.shopping.length, 1);
+});

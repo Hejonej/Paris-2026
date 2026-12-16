@@ -22,8 +22,8 @@ import {
   removeLibraryPlace,
 } from "./inbox";
 import type { InboxState, SharedInput } from "./inbox";
-import { addShopping, candidatesToShopping, updateShopping, setBought, removeShopping } from "./shopping";
-import type { ShoppingInput } from "./shopping";
+import { addProducts, addShopping, candidatesToShopping, updateShopping, setBought, removeShopping } from "./shopping";
+import type { ShoppingInput, ProductDraft } from "./shopping";
 import type { ExtractionOutcome } from "./capture";
 import { extractionMessage } from "./capture";
 import { mergeInbox } from "./backup";
@@ -59,6 +59,11 @@ type Inbox = {
   editShopping: (id: string, patch: Partial<ShoppingInput>) => Result;
   setBought: (id: string, bought: boolean) => Result;
   removeShopping: (id: string) => Result;
+  addProducts: (
+    drafts: ProductDraft[],
+    media: { id: string; uri: string }[],
+    opts: { tripId?: string; where?: string; sourceItemId?: string },
+  ) => Result;
 };
 const Context = createContext<Inbox | null>(null);
 const blocked = {
@@ -214,6 +219,12 @@ export function InboxProvider({ children }: { children: React.ReactNode }) {
     setBought: (id, bought) => {
       if (guard()) return blocked;
       const r = setBought(current.current, id, bought, now());
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message };
+    },
+    addProducts: (drafts, media, opts) => {
+      if (guard()) return blocked;
+      const r = addProducts(current.current, drafts, media, opts, now());
       if (r.ok) save(r.state);
       return { ok: r.ok, message: r.message };
     },

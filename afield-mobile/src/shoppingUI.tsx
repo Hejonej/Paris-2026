@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { View, Text, Pressable, Linking } from "react-native";
+import React, { useRef, useState } from "react";
+import { View, Text, Pressable, Linking, Image, ScrollView, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { Action, Field } from "./ui";
 import { ui } from "./theme";
@@ -7,8 +7,130 @@ import { useInbox } from "./inboxStore";
 import { useTrips } from "./store";
 import { Chip } from "./inboxUI";
 import { platformLabel } from "./capture";
-import { shoppingList, sortShopping } from "./shopping";
-import type { ShoppingItem, ShoppingInput } from "./shopping";
+import { shoppingList, sortShopping, MAX_SHOPPING_PHOTOS } from "./shopping";
+import type { ShoppingItem, ShoppingInput, ProductDraft } from "./shopping";
+import { pickPhotos, uploadImages } from "./captureMedia";
+import { requestProductExtraction, MAX_PRODUCT_IMAGES } from "./productExtraction";
+import type { CaptureMedia } from "./data";
+
+const errText = (e: unknown) => (e && typeof e === "object" && "message" in e ? String((e as any).message) : "사진을 읽지 못했어요.");
+
+// Reads products off screenshots. The photos are kept either way; on failure the caller can still
+// attach them to an item the user names.
+export async function readProducts(
+  media: CaptureMedia[],
+  city: string,
+  onBusy: (label: string) => void,
+): Promise<{ drafts: ProductDraft[]; message: string }> {
+  try {
+    onBusy("사진 준비 중");
+    const images = await uploadImages(media.slice(0, MAX_PRODUCT_IMAGES));
+    onBusy("쇼핑템 찾는 중 (최대 1분)");
+    const drafts = await requestProductExtraction(images, { city });
+    return {
+      drafts,
+      message: drafts.length ? `쇼핑템 ${drafts.length}개를 찾았어요. 담을 것만 남기고 눌러 주세요.` : "사진에서 상품을 찾지 못했어요. 직접 적어 주세요.",
+    };
+  } catch (e) {
+    return { drafts: [], message: errText(e) };
+  }
+}
+
+export function PhotoStrip({
+  photos,
+  size = 64,
+  onRemove,
+  onAdd,
+}: {
+  photos: string[];
+  size?: number;
+  onRemove?: (uri: string) => void;
+  onAdd?: () => void;
+}) {
+  if (!photos.length && !onAdd) return null;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} contentContainerStyle={{ gap: 6 }}>
+      {photos.map((uri) => (
+        <View key={uri}>
+          <Image source={{ uri }} accessibilityLabel="상품 사진" style={{ width: size, height: size, borderRadius: 6, backgroundColor: ui.line }} />
+          {onRemove && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="사진 빼기"
+              hitSlop={8}
+              onPress={() => onRemove(uri)}
+              style={{ position: "absolute", top: 2, right: 2, width: 20, height: 20, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" }}
+            >
+              <Text style={{ color: "white", fontSize: 12, fontWeight: "700" }}>×</Text>
+            </Pressable>
+          )}
+        </View>
+      ))}
+      {onAdd && photos.length < MAX_SHOPPING_PHOTOS && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="상품 사진 추가"
+          onPress={onAdd}
+          style={{ width: size, height: size, borderRadius: 6, borderWidth: 1, borderColor: ui.line, borderStyle: "dashed", alignItems: "center", justifyContent: "center" }}
+        >
+          <Text style={{ fontSize: 13, color: ui.muted }}>＋ 사진</Text>
+        </Pressable>
+      )}
+    </ScrollView>
+  );
+}
+
+// Products the reader found, all picked by default; only the ones left checked are added.
+export function ProductReview({
+  drafts,
+  media,
+  onAdd,
+  onCancel,
+}: {
+  drafts: ProductDraft[];
+  media: CaptureMedia[];
+  onAdd: (chosen: ProductDraft[]) => void;
+  onCancel: () => void;
+}) {
+  const [off, setOff] = useState<Set<number>>(new Set());
+  const chosen = drafts.filter((_, i) => !off.has(i));
+  return (
+    <View style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: ui.line, paddingVertical: 6, marginVertical: 8 }}>
+      {drafts.map((d, i) => {
+        const on = !off.has(i);
+        const photo = media.find((m) => d.imageIds.includes(m.id))?.uri;
+        return (
+          <Pressable
+            key={i}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: on }}
+            onPress={() => {
+              const next = new Set(off);
+              on ? next.add(i) : next.delete(i);
+              setOff(next);
+            }}
+            style={{ flexDirection: "row", gap: 10, paddingVertical: 8, alignItems: "flex-start" }}
+          >
+            <View style={{ width: 20, height: 20, marginTop: 1, borderRadius: 4, borderWidth: 1.5, borderColor: on ? ui.ink : ui.muted, backgroundColor: on ? ui.ink : "transparent", alignItems: "center", justifyContent: "center" }}>
+              {on && <Text style={{ color: ui.surface, fontSize: 13, fontWeight: "700" }}>✓</Text>}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 15, color: ui.ink }}>
+                {d.name}
+                {d.brand ? <Text style={{ color: ui.muted }}>{`  ${d.brand}`}</Text> : null}
+              </Text>
+              {!!d.where && <Text style={{ fontSize: 13, color: ui.muted, marginTop: 2 }}>{d.where}</Text>}
+              {!!d.note && <Text numberOfLines={3} style={{ fontSize: 13, color: ui.ink, marginTop: 2, lineHeight: 19 }}>{d.note}</Text>}
+            </View>
+            {!!photo && <Image source={{ uri: photo }} style={{ width: 44, height: 44, borderRadius: 6, backgroundColor: ui.line }} />}
+          </Pressable>
+        );
+      })}
+      <Action title={chosen.length ? `${chosen.length}개 쇼핑 리스트에 담기` : "담을 쇼핑템을 골라 주세요"} tone="primary" disabled={!chosen.length} onPress={() => onAdd(chosen)} />
+      <Action title="취소" tone="link" onPress={onCancel} />
+    </View>
+  );
+}
 
 // "all" | "none" (여행 미정) | a trip id
 export type ShoppingFilter = string;
@@ -83,6 +205,13 @@ export function ShoppingRow({
           </Text>
         )}
       </Pressable>
+      {!!item.photos?.length && !expanded && (
+        <Image
+          source={{ uri: item.photos[0] }}
+          accessibilityLabel="상품 사진"
+          style={{ width: 48, height: 48, borderRadius: 6, backgroundColor: ui.line, opacity: done ? 0.5 : 1 }}
+        />
+      )}
     </View>
   );
 }
@@ -102,8 +231,30 @@ function ShoppingForm({
   const [v, setV] = useState<ShoppingInput>(initial);
   const set = (patch: Partial<ShoppingInput>) => setV((o) => ({ ...o, ...patch }));
   const small = { marginBottom: 8, minHeight: 42 };
+  const [photoError, setPhotoError] = useState("");
+  const picking = useRef(false);
+  async function addPhotos() {
+    if (picking.current) return;
+    picking.current = true;
+    setPhotoError("");
+    try {
+      const have = v.photos || [];
+      const picked = await pickPhotos(MAX_SHOPPING_PHOTOS - have.length);
+      if (picked) set({ photos: [...have, ...picked.map((m) => m.uri)] });
+    } catch (e) {
+      setPhotoError(errText(e));
+    } finally {
+      picking.current = false;
+    }
+  }
   return (
     <View style={{ paddingBottom: 8 }}>
+      <PhotoStrip
+        photos={v.photos || []}
+        onAdd={addPhotos}
+        onRemove={(uri) => set({ photos: (v.photos || []).filter((p) => p !== uri) })}
+      />
+      {!!photoError && <Text style={{ fontSize: 13, color: ui.danger, marginBottom: 6 }}>{photoError}</Text>}
       <Field accessibilityLabel="상품 이름" placeholder="상품 이름 · 예: 핸드크림" value={v.name} onChangeText={(name) => set({ name })} maxLength={90} style={small} />
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1 }}>
@@ -127,7 +278,7 @@ function ShoppingForm({
         tone="primary"
         disabled={!v.name?.trim()}
         onPress={() => {
-          if (onSubmit(v)) setV({ ...initial, name: "", brand: "", note: "" });
+          if (onSubmit(v)) setV({ ...initial, name: "", brand: "", note: "", photos: [] });
         }}
       />
     </View>
@@ -145,6 +296,34 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
   const [open, setOpen] = useState("");
   const [message, setMessage] = useState("");
   const [showBought, setShowBought] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [scan, setScan] = useState<{ media: CaptureMedia[]; drafts: ProductDraft[] } | null>(null);
+  const [prefill, setPrefill] = useState<string[]>([]);
+  const scanning = useRef(false);
+  async function scanScreens() {
+    if (scanning.current) return;
+    scanning.current = true;
+    setMessage("");
+    setScan(null);
+    try {
+      const media = await pickPhotos(MAX_PRODUCT_IMAGES);
+      if (!media) return;
+      const trip = live.find((t) => t.id === defaultTrip);
+      const r = await readProducts(media, trip?.city || "", setBusy);
+      setMessage(r.message);
+      if (r.drafts.length) setScan({ media, drafts: r.drafts });
+      else {
+        // Nothing read (or the server is not updated yet): keep the photos on a new item to name.
+        setPrefill(media.map((m) => m.uri).slice(0, MAX_SHOPPING_PHOTOS));
+        setAdding(true);
+      }
+    } catch (e) {
+      setMessage(errText(e));
+    } finally {
+      scanning.current = false;
+      setBusy("");
+    }
+  }
   const all = shoppingList(inbox.state);
   const shown = all.filter((s) => (filter === "all" ? true : filter === "none" ? !s.tripId : s.tripId === filter));
   const { toBuy, bought } = sortShopping(shown);
@@ -167,7 +346,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
           <View style={{ paddingLeft: 36 }}>
             <ShoppingForm
               key={s.id}
-              initial={{ name: s.name, brand: s.brand, where: s.where, note: s.note, tripId: s.tripId || "" }}
+              initial={{ name: s.name, brand: s.brand, where: s.where, note: s.note, tripId: s.tripId || "", photos: s.photos || [] }}
               submitTitle="저장"
               onSubmit={(v) => {
                 const r = inbox.editShopping(s.id, v);
@@ -203,7 +382,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
   return (
     <>
       <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 8, lineHeight: 19 }}>
-        SNS에서 본 쇼핑템을 모아 두고, 산 건 동그라미를 눌러 구매완료로 체크하세요.
+        SNS에서 본 쇼핑템을 사진과 함께 모아 두고, 산 건 동그라미를 눌러 구매완료로 체크하세요.
       </Text>
       {(tripsWithItems.length > 0 || all.some((s) => !s.tripId)) && all.length > 0 && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
@@ -224,19 +403,51 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
       {adding ? (
         <View style={{ paddingVertical: 8, borderTopWidth: 1, borderBottomWidth: 1, borderColor: ui.line, marginBottom: 6 }}>
           <ShoppingForm
-            key={"add-" + defaultTrip}
-            initial={{ name: "", brand: "", where: "", note: "", tripId: defaultTrip }}
+            key={"add-" + defaultTrip + prefill.join("|")}
+            initial={{ name: "", brand: "", where: "", note: "", tripId: defaultTrip, photos: prefill }}
             submitTitle="쇼핑 리스트에 담기"
             onSubmit={(v) => {
               const r = inbox.addShopping(v);
               setMessage(r.message);
+              if (r.ok) setPrefill([]);
               return r.ok;
             }}
           />
-          <Action title="닫기" tone="link" onPress={() => setAdding(false)} />
+          <Action
+            title="닫기"
+            tone="link"
+            onPress={() => {
+              setAdding(false);
+              setPrefill([]);
+            }}
+          />
         </View>
       ) : (
-        <Action title="＋ 쇼핑템 직접 추가" tone="secondary" onPress={() => setAdding(true)} />
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <Action title="＋ 직접 추가" tone="secondary" onPress={() => setAdding(true)} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Action title="스크린샷에서 찾기" tone="secondary" disabled={!!busy} onPress={scanScreens} />
+          </View>
+        </View>
+      )}
+      {!!busy && (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8 }}>
+          <ActivityIndicator />
+          <Text style={{ fontSize: 13, color: ui.muted }}>{busy}</Text>
+        </View>
+      )}
+      {scan && (
+        <ProductReview
+          drafts={scan.drafts}
+          media={scan.media}
+          onCancel={() => setScan(null)}
+          onAdd={(chosen) => {
+            setMessage(inbox.addProducts(chosen, scan.media, { tripId: defaultTrip || undefined }).message);
+            setScan(null);
+          }}
+        />
       )}
       {!!message && (
         <Text accessibilityLiveRegion="polite" style={{ fontSize: 14, color: ui.ink, marginTop: 8 }}>
@@ -245,7 +456,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
       )}
       {!all.length && (
         <Text style={{ fontSize: 14, color: ui.muted, marginTop: 10, lineHeight: 21 }}>
-          아직 쇼핑템이 없어요. 직접 추가하거나, 받은 공유 게시물에서 상품을 골라 ‘쇼핑템으로’를 누르면 여기 모여요.
+          아직 쇼핑템이 없어요. 직접 추가하거나, 쇼핑템 추천 스크린샷을 올리면 상품을 찾아 드려요. 받은 공유 게시물에서 ‘쇼핑템으로’를 눌러도 여기 모여요.
         </Text>
       )}
       {!!shown.length && (
