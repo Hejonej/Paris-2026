@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const { webGeography } = require("./web-geography.cjs");
 const { readConfig, computeRoute } = require("./maps-dev.cjs");
 const { searchPlaces } = require("./places-dev.cjs");
-const { largePlan } = require("./large-plan.cjs");
+const { largePlan, locateMany } = require("./large-plan.cjs");
 const sessionPath = path.join(__dirname, "..", ".afield-bridge.local.json");
 function session() {
   if (!readConfig().apiKey) return "";
@@ -155,13 +155,17 @@ function middleware(token = session()) {
           ? await searchPlaces(data)
           : data.kind === "leg"
             ? await computeRoute(data)
+            : data.kind === "locate"
+              ? await locateMany(data.addresses, fetch, readConfig().apiKey, (n) => {
+                  if ((elements += n) > LIMIT) throw Error("개발용 지도 조회 한도에 도달했어요.");
+                })
             : data.kind === "large-plan"
               ? await largePlan(data, (a, m) => matrix(a, m), fetch, readConfig().apiKey, (n) => {
                   if ((elements += n) > LIMIT) throw Error("개발용 지도 조회 한도에 도달했어요.");
                 })
             : await matrix(data.addresses, data.modes);
       result = { ...result };
-      if (data.kind !== "leg" && data.kind !== "large-plan" && data.geography) {
+      if (!["leg", "large-plan", "locate"].includes(data.kind) && data.geography) {
         if (elements + data.geography.places?.length > LIMIT)
           throw Error("개발용 지도 조회 한도예요.");
         elements += data.geography.places?.length || 0;

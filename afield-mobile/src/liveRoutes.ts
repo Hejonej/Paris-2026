@@ -7,19 +7,28 @@ import { validRouteContext } from "./routeFacts";
 import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
 import type { RouteContext, RouteFact } from "./routeFacts";
-async function connection(signal?: AbortSignal) {
+import { groupDays } from "./dayGroups";
+import type { LatLng } from "./dayGroups";
+// Published app: the Claude Worker holds the Google key (worker-proposals/afield-claude-ai.js /routes).
+// Mac development server (`AFIELD_ENABLE_DEV_ROUTES=1 expo start`): its local bridge is used instead.
+export const MAPS_WORKER_URL = "https://afield-claude-ai.luckyjungheywon.workers.dev/routes";
+async function devBridge(signal?: AbortSignal) {
   let token = Constants.expoConfig?.extra?.devRoutesToken;
-  let host = Constants.expoConfig?.hostUri;
+  const host = Constants.expoConfig?.hostUri;
   let url = "";
   if (Platform.OS === "web" && typeof window !== "undefined") {
     url = window.location.origin;
     if (!token) {
-      const response = await fetch(url + "/", {
-        headers: { accept: "application/expo+json", "expo-platform": "ios" },
-        signal,
-      });
-      const manifest = await response.json();
-      token = manifest.extra?.expoClient?.extra?.devRoutesToken;
+      try {
+        const response = await fetch(url + "/", {
+          headers: { accept: "application/expo+json", "expo-platform": "ios" },
+          signal,
+        });
+        const manifest = await response.json();
+        token = manifest.extra?.expoClient?.extra?.devRoutesToken;
+      } catch {
+        token = undefined;
+      }
     }
   } else if (host) {
     url = (
@@ -28,34 +37,39 @@ async function connection(signal?: AbortSignal) {
         : `${host.includes("exp.direct") ? "https" : "http"}://${host}`
     ).replace(/\/$/, "");
   }
-  if (typeof token !== "string" || !token || !url)
-    throw Error(
-      "개발용 지도 연결이 꺼져 있어요. 맥북의 Expo를 다시 실행해 주세요.",
-    );
-  return { token, url };
+  if (typeof token !== "string" || !token || !url) return undefined;
+  return { endpoint: url + "/afield-dev/routes", headers: { Authorization: `Bearer ${token}`, "ngrok-skip-browser-warning": "1" } };
+}
+async function connection(signal?: AbortSignal) {
+  return (await devBridge(signal)) || { endpoint: MAPS_WORKER_URL, headers: {} as Record<string, string> };
 }
 async function performCall(body: object, signal?: AbortSignal) {
-  const { token, url } = await connection(signal);
+  const { endpoint, headers } = await connection(signal);
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort);
   if (signal?.aborted) abort();
   const timer = setTimeout(abort, 90000);
   try {
-    const r = await fetch(url + "/afield-dev/routes", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-        "ngrok-skip-browser-warning": "1",
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-    const data = await r.json();
+    let r: Response;
+    try {
+      r = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch (e) {
+      if (controller.signal.aborted) throw e;
+      throw Error("지도 서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.");
+    }
+    const data = await r.json().catch(() => ({}));
     if (!r.ok) {
       const error = Error(
-        data.message || "이동 시간 조회에 실패했어요.",
+        data.message ||
+          (r.status === 404
+            ? "지도 서버가 아직 업데이트되지 않았어요. Cloudflare에서 afield-claude-ai를 다시 배포해 주세요."
+            : "이동 시간 조회에 실패했어요."),
       ) as Error & { retryBusy?: boolean };
       error.retryBusy =
         r.status === 429 &&
@@ -215,11 +229,48 @@ async function largePlanRoutes(trip: Trip, used: Set<string | undefined>, signal
       return { date: d.date, city: on[on.length - 1]?.city || trip.city, base: b.origin?.query, addresses: [...new Set(addresses)].slice(0, 6) };
     });
   const perDay = { relaxed: 4, balanced: 6, active: 8 }[c.pace] || 6;
-  const data = await call({ kind: "large-plan", places, days, modes: routeModes(trip), perDay }, signal);
+  // Split into small requests (each fits the Worker's per-request limit):
+  // 1. locate every address, 2. group places per day nearby, 3. travel times inside each day only.
+  await locateAll([...places.map((p) => p.query), ...days.flatMap((d) => d.addresses)], signal);
+  const groups = groupDays(days, places, perDay, (q) => located.get(q));
+  const modes = routeModes(trip);
+  const routes: RouteFact[] = [];
+  let retrievedAt = new Date().toISOString();
+  for (const g of groups) {
+    const day = days.find((d) => d.date === g.date)!;
+    const addresses = [...new Set([...day.addresses, ...g.queries])].slice(0, 10);
+    if (addresses.length < 2) continue;
+    const m = await call({ addresses, modes }, signal);
+    if (typeof m?.retrievedAt === "string") retrievedAt = m.retrievedAt;
+    if (Array.isArray(m?.routes)) routes.push(...m.routes);
+  }
+  const placed = groups.reduce((n, g) => n + g.placeIds.length, 0);
+  const data: RouteContext = {
+    provider: "Google Maps",
+    retrievedAt,
+    routes,
+    geography: {
+      source: "web_local_geographic_grouping",
+      groups: groups.map(({ date, placeIds }) => ({ date, placeIds })),
+      warning:
+        placed < places.length
+          ? `가까운 장소끼리 하루씩 묶었어요. 하루에 ${perDay}곳까지 넣고, 나머지 ${places.length - placed}곳은 후보로 남겨요.`
+          : "가까운 장소끼리 하루씩 묶었어요.",
+    },
+  };
   if (!validRouteContext(data)) throw Error("지도 응답 형식을 확인하지 못했어요.");
   data.policyVersion = 3;
   data.allowUnverifiedTransit = planningModes(c).includes("transit");
   return data;
+}
+const located = new Map<string, LatLng>();
+async function locateAll(queries: string[], signal?: AbortSignal) {
+  const todo = [...new Set(queries)].filter((q) => q && !located.has(q));
+  for (let i = 0; i < todo.length; i += 40) {
+    const r = await call({ kind: "locate", addresses: todo.slice(i, i + 40) }, signal);
+    for (const [q, v] of Object.entries((r?.located || {}) as Record<string, LatLng>))
+      if (Number.isFinite(v?.lat) && Number.isFinite(v?.lng)) located.set(q, { lat: v.lat, lng: v.lng });
+  }
 }
 const legCache = new Map<string, RouteFact>();
 export async function liveLeg(
