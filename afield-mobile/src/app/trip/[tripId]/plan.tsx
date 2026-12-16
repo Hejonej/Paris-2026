@@ -13,7 +13,8 @@ import { SegmentEditor, segmentText } from "../../../segmentUI";
 import { cityLabel, proposeSegments, sameSegments, searchCities, tripSegments } from "../../../segments";
 import type { TripSegment } from "../../../data";
 import { PlaceSearch } from "../../../placeSearch";
-import { toggleSkip } from "../../../overview";
+import { addDays, toggleSkip } from "../../../overview";
+import { placeCity } from "../../../tripCity";
 import { StaysByCity } from "../../../staysUI";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -1039,6 +1040,42 @@ export default function Plan() {
           "rhythm",
           "하루의 속도와 식사",
           <>
+            {tripSegments(trip).length > 1 && (
+              <>
+                <Label>구간별로 짜기 · 그 도시 날짜와 장소만</Label>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+                  {tripSegments(trip).map((seg, i, all) => {
+                    const start = seg.start < trip.start ? trip.start : seg.start;
+                    const end = i < all.length - 1 && seg.end > seg.start ? addDays(seg.end, -1) : seg.end;
+                    const ids = eligible.filter((p) => placeCity(trip, p as { area?: string; address?: string }) === seg.city).map((p) => p.id);
+                    const on = (c.rangeStart || trip.start) === start && (c.rangeEnd || trip.end) === end;
+                    return (
+                      <Pressable
+                        key={seg.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: on }}
+                        accessibilityLabel={`${seg.city} ${start}부터 ${end}까지, 장소 ${ids.length}곳으로 짜기`}
+                        onPress={() => {
+                          setC((prev) => ({
+                            ...prev,
+                            rangeStart: start,
+                            rangeEnd: end,
+                            selectedIds: ids,
+                            mustIds: prev.mustIds.filter((id) => ids.includes(id)),
+                          }));
+                          setError("");
+                        }}
+                        style={{ minHeight: 36, justifyContent: "center", paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: on ? ui.blue : ui.line, backgroundColor: on ? ui.blueSoft : ui.surface }}
+                      >
+                        <Text style={{ fontSize: 14, fontWeight: "600", color: on ? ui.blue : ui.ink }}>
+                          {`${seg.city} ${Number(start.slice(5, 7))}/${Number(start.slice(8))}–${end.slice(5, 7) === start.slice(5, 7) ? Number(end.slice(8)) : `${Number(end.slice(5, 7))}/${Number(end.slice(8))}`} · ${ids.length}곳`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
+            )}
             <Label>이번에 제안받을 기간</Label>
             <View style={{ flexDirection: "row", gap: 10 }}>
               <DateField
