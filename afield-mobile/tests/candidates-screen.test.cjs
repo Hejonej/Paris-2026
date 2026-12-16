@@ -2996,7 +2996,7 @@ test("an imported place gets a pre-filled, editable memo under its name", async 
   let placeId;
   let r;
   await act(async () => {
-    r = await setup.inbox.receive({ text: "파리\nCafé Kitsuné Palais Royal", via: "typed" });
+    r = await setup.inbox.receive({ text: "파리\nCafé Kitsuné Palais Royal\n정원 보이는 자리 추천", via: "typed" });
   });
   await act(async () => {
     const item = setup.inbox.state.items.find((i) => i.id === r.itemId);
@@ -3015,12 +3015,12 @@ test("an imported place gets a pre-filled, editable memo under its name", async 
   // The caption's own words were pre-filled; the user edits them.
   assert.equal(
     view.store.trips.find((t) => t.id === "paris").importedPlaces.find((p) => p.id === placeId).note,
-    "파리",
+    "정원 보이는 자리 추천",
   );
   // Address not confirmed yet: the memo sits in the address form, pre-filled, and saves with it.
   const field = () =>
     view.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "장소 메모")[0];
-  assert.equal(field().props.value, "파리");
+  assert.equal(field().props.value, "정원 보이는 자리 추천");
   await act(async () => field().props.onChangeText("친구 추천 · 정원 쪽 자리"));
   const address = view.tree.root.findAll(
     (n) => n.type === "TextInput" && n.props.accessibilityLabel === "확인할 지도 검색어",

@@ -22,6 +22,8 @@ import {
   removeLibraryPlace,
 } from "./inbox";
 import type { InboxState, SharedInput } from "./inbox";
+import { addShopping, candidatesToShopping, updateShopping, setBought, removeShopping } from "./shopping";
+import type { ShoppingInput } from "./shopping";
 import type { ExtractionOutcome } from "./capture";
 import { extractionMessage } from "./capture";
 import { mergeInbox } from "./backup";
@@ -52,6 +54,11 @@ type Inbox = {
   linkLibrary: (placeId: string, tripId: string) => Result;
   removeLibrary: (placeId: string) => Result;
   restore: (incoming: InboxState) => Result & { added?: number };
+  addShopping: (input: ShoppingInput) => Result & { id?: string };
+  shopCandidates: (itemId: string, candidateIds: string[], opts: { where?: string; tripId?: string }) => Result;
+  editShopping: (id: string, patch: Partial<ShoppingInput>) => Result;
+  setBought: (id: string, bought: boolean) => Result;
+  removeShopping: (id: string) => Result;
 };
 const Context = createContext<Inbox | null>(null);
 const blocked = {
@@ -185,6 +192,36 @@ export function InboxProvider({ children }: { children: React.ReactNode }) {
       const r = mergeInbox(current.current, incoming);
       if (r.added) save(r.inbox);
       return { ok: true, added: r.added, message: r.added ? `보관함 항목 ${r.added}개를 가져왔어요.` : "" };
+    },
+    addShopping: (input) => {
+      if (guard()) return blocked;
+      const r = addShopping(current.current, input, now());
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message, id: "id" in r ? r.id : undefined };
+    },
+    shopCandidates: (itemId, ids, opts) => {
+      if (guard()) return blocked;
+      const r = candidatesToShopping(current.current, itemId, ids, opts, now());
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message };
+    },
+    editShopping: (id, patch) => {
+      if (guard()) return blocked;
+      const r = updateShopping(current.current, id, patch);
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message };
+    },
+    setBought: (id, bought) => {
+      if (guard()) return blocked;
+      const r = setBought(current.current, id, bought, now());
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message };
+    },
+    removeShopping: (id) => {
+      if (guard()) return blocked;
+      const r = removeShopping(current.current, id);
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message };
     },
   };
   return <Context.Provider value={value}>{children}</Context.Provider>;

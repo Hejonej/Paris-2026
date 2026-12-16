@@ -210,6 +210,49 @@ test("captured carousel text becomes the place memo, not just the caption", () =
   assert.match(described, /^최애 카페\. 플랫화이트 맛집/);
 });
 
+test("feed screenshots of one carousel: each slide's overlay text is its place's memo", () => {
+  const ig = load("src/instagram.ts");
+  const header = ["10:47", "5G", "Instagram", "gongdid.design", "y.e.j.u.n.e", "ucg. · early brunch", "팔로우"];
+  const footer = [
+    "427", "8", "91", "1,422",
+    "y.e.j.u.n.e 시드니 브런치 맛집 찾으신다면 끝까지 보세요",
+    "시드니 10년 이상 살고 있는 누나들에게 찐 브런치 또간집들을 받아왔습니다.. 진심이 담긴 브런치 맛집들 소중한 사람들과 즐겨보세요 :)",
+    "📍 Igniis Bake & Roast",
+  ];
+  const slides = [
+    ["Luigi Panini", "써리힐즈에 있는 샌드위치 가게.", "Sicilia, Milano는 꼭 먹어보는 것을 추천하고", "날씨 좋은 날에 야외 테이블에서 여유를 즐겨보자."],
+    ["Room Ten", "유명한 Pina 카페 바로 옆에 있는 작은 카페.", "샌드위치랑 샐러드는 실패 없다. 따뜻한 맛차도 필수."],
+    ["Igniis Bake & Roast", "빵이 맛있는 로스터리 카페."],
+    ["The Brothers cafe", "현지인들이 줄 서는 동네 카페."],
+    ["5 Loaves 2 Fish", "메뉴가 뻔하지 않은 브런치 카페.", "공간은 협소하니 참고하자."],
+  ];
+  const full = slides.map((s, i) => [`[m${i}] ${header[0]}`, ...header.slice(1), `${i + 3}/9`, "y.e.j.u.n.e", ...s, ...footer].join("\n")).join("\n");
+  // The service may also drop the repeated header/caption from the later images.
+  const deduped = slides.map((s, i) => [`[m${i}] ${s[0]}`, ...s.slice(1), ...(i ? [] : footer)].join("\n")).join("\n");
+  for (const screenText of [full, deduped]) {
+    const post = { caption: "", capture: { screenText }, candidates: slides.map((s) => ({ name: s[0] })) };
+    const luigi = ig.placeNoteFromPost(post, "Luigi Panini");
+    assert.match(luigi, /^써리힐즈에 있는 샌드위치 가게\./);
+    assert.match(luigi, /야외 테이블/);
+    assert.doesNotMatch(luigi, /Pina|브런치 맛집|ucg|10:47|Instagram|427/);
+    const igniis = ig.placeNoteFromPost(post, "Igniis Bake & Roast");
+    assert.equal(igniis, "빵이 맛있는 로스터리 카페.");
+    assert.equal(ig.placeNoteFromPost(post, "5 Loaves 2 Fish"), "메뉴가 뻔하지 않은 브런치 카페.\n공간은 협소하니 참고하자.");
+    assert.equal(ig.placeNoteFromPost(post, "Room Ten"), "유명한 Pina 카페 바로 옆에 있는 작은 카페.\n샌드위치랑 샐러드는 실패 없다. 따뜻한 맛차도 필수.");
+  }
+});
+
+test("a list post's opening line does not follow every place saved from it", () => {
+  const ig = load("src/instagram.ts");
+  const caption = "에디터가 간 곳 중 정말 좋았던 곳만\n모으고 또 모아 여러분께 소개해드립니다!\n맛집부터 쇼핑, 카페까지";
+  const screenText = "[m0] Luigi Panini\n써리힐즈에 있는 샌드위치 가게.\n[m1] Room Ten\n작은 카페.";
+  const post = { caption, capture: { screenText }, candidates: [{ name: "Luigi Panini" }, { name: "Room Ten" }] };
+  assert.equal(ig.placeNoteFromPost(post, "Luigi Panini"), "써리힐즈에 있는 샌드위치 가게.");
+  assert.equal(ig.placeNoteFromPost({ ...post, capture: { screenText: "" } }, "Room Ten"), "");
+  // A post about one place still starts its memo with the caption.
+  assert.match(ig.placeNoteFromPost({ caption, candidates: [{ name: "Luigi Panini" }] }, "Luigi Panini"), /^에디터가/);
+});
+
 test("a #tag list image becomes one place per tag with the line under it as its memo", () => {
   const cap = load("src/capture.ts");
   const screenText = [
