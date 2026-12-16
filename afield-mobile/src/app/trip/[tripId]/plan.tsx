@@ -13,7 +13,8 @@ import { SegmentEditor, segmentText } from "../../../segmentUI";
 import { cityLabel, proposeSegments, sameSegments, searchCities, tripSegments } from "../../../segments";
 import type { TripSegment } from "../../../data";
 import { PlaceSearch } from "../../../placeSearch";
-import { addDays, toggleSkip } from "../../../overview";
+import { toggleSkip } from "../../../overview";
+import { segmentRanges, segmentSelection } from "../../../segmentPick";
 import { placeCity } from "../../../tripCity";
 import { StaysByCity } from "../../../staysUI";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -36,6 +37,7 @@ import {
   planningModes,
   syncPlanningPlaces,
   validateRows,
+  MAX_PLAN_PLACES,
 } from "../../../planner";
 import type { PlanRow, PlanningConditions } from "../../../planner";
 import { generatePlan } from "../../../aiPlanner";
@@ -69,6 +71,8 @@ export default function Plan() {
   // Opened from "여행 한눈에": show only that part (stays, flights or city segments).
   const focus = ["stays", "flights", "segments"].includes(focusParam) ? focusParam : "";
   const [segmentProposal, setSegmentProposal] = useState<TripSegment[]>([]);
+  // City segments picked on the AI plan step (several at once, e.g. both Sydney stays).
+  const [segPick, setSegPick] = useState<string[]>([]);
   const [editingFlights, setEditingFlights] = useState<string[]>([]);
   const [flightNote, setFlightNote] = useState<{ id: string; text: string }>();
   const navigation = useNavigation();
@@ -834,7 +838,7 @@ export default function Plan() {
                 onPress={() => {
                   setC((prev) => ({
                     ...prev,
-                    selectedIds: eligible.slice(0, 100).map((p) => p.id),
+                    selectedIds: eligible.slice(0, MAX_PLAN_PLACES).map((p) => p.id),
                     knownPlaceIds: eligible.map((p) => p.id),
                   }));
                   setSection("places");
@@ -905,7 +909,7 @@ export default function Plan() {
           `새로 넣을 장소 ${active.length}곳`,
           <>
             <P>
-              한 번에 최대 100곳을 제안받을 수 있어요. 위치가 확인된 저장 장소
+              한 번에 최대 {MAX_PLAN_PLACES}곳을 제안받을 수 있어요. 위치가 확인된 저장 장소
               중에서 골라 주세요. 이미 일정에 들어간 곳은 유지합니다. ‘꼭
               가기’로 표시한 장소가 빠지면 적용을 막아요.
             </P>
@@ -1040,42 +1044,54 @@ export default function Plan() {
           "rhythm",
           "하루의 속도와 식사",
           <>
-            {tripSegments(trip).length > 1 && (
-              <>
-                <Label>구간별로 짜기 · 그 도시 날짜와 장소만</Label>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
-                  {tripSegments(trip).map((seg, i, all) => {
-                    const start = seg.start < trip.start ? trip.start : seg.start;
-                    const end = i < all.length - 1 && seg.end > seg.start ? addDays(seg.end, -1) : seg.end;
-                    const ids = eligible.filter((p) => placeCity(trip, p as { area?: string; address?: string }) === seg.city).map((p) => p.id);
-                    const on = (c.rangeStart || trip.start) === start && (c.rangeEnd || trip.end) === end;
-                    return (
-                      <Pressable
-                        key={seg.id}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: on }}
-                        accessibilityLabel={`${seg.city} ${start}부터 ${end}까지, 장소 ${ids.length}곳으로 짜기`}
-                        onPress={() => {
-                          setC((prev) => ({
-                            ...prev,
-                            rangeStart: start,
-                            rangeEnd: end,
-                            selectedIds: ids,
-                            mustIds: prev.mustIds.filter((id) => ids.includes(id)),
-                          }));
-                          setError("");
-                        }}
-                        style={{ minHeight: 36, justifyContent: "center", paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: on ? ui.blue : ui.line, backgroundColor: on ? ui.blueSoft : ui.surface }}
-                      >
-                        <Text style={{ fontSize: 14, fontWeight: "600", color: on ? ui.blue : ui.ink }}>
-                          {`${seg.city} ${Number(start.slice(5, 7))}/${Number(start.slice(8))}–${end.slice(5, 7) === start.slice(5, 7) ? Number(end.slice(8)) : `${Number(end.slice(5, 7))}/${Number(end.slice(8))}`} · ${ids.length}곳`}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </>
-            )}
+            {tripSegments(trip).length > 1 && (() => {
+              const segs = segmentRanges(trip);
+              const count = (city: string) => eligible.filter((p) => placeCity(trip, p as { area?: string; address?: string }) === city).length;
+              const picked = segs.filter((x) => segPick.includes(x.seg.id));
+              const pick = (ids: string[]) => {
+                setSegPick(ids);
+                setC((prev) => {
+                  const sel = segmentSelection(trip, eligible as { id: string; area?: string; address?: string }[], ids, prev.mustIds, MAX_PLAN_PLACES);
+                  if (!sel) return { ...prev, rangeStart: undefined, rangeEnd: undefined };
+                  const { cities: _c, total: _t, ...rest } = sel;
+                  return { ...prev, ...rest };
+                });
+                setError("");
+              };
+              const gap = picked.length > 1 && segs.some((x) => !segPick.includes(x.seg.id) && x.start > picked[0].start && x.start < picked[picked.length - 1].start);
+              return (
+                <>
+                  <Label>구간별로 짜기 · 여러 구간을 같이 고를 수 있어요</Label>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                    {segs.map(({ seg, start, end }) => {
+                      const on = segPick.includes(seg.id);
+                      const n = count(seg.city);
+                      return (
+                        <Pressable
+                          key={seg.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: on }}
+                          accessibilityLabel={`${seg.city} ${start}부터 ${end}까지, ${seg.city} 장소 ${n}곳. ${on ? "선택 해제" : "선택"}`}
+                          onPress={() => pick(on ? segPick.filter((id) => id !== seg.id) : [...segPick, seg.id])}
+                          style={{ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: on ? ui.blue : ui.line, backgroundColor: on ? ui.blueSoft : ui.surface }}
+                        >
+                          {on && <Text style={{ fontSize: 14, fontWeight: "700", color: ui.blue }}>✓</Text>}
+                          <Text style={{ fontSize: 14, fontWeight: "600", color: on ? ui.blue : ui.ink }}>
+                            {`${seg.city} ${Number(start.slice(5, 7))}/${Number(start.slice(8))}–${end.slice(5, 7) === start.slice(5, 7) ? Number(end.slice(8)) : `${Number(end.slice(5, 7))}/${Number(end.slice(8))}`}`}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  {!!picked.length && (
+                    <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 12 }}>
+                      {`${[...new Set(picked.map((x) => x.seg.city))].join("·")} 장소 ${active.length}곳으로 짜요. 고른 구간 날짜에 나눠 넣고, 하루에 넣는 수는 여행 속도를 따라요. 다 못 넣은 곳은 저장된 채로 남아요.`}
+                      {gap ? " 사이의 다른 도시 날짜에는 넣지 않아요." : ""}
+                    </Text>
+                  )}
+                </>
+              );
+            })()}
             <Label>이번에 제안받을 기간</Label>
             <View style={{ flexDirection: "row", gap: 10 }}>
               <DateField
