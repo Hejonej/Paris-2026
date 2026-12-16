@@ -377,3 +377,30 @@ test("hundreds of places are grouped per day within the day's city, must-go firs
   const spread = (g) => Math.max(...g.queries.map((a) => Math.max(...g.queries.map((b) => km(where(a), where(b))))));
   assert.ok(spread(groups[1]) < 5, "a day stays within a few km");
 });
+
+test("picking both Sydney segments plans one range with only Sydney places, must-go first, capped", () => {
+  const pick = load("src/segmentPick.ts");
+  const trip = {
+    id: "t", name: "호주", city: "Sydney", country: "Australia", start: "2026-12-19", end: "2026-12-30", days: [], candidates: [],
+    segments: [
+      { id: "s1", city: "Sydney", country: "Australia", start: "2026-12-19", end: "2026-12-21" },
+      { id: "u", city: "Uluru", country: "Australia", start: "2026-12-21", end: "2026-12-23" },
+      { id: "m", city: "Melbourne", country: "Australia", start: "2026-12-23", end: "2026-12-26" },
+      { id: "s3", city: "Sydney", country: "Australia", start: "2026-12-26", end: "2026-12-30" },
+    ],
+  };
+  const places = [
+    ...Array.from({ length: 118 }, (_, i) => ({ id: `syd${i}`, address: `${i} George St, Sydney NSW 2000, Australia` })),
+    { id: "mel", address: "1 Flinders St, Melbourne VIC 3000, Australia" },
+  ];
+  const both = pick.segmentSelection(trip, places, ["s1", "s3"], ["syd117", "mel"], 250);
+  assert.equal(both.rangeStart, "2026-12-19");
+  assert.equal(both.rangeEnd, "2026-12-30");
+  assert.equal(both.selectedIds.length, 118);
+  assert.equal(both.selectedIds[0], "syd117");
+  assert.deepEqual(plain(both.mustIds), ["syd117"]);
+  const first = pick.segmentSelection(trip, places, ["s1"], [], 100);
+  assert.equal(first.rangeEnd, "2026-12-20");
+  assert.equal(first.selectedIds.length, 100);
+  assert.equal(pick.segmentSelection(trip, places, [], [], 100), undefined);
+});

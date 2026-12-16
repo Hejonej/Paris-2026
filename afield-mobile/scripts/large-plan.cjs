@@ -120,4 +120,14 @@ async function largePlan(input, matrix, fetcher = fetch, key = readConfig().apiK
     },
   };
 }
-module.exports = { largePlan, groupDays, km };
+// The app now groups days itself and asks for { kind: "locate" } in small batches (same as the Worker).
+async function locateMany(addresses, fetcher = fetch, key = readConfig().apiKey, budget = () => {}) {
+  if (!key) throw Error("맥북에서 개발용 지도 키를 먼저 저장해 주세요.");
+  if (!Array.isArray(addresses) || addresses.length > 60 || addresses.some((a) => typeof a !== "string" || !a.trim() || a.length > 400))
+    throw Error("위치를 찾을 주소를 확인해 주세요.");
+  await locate(addresses, fetcher, key, budget);
+  const out = {};
+  for (const a of addresses) if (located.has(a)) out[a] = located.get(a);
+  return { located: out };
+}
+module.exports = { largePlan, groupDays, km, locateMany };

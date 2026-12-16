@@ -1,8 +1,9 @@
 // Afield — Claude-built AI Worker (separate from the ChatGPT-built travel-ai Worker).
-// Deploy as its own Worker, e.g. "afield-claude-ai". Needs one Secret: OPENAI_API_KEY.
+// Deploy as its own Worker, e.g. "afield-claude-ai". Secrets: OPENAI_API_KEY, GOOGLE_MAPS_API_KEY (for /routes).
 // Optional plain-text variable: EXTRACT_MODEL (default below).
 // Routes: GET /health, POST /extract-places (screenshot / screen-recording place candidates),
-//         POST /extract-flights (flight booking screenshot → flight legs).
+//         POST /extract-flights (flight booking screenshot → flight legs),
+//         POST /routes (Google travel times, legs, address search; replaces the Mac dev bridge).
 
 const MAX_IMAGES = 24;
 const MAX_IMAGE_B64 = 1_500_000; // ~1.1MB JPEG; the app sends ~250–400KB per image (2048px long edge)
@@ -281,6 +282,343 @@ async function handleExtractPlaces(request, env) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Maps: travel times, single legs, place address search and locating addresses.
+// Moved here from the Mac-only development bridge (scripts/maps-bridge.cjs) so the published app
+// works without the Mac. Needs one more Secret: GOOGLE_MAPS_API_KEY (Routes API + Places API (New)).
+// The Google key never leaves this Worker. Each request stays under ~40 Google calls so it fits the
+// Workers Free plan's 50-subrequest limit; the app splits big plans into several requests.
+// Spending guard: set a daily quota on the key in Google Cloud (Quotas page) as the real cap.
+const MODE_MAP = { walking: "WALK", transit: "TRANSIT", driving: "DRIVE" };
+const ROUTE_LIMIT_PER_ISOLATE = 20000; // soft guard per Worker instance (Route Matrix ≈ $5 / 1,000)
+let routeElements = 0;
+const matrixCache = new Map();
+const locatedCache = new Map();
+const mapsError = (message, status = 400) => json({ message }, status);
+function spend(n) {
+  routeElements += n;
+  if (routeElements > ROUTE_LIMIT_PER_ISOLATE)
+    throw Error("오늘 지도 조회가 많았어요. 잠시 후 다시 시도해 주세요.");
+}
+
+async function routeMatrix(addresses, modes, key) {
+  if (
+    !Array.isArray(addresses) ||
+    addresses.length < 1 ||
+    addresses.length > 12 ||
+    new Set(addresses).size !== addresses.length ||
+    addresses.some((a) => typeof a !== "string" || !a.trim() || a.length > 400) ||
+    !Array.isArray(modes) ||
+    !modes.length ||
+    modes.length > 3 ||
+    new Set(modes).size !== modes.length ||
+    modes.some((m) => !MODE_MAP[m])
+  )
+    throw Error("한 번에 비교할 주소는 최대 12개예요. 제안받을 기간이나 장소를 줄여 주세요.");
+  const cacheKey = JSON.stringify([addresses, modes]);
+  const old = matrixCache.get(cacheKey);
+  if (old && Date.now() - old.at < 3600000) return old.value;
+  spend(addresses.length ** 2 * modes.length);
+  const retrievedAt = new Date().toISOString();
+  const jobs = [];
+  for (const mode of modes)
+    for (let i = 0; i < addresses.length; i += 8)
+      for (let j = 0; j < addresses.length; j += 8)
+        jobs.push({ mode, origins: addresses.slice(i, i + 8), destinations: addresses.slice(j, j + 8) });
+  const parts = await Promise.all(
+    jobs.map(async ({ mode, origins, destinations }) => {
+      const response = await fetch("https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": key,
+          "X-Goog-FieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration",
+        },
+        body: JSON.stringify({
+          origins: origins.map((address) => ({ waypoint: { address } })),
+          destinations: destinations.map((address) => ({ waypoint: { address } })),
+          travelMode: MODE_MAP[mode],
+          ...(mode === "driving" ? { routingPreference: "TRAFFIC_UNAWARE" } : {}),
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(data))
+        throw Error("Google 이동 시간 조회를 완료하지 못했어요. 지도 권한·결제·사용량 한도를 확인해 주세요.");
+      const out = [];
+      for (const r of data) {
+        const oi = r.originIndex ?? 0,
+          di = r.destinationIndex ?? 0;
+        if (
+          !Number.isInteger(oi) ||
+          !Number.isInteger(di) ||
+          !origins[oi] ||
+          !destinations[di] ||
+          r.status?.code ||
+          r.condition !== "ROUTE_EXISTS" ||
+          !/^\d+(?:\.\d+)?s$/.test(r.duration) ||
+          !Number.isFinite(r.distanceMeters) ||
+          r.distanceMeters < 0
+        )
+          continue;
+        out.push({
+          from: origins[oi],
+          to: destinations[di],
+          mode,
+          durationSeconds: Number(r.duration.slice(0, -1)),
+          distanceMeters: r.distanceMeters,
+          retrievedAt,
+        });
+      }
+      return out;
+    }),
+  );
+  const value = { provider: "Google Maps", retrievedAt, routes: parts.flat() };
+  matrixCache.set(cacheKey, { at: Date.now(), value });
+  if (matrixCache.size > 50) matrixCache.delete(matrixCache.keys().next().value);
+  return value;
+}
+
+async function routeLeg({ from, to, mode }, key) {
+  if (typeof from !== "string" || typeof to !== "string" || !from.trim() || !to.trim() || from.length > 400 || to.length > 400)
+    throw Error("출발·도착 주소를 확인해 주세요.");
+  if (!MODE_MAP[mode]) throw Error("이동 방식을 선택해 주세요.");
+  spend(1);
+  let response;
+  try {
+    response = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": "routes.duration,routes.distanceMeters",
+      },
+      body: JSON.stringify({
+        origin: { address: from.trim() },
+        destination: { address: to.trim() },
+        travelMode: MODE_MAP[mode],
+        ...(mode === "driving" ? { routingPreference: "TRAFFIC_UNAWARE" } : {}),
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw Error("지도 연결이 지연돼요. 다시 시도해 주세요.");
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const status = String(result?.error?.status || "PROVIDER_ERROR").replace(/[^A-Z_]/g, "");
+    throw Error(
+      status === "PERMISSION_DENIED"
+        ? "Google 권한 오류예요. Routes API 사용 설정·결제 계정·API 키 제한을 확인해 주세요."
+        : `Google 경로 조회를 완료하지 못했어요 (${status}).`,
+    );
+  }
+  const route = result?.routes?.[0];
+  const duration =
+    typeof route?.duration === "string" && /^\d+(?:\.\d+)?s$/.test(route.duration) ? Number(route.duration.slice(0, -1)) : NaN;
+  if (!Number.isFinite(duration) || duration < 0 || !Number.isFinite(route?.distanceMeters) || route.distanceMeters < 0)
+    throw Error("이 이동 방식의 경로를 찾지 못했어요. 다른 방식이나 주소를 확인해 주세요.");
+  return {
+    provider: "Google Maps",
+    mode,
+    durationSeconds: duration,
+    distanceMeters: route.distanceMeters,
+    retrievedAt: new Date().toISOString(),
+    timeBasis: "조회 시점 참고 · 여행 날짜의 시간표 확정 아님",
+  };
+}
+
+async function placeSearch({ name, city, country = "" }, key) {
+  if ([name, city, country].some((v) => typeof v !== "string" || v.length > 160) || !name.trim() || !city.trim())
+    throw Error("장소 이름과 여행 도시를 확인해 주세요.");
+  spend(1);
+  const r = await fetch("https://places.googleapis.com/v1/places:searchText", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": key,
+      "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress",
+    },
+    body: JSON.stringify({ textQuery: [name, city, country].filter(Boolean).join(", "), languageCode: "ko", pageSize: 3 }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if (r.status === 403)
+      throw Error("주소 검색 권한이 꺼져 있어요. Google Cloud에서 Places API (New)를 사용 설정하고, 키의 API 제한사항에도 추가해 주세요.");
+    throw Error("주소 검색 서비스에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");
+  }
+  return {
+    places: (data.places || [])
+      .filter((p) => p.id && p.displayName?.text && p.formattedAddress)
+      .slice(0, 3)
+      .map((p) => ({
+        name: p.displayName.text,
+        address: p.formattedAddress,
+        googlePlaceId: p.id,
+        query: p.displayName.text + ", " + p.formattedAddress,
+      })),
+  };
+}
+
+// Two addresses per Routes call (start and end of one walking route), as in the bridge.
+async function locatePairs(addresses, key) {
+  const todo = [...new Set(addresses)];
+  const pairs = [];
+  for (let i = 0; i < todo.length; i += 2) pairs.push([todo[i], todo[i + 1] || todo[i]]);
+  spend(pairs.length);
+  const found = new Map();
+  await Promise.all(
+    pairs.map(async ([a, b]) => {
+      const r = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-Goog-Api-Key": key,
+          "X-Goog-FieldMask": "geocodingResults,routes.legs.startLocation,routes.legs.endLocation",
+        },
+        body: JSON.stringify({ origin: { address: a }, destination: { address: b }, travelMode: "WALK" }),
+        signal: AbortSignal.timeout(20000),
+      }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      const leg = d.routes?.[0]?.legs?.[0];
+      for (const [q, g, loc] of [
+        [a, d.geocodingResults?.origin, leg?.startLocation],
+        [b, d.geocodingResults?.destination, leg?.endLocation],
+      ]) {
+        const lat = loc?.latLng?.latitude,
+          lng = loc?.latLng?.longitude;
+        if (Number.isFinite(lat) && Number.isFinite(lng))
+          found.set(q, { lat, lng, placeId: g?.placeId, partial: !!g?.partialMatch, ok: !!r?.ok });
+      }
+    }),
+  );
+  return found;
+}
+
+async function locate(addresses, key) {
+  if (
+    !Array.isArray(addresses) ||
+    addresses.length > 60 ||
+    addresses.some((a) => typeof a !== "string" || !a.trim() || a.length > 400)
+  )
+    throw Error("위치를 찾을 주소를 확인해 주세요.");
+  const todo = [...new Set(addresses)].filter((a) => !locatedCache.has(a));
+  const found = await locatePairs(todo, key);
+  for (const [q, v] of found) locatedCache.set(q, { lat: v.lat, lng: v.lng });
+  while (locatedCache.size > 3000) locatedCache.delete(locatedCache.keys().next().value);
+  const located = {};
+  for (const a of addresses) if (locatedCache.has(a)) located[a] = locatedCache.get(a);
+  return { located };
+}
+
+function haversineKm(x, y) {
+  if (!x || !y) return Infinity;
+  const rad = (n) => (n * Math.PI) / 180;
+  const q =
+    Math.sin(rad(y.lat - x.lat) / 2) ** 2 +
+    Math.cos(rad(x.lat)) * Math.cos(rad(y.lat)) * Math.sin(rad(y.lng - x.lng) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(q));
+}
+
+// Day groups for ≤12 places (port of scripts/web-geography.cjs localGrouping): cluster nearby places,
+// spread them over the dates, then order neighbours.
+async function geography(input, key) {
+  if (
+    !input ||
+    !Array.isArray(input.places) ||
+    input.places.length < 1 ||
+    input.places.length > 12 ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(input.start) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(input.end)
+  )
+    throw Error("동선 구성 입력을 확인해 주세요.");
+  if (input.places.some((p) => !p || typeof p.id !== "string" || typeof p.query !== "string" || !p.query.trim() || p.query.length > 400))
+    throw Error("동선에 사용할 장소 주소를 확인해 주세요.");
+  const unique = [...new Set(input.places.map((p) => p.query))];
+  if (unique.length === 1)
+    return { source: "web_geographic_grouping", groups: [{ date: input.start, placeIds: input.places.map((p) => p.id) }] };
+  const found = await locatePairs(unique, key);
+  for (const q of unique) {
+    const v = found.get(q);
+    if (!v || !v.placeId || v.partial) throw Error("주소가 정확한 장소로 연결되는지 확인해 주세요.");
+  }
+  const start = Date.parse(input.start + "T00:00:00Z"),
+    end = Date.parse(input.end + "T00:00:00Z");
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 365 * 86400000)
+    throw Error("동선 구성 기간을 확인해 주세요.");
+  const dates = Array.from({ length: Math.round((end - start) / 86400000) + 1 }, (_, i) =>
+    new Date(start + i * 86400000).toISOString().slice(0, 10),
+  );
+  const distance = (a, b) => haversineKm(found.get(a.query), found.get(b.query));
+  const remaining = [...input.places];
+  const groups = [];
+  dates.forEach((date, i) => {
+    const count = Math.ceil(remaining.length / (dates.length - i));
+    const group = [];
+    while (group.length < count && remaining.length) {
+      let best = 0,
+        cost = Infinity;
+      if (group.length)
+        remaining.forEach((p, index) => {
+          const d = Math.min(...group.map((a) => distance(p, a)));
+          if (d < cost) (cost = d), (best = index);
+        });
+      group.push(remaining.splice(best, 1)[0]);
+    }
+    const ordered = [];
+    while (group.length) {
+      let best = 0,
+        cost = Infinity;
+      if (ordered.length)
+        group.forEach((p, index) => {
+          const d = distance(p, ordered[ordered.length - 1]);
+          if (d < cost) (cost = d), (best = index);
+        });
+      ordered.push(group.splice(best, 1)[0]);
+    }
+    groups.push({ date, placeIds: ordered.map((p) => p.id) });
+  });
+  return {
+    source: "web_local_geographic_grouping",
+    groups,
+    warning: "확인된 위치를 기준으로 가까운 장소를 묶고 방문 순서를 구성했어요. 영업시간과 미확인 교통시간은 별도로 확인해야 해요.",
+  };
+}
+
+async function handleRoutes(request, env) {
+  const key = env.GOOGLE_MAPS_API_KEY;
+  if (!key) return mapsError("지도 서버에 Google 키가 아직 없어요. Cloudflare에서 GOOGLE_MAPS_API_KEY를 추가해 주세요.", 503);
+  let data;
+  try {
+    const raw = await request.text();
+    if (raw.length > 300000) return mapsError("지도 요청이 너무 커요.", 413);
+    data = JSON.parse(raw);
+  } catch {
+    return mapsError("지도 요청 형식을 확인하지 못했어요.");
+  }
+  try {
+    if (data.kind === "place-search") return json(await placeSearch(data, key));
+    if (data.kind === "leg") return json(await routeLeg(data, key));
+    if (data.kind === "locate") return json(await locate(data.addresses, key));
+    const result = { ...(await routeMatrix(data.addresses, data.modes, key)) };
+    if (data.geography) {
+      try {
+        result.geography = await geography(data.geography, key);
+        if (result.geography.warning) result.warnings = [...(result.warnings || []), result.geography.warning];
+      } catch {
+        result.warnings = [
+          ...(result.warnings || []),
+          "웹 동선 그룹을 확인하지 못해 확인된 위치 사이의 이동 비용으로 순서를 비교했어요.",
+        ];
+      }
+    }
+    return json(result);
+  } catch (e) {
+    return mapsError(e?.name === "TimeoutError" ? "지도 조회 시간이 초과됐어요. 다시 시도해 주세요." : e?.message || "지도 조회 실패");
+  }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -289,7 +627,8 @@ export default {
       return json({
         ok: true,
         service: "Afield Claude AI",
-        routes: ["/extract-places", "/extract-flights"],
+        routes: ["/extract-places", "/extract-flights", "/routes"],
+        maps: !!env.GOOGLE_MAPS_API_KEY,
         ai: !!env.OPENAI_API_KEY,
         model: env.EXTRACT_MODEL || DEFAULT_MODEL,
       });
@@ -301,6 +640,7 @@ export default {
       if (!env.OPENAI_API_KEY) return json({ error: "OPENAI_API_KEY missing" }, 503);
       return handleExtractFlights(request, env);
     }
+    if (url.pathname === "/routes" && request.method === "POST") return handleRoutes(request, env);
     return json({ error: "not_found" }, 404);
   },
 };
