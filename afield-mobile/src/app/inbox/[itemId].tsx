@@ -13,6 +13,8 @@ import { extractInboxItem } from "../../inboxRun";
 import { MediaStrip, candidateSource } from "../../captureUI";
 import { Chip } from "../../inboxUI";
 import { routeValue } from "../../route";
+import { shoppingList } from "../../shopping";
+import { ShoppingRow } from "../../shoppingUI";
 
 const hint = {
   link_only:
@@ -33,6 +35,7 @@ export default function InboxItemScreen() {
   const [target, setTarget] = useState<string>("library");
   const [area, setArea] = useState("");
   const [name, setName] = useState("");
+  const [product, setProduct] = useState("");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const locked = useRef(false);
@@ -66,6 +69,9 @@ export default function InboxItemScreen() {
     : multiCity(targetTrip)
       ? guessTripCity(targetTrip, current.post.name, current.post.caption, current.post.capture?.screenText)
       : targetTrip.city;
+  // Products from this post go to the trip chosen below (or no trip), sold where the post says.
+  const shopOpts = { where: area.trim() || tripCity, tripId: targetTrip?.id };
+  const postShopping = shoppingList(inbox.state).filter((x) => x.sourceItemId === current.id);
   const nextItem = inbox.state.items.find((i) => i.id !== current.id && itemStatus(i) === "to_review");
 
   async function addScreens() {
@@ -253,12 +259,20 @@ export default function InboxItemScreen() {
             disabled={!chosen.length || !!busy}
             onPress={save}
           />
-          <Action
-            title={`선택한 ${chosen.length}곳은 장소 아님`}
-            tone="link"
-            disabled={!chosen.length}
-            onPress={() => setMessage(inbox.reject(current.id, chosen).message)}
-          />
+          <View style={{ flexDirection: "row", gap: 16, flexWrap: "wrap" }}>
+            <Action
+              title={`선택한 ${chosen.length}개는 쇼핑템으로`}
+              tone="link"
+              disabled={!chosen.length}
+              onPress={() => setMessage(inbox.shopCandidates(current.id, chosen, shopOpts).message)}
+            />
+            <Action
+              title="장소 아님"
+              tone="link"
+              disabled={!chosen.length}
+              onPress={() => setMessage(inbox.reject(current.id, chosen).message)}
+            />
+          </View>
           {target !== "library" && (
             <Text style={{ fontSize: 13, color: ui.muted }}>
               여행의 ‘가고 싶은 곳’에 주소 미확인으로 들어가요. 주소 확인과 일정은 나중에 해도 돼요.
@@ -271,6 +285,48 @@ export default function InboxItemScreen() {
           {message}
         </Text>
       )}
+      <Text style={{ fontSize: 15, fontWeight: "700", color: ui.ink, marginTop: 20 }}>
+        쇼핑템 {postShopping.length ? `· ${postShopping.length}개` : ""}
+      </Text>
+      {!postShopping.length && (
+        <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4, lineHeight: 19 }}>
+          쇼핑템 추천 게시물이면 상품을 여기 적어 두세요. 보관함 ‘쇼핑템’에서 구매완료로 체크할 수 있어요.
+        </Text>
+      )}
+      {postShopping.map((x) => (
+        <View key={x.id} style={{ borderBottomWidth: 1, borderBottomColor: ui.line }}>
+          <ShoppingRow
+            item={x}
+            tripName={live.find((t) => t.id === x.tripId)?.name}
+            onToggle={() => setMessage(inbox.setBought(x.id, !x.boughtAt).message)}
+            onPress={() => router.push({ pathname: "/inbox", params: { tab: "shopping" } })}
+          />
+        </View>
+      ))}
+      <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+        <View style={{ flex: 1 }}>
+          <Field
+            accessibilityLabel="쇼핑템 직접 추가"
+            placeholder="쇼핑템 추가 · 예: 이솝 핸드크림"
+            value={product}
+            onChangeText={setProduct}
+            maxLength={90}
+            style={{ marginBottom: 0, minHeight: 42 }}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          disabled={!product.trim()}
+          onPress={() => {
+            const r = inbox.addShopping({ name: product, sourceItemId: current.id, ...shopOpts });
+            setMessage(r.message);
+            if (r.ok) setProduct("");
+          }}
+          style={{ minHeight: 42, paddingHorizontal: 14, justifyContent: "center", borderRadius: 10, borderWidth: 1, borderColor: ui.line, opacity: !product.trim() ? 0.4 : 1 }}
+        >
+          <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>담기</Text>
+        </Pressable>
+      </View>
       {!pending.length && nextItem && (
         <Action
           title="다음 게시물 확인"

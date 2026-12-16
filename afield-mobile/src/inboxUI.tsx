@@ -96,7 +96,12 @@ export function ItemRow({
       ? `${pending}곳 확인`
       : status === "needs_screenshot"
         ? "스크린샷 추가"
-        : `${item.decisions.filter((d) => d.target !== "rejected").length}곳 저장`;
+        : [
+            `${item.decisions.filter((d) => d.target !== "rejected").length}곳 저장`,
+            item.shopped?.length ? `쇼핑템 ${item.shopped.length}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
   return (
     <Pressable
       accessibilityRole="button"

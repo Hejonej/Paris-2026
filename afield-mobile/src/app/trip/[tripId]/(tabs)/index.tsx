@@ -11,10 +11,13 @@ import { imageSource } from "../../../../images";
 import { useTrips } from "../../../../store";
 import { ui } from "../../../../theme";
 import { useTripParams } from "../../../../route";
+import { useInbox } from "../../../../inboxStore";
+import { shoppingCounts } from "../../../../shopping";
 export default function Home() {
   const { tripId } = useTripParams();
   const router = useRouter();
   const { trips } = useTrips();
+  const inbox = useInbox();
   const trip = trips.find((t) => t.id === tripId);
   if (!trip) return <Page><H>여행을 찾을 수 없어요</H><Action title="여행 목록" onPress={() => router.replace("/chapters")} /></Page>;
   const state = tripState(trip);
@@ -32,6 +35,8 @@ export default function Home() {
   const review = reviewProgress(trip);
   const nextPost = nextPostToReview(trip);
   const resumePosts = !past && !trip.planDraft && !!nextPost;
+  const shop = shoppingCounts(inbox.state, trip.id);
+  const openShopping = () => router.push({ pathname: "/inbox", params: { tab: "shopping", trip: trip.id } });
   const openNextPost = () => nextPost && router.push({ pathname: "/trip/[tripId]/inspiration/[postId]", params: { tripId, postId: nextPost.id, review: "1" } });
   return <Page>
     <View style={styles.identity}>
@@ -75,6 +80,7 @@ export default function Home() {
     {!past && !needsPlan && !trip.planDraft && <Pressable accessibilityRole="button" accessibilityLabel="여행 조건 입력하고 AI로 계획" onPress={plan} style={styles.utility}>
       <Ionicons name="options-outline" size={22} color={ui.ink} /><View style={{ flex: 1 }}><Text style={styles.utilityTitle}>여행 조건 · AI 계획</Text><Text style={styles.meta}>숙소, 항공편, 식사와 이동 방식</Text></View><Ionicons name="arrow-forward" size={20} color={ui.ink} />
     </Pressable>}
+    <Pressable accessibilityRole="button" accessibilityLabel={`쇼핑 리스트 열기, 살 것 ${shop.left}개, 구매완료 ${shop.bought}개`} onPress={openShopping} style={styles.importRow}><Ionicons name="bag-handle-outline" size={20} color={ui.ink} /><Text style={[styles.utilityTitle, { flex: 1 }]}>쇼핑 리스트</Text><Text style={styles.meta}>{shop.total ? `살 것 ${shop.left} · 구매완료 ${shop.bought}` : "쇼핑템 추가"}</Text><Ionicons name="chevron-forward" size={18} color={ui.muted} /></Pressable>
     {!trip.candidates.length && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/trip/[tripId]/instagram", params: { tripId } })} style={styles.importRow}><Ionicons name="logo-instagram" size={20} color={ui.ink} /><Text style={styles.utilityTitle}>Instagram 저장 목록에서 가져오기</Text><Ionicons name="add" size={20} color={ui.muted} /></Pressable>}
   </Page>;
 }

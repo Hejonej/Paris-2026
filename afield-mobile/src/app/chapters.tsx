@@ -9,6 +9,7 @@ import { cover, tripState } from "../data";
 import { useTrips } from "../store";
 import { useInbox } from "../inboxStore";
 import { inboxCounts } from "../inbox";
+import { shoppingCounts } from "../shopping";
 import { ui } from "../theme";
 export default function Chapters() {
   const router = useRouter();
@@ -30,6 +31,7 @@ export default function Chapters() {
   const planned = trips.filter((t) => t.start).length;
   const inbox = useInbox();
   const inboxInfo = inboxCounts(inbox.state);
+  const shopLeft = shoppingCounts(inbox.state).left;
   return (
     <View style={{ flex: 1, backgroundColor: ui.bg }}>
       <Page>
@@ -114,6 +116,7 @@ export default function Chapters() {
             <Text style={styles.summaryText}>
               보관함 · 확인할 장소 {inboxInfo.places} · 내 보관함 {inbox.state.library.length}
               {inboxInfo.needs_screenshot ? ` · 스크린샷 필요 ${inboxInfo.needs_screenshot}` : ""}
+              {shopLeft ? ` · 쇼핑템 ${shopLeft}` : ""}
             </Text>
             <Ionicons name="chevron-forward" size={18} color={ui.muted} />
           </Pressable>
