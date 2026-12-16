@@ -183,11 +183,11 @@ export default function InboxHome() {
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 15, color: ui.ink }}>{p.name}</Text>
-                    <Text style={{ fontSize: 12, color: ui.muted, marginTop: 2 }}>
+                    <Text style={{ fontSize: 13, color: ui.muted, marginTop: 2 }}>
                       {[p.area || "지역 미정", p.category, platformLabel(p.platform), "주소 미확인"].join(" · ")}
                     </Text>
                   </View>
-                  <Text style={{ fontSize: 12, color: linked.length ? ui.ink : ui.muted }}>
+                  <Text style={{ fontSize: 13, color: linked.length ? ui.ink : ui.muted }}>
                     {linked.length ? linked.join(", ") : "여행 미정"}
                   </Text>
                 </Pressable>

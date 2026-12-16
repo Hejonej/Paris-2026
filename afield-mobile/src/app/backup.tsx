@@ -75,11 +75,11 @@ export default function BackupScreen() {
         보관함 {inbox.state.library.length}곳
       </Text>
       <Action title="백업 내보내기" tone="primary" disabled={!!busy} onPress={exportNow} />
-      <Text style={{ fontSize: 12, color: ui.muted, marginBottom: 8 }}>
+      <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 8 }}>
         ‘파일에 저장’이나 에어드롭으로 보관하세요. 내보내기는 기존 데이터를 바꾸지 않아요.
       </Text>
       <Action title="백업 가져오기" tone="secondary" disabled={!!busy} onPress={importNow} />
-      <Text style={{ fontSize: 12, color: ui.muted }}>
+      <Text style={{ fontSize: 13, color: ui.muted }}>
         가져오기는 더하기만 해요. 이 기기에 이미 있는 여행은 지우거나 덮어쓰지 않고, 내용이 다르면 ‘(백업)’ 사본으로
         더해요.
       </Text>

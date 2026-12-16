@@ -12,6 +12,7 @@ import { Page, H, P, Label, Action, s } from "../../../ui";
 import { useTripParams } from "../../../route";
 import { useTrips } from "../../../store";
 import { dayVisits } from "../../../visits";
+import { RevisitList } from "../../../revisitUI";
 import { lockReason } from "../../../manualEditing";
 import { prepareReplan, type ReplanProposal } from "../../../replanning";
 import { planningRoutes } from "../../../liveRoutes";
@@ -292,6 +293,7 @@ export default function Replan() {
               />
             </>
           )}
+          {trip && day && <RevisitList trip={trip} entries={dayVisits(trip, day).done} />}
           {!remaining.length && <P>아직 체크하지 않은 장소가 없어요.</P>}
           {remaining.map((e) => {
             const locked = lockReason(trip!, date, e);

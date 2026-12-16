@@ -1,5 +1,7 @@
 import React from "react";
 import { cityLabel } from "../../../../segments";
+import { TripOverview } from "../../../../overviewUI";
+import { nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
 import { useRouter } from "expo-router";
 import { Text, Pressable, View, Image, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -27,6 +29,10 @@ export default function Home() {
   const needsPlan = !count && trip.candidates.length > 0;
   const title = past ? "여행을 기록으로 남기기" : trip.planDraft ? "만들어진 AI 제안 검토" : count ? state === "여행 중" ? "오늘의 일정 확인" : "준비한 일정 확인" : needsPlan ? "모은 장소로 일정 만들기" : "가고 싶은 장소 모으기";
   const primary = () => past ? go("journal") : trip.planDraft || needsPlan ? plan() : count ? go("itinerary") : go("candidates");
+  const review = reviewProgress(trip);
+  const nextPost = nextPostToReview(trip);
+  const resumePosts = !past && !trip.planDraft && !!nextPost;
+  const openNextPost = () => nextPost && router.push({ pathname: "/trip/[tripId]/inspiration/[postId]", params: { tripId, postId: nextPost.id, review: "1" } });
   return <Page>
     <View style={styles.identity}>
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -44,12 +50,23 @@ export default function Home() {
       <View style={styles.divider} />
       <Pressable accessibilityRole="button" accessibilityLabel={`가고 싶은 곳 ${trip.candidates.length}곳 열기`} onPress={() => go("candidates")} style={styles.stat}><Text style={styles.number}>{trip.candidates.length}</Text><Text style={styles.meta}>가고 싶은 곳</Text></Pressable>
     </View>
-    <View style={styles.next}>
+    {!past && <TripOverview trip={trip} />}
+    {resumePosts && nextPost ? <View style={styles.resume}>
+      <Text style={styles.kicker}>지금 할 일 · 가져온 게시물</Text>
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 6, marginBottom: 4 }}>
+        <Text style={styles.bigNumber}>{review.left.length}</Text>
+        <Text style={styles.bigUnit}>{`개 안 봤어요`}</Text>
+      </View>
+      <Text style={styles.meta}>{`${review.total}개 중 ${review.seen}개 봤어요 · 가고 싶은 곳 ${trip.candidates.length}곳`}</Text>
+      <View style={[styles.track, { marginTop: 12 }]}><View style={[styles.fill, { width: `${Math.max(2, Math.round((review.seen / Math.max(1, review.total)) * 100))}%` }]} /></View>
+      <Action title={`이어서 보기 · ${(trip.inspirations || []).findIndex((p) => p.id === nextPost.id) + 1}번째 게시물`} tone="primary" onPress={openNextPost} />
+      {needsPlan && <Action title="지금은 모은 장소로 일정 만들기" tone="link" onPress={plan} />}
+    </View> : <View style={styles.next}>
       <Text style={styles.kicker}>지금 할 일</Text>
       <Text style={styles.actionTitle}>{title}</Text>
       <P>{past ? "방문한 장소와 사진, 짧은 메모를 모아보세요." : trip.planDraft ? "선택한 제안만 일정에 적용해요." : count && next ? `${dateLabel(next.date)} · ${next.items.length}개의 일정` : needsPlan ? "숙소와 이동 조건을 더하면 AI가 날짜와 시간을 제안해요." : "Instagram 저장 목록을 가져오거나 장소를 직접 저장하세요."}</P>
       <Action title={past ? "기록 열기" : trip.planDraft ? "AI 제안 이어서 검토" : needsPlan ? "여행 조건 입력하고 AI로 계획" : count ? "일정 펼치기" : "가고 싶은 곳 보기"} tone="primary" onPress={primary} />
-    </View>
+    </View>}
     {!!next && !past && <View style={styles.section}>
       <View style={styles.sectionHeading}><Text style={s.title}>{dateLabel(next.date)}</Text><Pressable accessibilityRole="button" onPress={() => go("itinerary")} style={styles.edit}><Text style={styles.textLink}>전체 일정 ↗</Text></Pressable></View>
       {!next.items.length && <P>이 날짜에는 아직 일정이 없어요. AI 계획이나 장소 추가로 채울 수 있어요.</P>}
@@ -69,7 +86,11 @@ const styles = StyleSheet.create({
   edit: { minHeight: 44, justifyContent: "center" }, textLink: { color: ui.blue, fontSize: 14, fontWeight: "600" },
   stats: { flexDirection: "row", alignItems: "center", paddingVertical: 16, borderTopWidth: 1, borderBottomWidth: 1, borderColor: ui.line },
   stat: { flex: 1, minHeight: 44, flexDirection: "row", gap: 10, alignItems: "center" }, number: { fontSize: 24, fontWeight: "600", color: ui.ink, fontVariant: ["tabular-nums"] }, divider: { height: 24, width: 1, backgroundColor: ui.line, marginRight: 20 },
+  resume: { marginVertical: 20, padding: 18, borderRadius: 14, backgroundColor: ui.surface, borderWidth: 1, borderColor: ui.line },
+  bigNumber: { fontSize: 40, lineHeight: 44, fontWeight: "700", color: ui.ink, letterSpacing: -1, fontVariant: ["tabular-nums"] },
+  bigUnit: { fontSize: 17, lineHeight: 30, fontWeight: "600", color: ui.ink },
   next: { paddingVertical: 24, borderBottomWidth: 1, borderColor: ui.line }, actionTitle: { fontSize: 24, lineHeight: 32, fontWeight: "700", color: ui.ink, marginBottom: 8, letterSpacing: -0.6 },
+  track: { height: 4, borderRadius: 2, backgroundColor: ui.line, marginBottom: 14, overflow: "hidden" }, fill: { height: 4, backgroundColor: ui.ink },
   section: { paddingTop: 24 }, sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   scheduleRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, minHeight: 56, borderBottomWidth: 1, borderColor: ui.line }, time: { width: 44, fontSize: 13, fontWeight: "600", color: ui.ink, fontVariant: ["tabular-nums"] }, dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: ui.ink }, itemName: { flex: 1, fontSize: 16, lineHeight: 23, color: ui.ink },
   utility: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16, marginTop: 24, backgroundColor: ui.subtle, borderRadius: 10 }, utilityTitle: { fontSize: 15, lineHeight: 23, fontWeight: "600", color: ui.ink },

@@ -5,6 +5,7 @@ const crypto = require("node:crypto");
 const { webGeography } = require("./web-geography.cjs");
 const { readConfig, computeRoute } = require("./maps-dev.cjs");
 const { searchPlaces } = require("./places-dev.cjs");
+const { largePlan } = require("./large-plan.cjs");
 const sessionPath = path.join(__dirname, "..", ".afield-bridge.local.json");
 function session() {
   if (!readConfig().apiKey) return "";
@@ -17,6 +18,8 @@ function session() {
   return token;
 }
 const cache = new Map();
+// Cost guard for the developer's own key (Route Matrix ≈ $5 per 1,000 routes).
+const LIMIT = 6000;
 let elements = 0,
   active = false;
 const modeMap = { walking: "WALK", transit: "TRANSIT", driving: "DRIVE" };
@@ -48,9 +51,9 @@ async function matrix(
   const old = cache.get(cacheKey);
   if (old && Date.now() - old.at < 3600000) return old.value;
   const count = addresses.length ** 2 * modes.length;
-  if (elements + count > 2400)
+  if (elements + count > LIMIT)
     throw Error(
-      "개발용 지도 조회 한도에 도달했어요. 이번 서버 세션은 2,400개 구간까지 조회해요.",
+      `개발용 지도 조회 한도에 도달했어요. 이번 서버 세션은 ${LIMIT.toLocaleString()}개 구간까지 조회해요.`,
     );
   elements += count;
   const routes = [];
@@ -139,23 +142,27 @@ function middleware(token = session()) {
       let raw = "";
       for await (const c of req) {
         raw += c;
-        if (raw.length > 12000) throw Error("지도 요청이 너무 커요.");
+        if (raw.length > 300000) throw Error("지도 요청이 너무 커요.");
       }
       const data = JSON.parse(raw);
       if (active)
         return send(429, { message: "다른 지도 조회가 진행 중이에요." });
       active = true;
-      if (["leg", "place-search"].includes(data.kind) && ++elements > 2400)
+      if (["leg", "place-search"].includes(data.kind) && ++elements > LIMIT)
         throw Error("개발용 지도 조회 한도에 도달했어요.");
       let result =
         data.kind === "place-search"
           ? await searchPlaces(data)
           : data.kind === "leg"
             ? await computeRoute(data)
+            : data.kind === "large-plan"
+              ? await largePlan(data, (a, m) => matrix(a, m), fetch, readConfig().apiKey, (n) => {
+                  if ((elements += n) > LIMIT) throw Error("개발용 지도 조회 한도에 도달했어요.");
+                })
             : await matrix(data.addresses, data.modes);
       result = { ...result };
-      if (data.kind !== "leg" && data.geography) {
-        if (elements + data.geography.places?.length > 2400)
+      if (data.kind !== "leg" && data.kind !== "large-plan" && data.geography) {
+        if (elements + data.geography.places?.length > LIMIT)
           throw Error("개발용 지도 조회 한도예요.");
         elements += data.geography.places?.length || 0;
         try {

@@ -69,7 +69,7 @@ export function FlightTicket({
           <Text style={{ color: "#fff", fontSize: 13, fontWeight: "600", letterSpacing: 0.4 }}>
             {[flight.airline, flight.number].filter(Boolean).join("  ") || "항공편"}
           </Text>
-          <Text style={{ color: "#fff", fontSize: 12, opacity: 0.8 }}>BOARDING PASS</Text>
+          <Text style={{ color: "#fff", fontSize: 13, opacity: 0.8 }}>BOARDING PASS</Text>
         </View>
         <View style={{ flexDirection: "row", alignItems: "flex-end", paddingHorizontal: 16, paddingTop: 16 }}>
           <View style={{ flex: 1 }}>
@@ -84,17 +84,17 @@ export function FlightTicket({
         </View>
         <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 11, color: ui.muted }}>출발 · 현지</Text>
+            <Text style={{ fontSize: 13, color: ui.muted }}>출발 · 현지</Text>
             <Text style={{ fontSize: 22, fontWeight: "600", color: ui.ink }}>{flight.departTime || flight.time}</Text>
-            <Text style={{ fontSize: 12, color: ui.muted }}>{md(departDate)}</Text>
+            <Text style={{ fontSize: 13, color: ui.muted }}>{md(departDate)}</Text>
           </View>
           <View style={{ flex: 1, alignItems: "flex-end" }}>
-            <Text style={{ fontSize: 11, color: ui.muted }}>도착 · 현지</Text>
+            <Text style={{ fontSize: 13, color: ui.muted }}>도착 · 현지</Text>
             <Text style={{ fontSize: 22, fontWeight: "600", color: ui.ink }}>
               {flight.arriveTime || "--:--"}
-              {nextDay ? <Text style={{ fontSize: 12, color: ui.danger }}> +1</Text> : null}
+              {nextDay ? <Text style={{ fontSize: 13, color: ui.danger }}> +1</Text> : null}
             </Text>
-            <Text style={{ fontSize: 12, color: ui.muted }}>{md(arriveDate)}</Text>
+            <Text style={{ fontSize: 13, color: ui.muted }}>{md(arriveDate)}</Text>
           </View>
         </View>
         {/* Perforation between the pass and its stub. */}
@@ -121,11 +121,11 @@ export function FlightTicket({
                   backgroundColor: flight.kind === k ? ui.ink : "transparent",
                 }}
               >
-                <Text style={{ fontSize: 12, color: flight.kind === k ? "#fff" : ui.muted }}>{KIND[k]}</Text>
+                <Text style={{ fontSize: 13, color: flight.kind === k ? "#fff" : ui.muted }}>{KIND[k]}</Text>
               </Pressable>
             ))}
           </View>
-          <Text style={{ fontSize: 12, color: ui.muted, marginTop: 8, lineHeight: 18 }}>
+          <Text style={{ fontSize: 13, color: ui.muted, marginTop: 8, lineHeight: 18 }}>
             {flight.kind === "arrival"
               ? `도착 후 ${flight.buffer}분은 입국·수하물 시간으로 비워 둬요.`
               : flight.kind === "departure"

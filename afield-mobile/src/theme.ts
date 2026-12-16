@@ -4,7 +4,7 @@ export const ui = {
   bg: "#FAFAFA",
   surface: "#FFFFFF",
   ink: "#161616",
-  muted: "#696969",
+  muted: "#595959",
   line: "#E5E5E5",
   subtle: "#F1F1F1",
   blue: "#245BDB",

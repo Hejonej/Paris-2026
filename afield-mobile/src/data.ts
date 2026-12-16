@@ -50,6 +50,8 @@ export type MoveHistory = {
   }[];
 };
 export type Trip = {
+  // Pairs ("idA|idB") the traveler said are different places, so 겹치는 장소 doesn't ask again.
+  notDuplicates?: string[];
   replanHistory?: MoveHistory[];
   journal?: JournalEntry[];
   coverUri?: string;
@@ -96,6 +98,8 @@ export type ExtractedCandidate = {
   confidence: "high" | "medium" | "low";
   // Text actually seen on screen that suggested this name (screen candidates only).
   evidence?: string;
+  // What the screen says about this place (subtitles/stickers on its images), for the memo.
+  description?: string;
   mediaIds?: string[];
 };
 // Where an inspiration came from. Missing means Instagram (posts saved before sources were generalized).
@@ -142,6 +146,9 @@ export type InspirationPost = {
   candidates: ExtractedCandidate[];
   platform?: SourcePlatform;
   capture?: CaptureSource;
+  // The traveler went through this post: "skipped" = no place worth saving. A post with a
+  // saved place counts as seen without this.
+  reviewed?: "skipped" | "saved";
 };
 export type ImportedPlace = Place & {
   sourcePostIds: string[];
@@ -150,6 +157,8 @@ export type ImportedPlace = Place & {
   matchStatus: "needs_confirmation" | "confirmed";
   // The user's own memo ("브런치는 주말만", "친구 추천"). Optional; older data has none.
   note?: string;
+  // "또 가고 싶어요": a second visit to this place id (the first visit stays recorded).
+  revisitOf?: string;
 };
 export function tripPlaces(trip?: Trip): (Place | ImportedPlace)[] {
   return [

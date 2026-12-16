@@ -14,7 +14,9 @@ import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
 import { useTrips } from "../../../../store";
-import { placeNoteFromCaption } from "../../../../instagram";
+import { setPendingUndo } from "../../../../candidateUndo";
+import { RevisitButton } from "../../../../revisitUI";
+import { placeNoteFromPost } from "../../../../instagram";
 import { ui } from "../../../../theme";
 export default function Place() {
   const {
@@ -25,7 +27,7 @@ export default function Place() {
     addToDay,
   } = useTripParams();
   const router = useRouter();
-  const { trips, saveCandidate, place, confirmPlace, setPlaceNote } =
+  const { trips, saveCandidate, place, confirmPlace, setPlaceNote, removeCandidate } =
     useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const info = tripPlaces(trip).find((p) => p.id === placeId);
@@ -40,6 +42,7 @@ export default function Place() {
   const [addressOpen, setAddressOpen] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [removeMessage, setRemoveMessage] = useState("");
   const [manualName, setManualName] = useState(info?.name || "");
   const [manualQuery, setManualQuery] = useState(info?.query || "");
   const savedNote = info && "note" in info ? info.note || "" : "";
@@ -50,6 +53,10 @@ export default function Place() {
       setManualName(info.name);
       setManualQuery(info.query);
     }
+  }, [info?.id]);
+  // The memo draft: the saved memo, else the post's own words (data may load after first render).
+  useEffect(() => {
+    if (info && !note) setNote(savedNote || suggestedNote());
   }, [info?.id]);
   if (!info || !trip)
     return (
@@ -69,14 +76,30 @@ export default function Place() {
   const sources = imported
     ? trip.inspirations?.filter((p) => info.sourcePostIds.includes(p.id)) || []
     : [];
+  const suggestedNote = () => {
+    for (const p of sources) {
+      const n = placeNoteFromPost(p, info!.name);
+      if (n) return n;
+    }
+    return "";
+  };
   function accept(details: {
     name: string;
     query: string;
     address: string;
     googlePlaceId?: string;
   }) {
+    // The memo first: if this turns out to be a place already saved, it travels with the merge.
+    if (note.trim() !== savedNote) setPlaceNote(tripId, placeId, note);
     const result = confirmPlace(tripId, placeId, details);
     setMessage(result.message);
+    if (result.ok && result.mergedInto) {
+      router.replace({
+        pathname: "/trip/[tripId]/place/[placeId]",
+        params: { tripId, placeId: result.mergedInto, returnTo, date: initialDate },
+      });
+      return;
+    }
     if (result.ok) {
       setManualName(details.name);
       setManualQuery(details.query);
@@ -132,6 +155,16 @@ export default function Place() {
         value={manualName}
         onChangeText={setManualName}
         maxLength={80}
+      />
+      <Label>메모·설명</Label>
+      <Field
+        accessibilityLabel="장소 메모"
+        placeholder="게시물 설명이나 메모 · 예: 친구 추천, 주말 브런치만"
+        value={note}
+        onChangeText={setNote}
+        multiline
+        maxLength={1000}
+        style={{ minHeight: 72, textAlignVertical: "top" }}
       />
       <Label>주소 붙여넣기</Label>
       <Field
@@ -205,7 +238,7 @@ export default function Place() {
       >
         {placeText(info.name)}
       </Text>
-      {imported && (
+      {imported && confirmed && !addressOpen && (
         <View style={{ marginTop: -8, marginBottom: 16 }}>
           {noteOpen ? (
             <>
@@ -264,9 +297,7 @@ export default function Place() {
               tone="link"
               onPress={() => {
                 // Places saved before memos existed: start from the post's own words.
-                const from = sources.find((p) => p.caption.trim());
-                if (!note && from)
-                  setNote(placeNoteFromCaption(from.caption, info.name));
+                if (!note) setNote(suggestedNote());
                 setNoteOpen(true);
               }}
             />
@@ -431,6 +462,34 @@ export default function Place() {
         >
           {message}
         </Text>
+      )}
+      {imported && trip.days.some((d) => d.items.some((e) => (e.placeId || e.location?.placeId) === placeId && e.visitedOn)) && (
+        <View style={{ marginTop: 24 }}>
+          <Label>다녀온 곳 · 다시 가기</Label>
+          <RevisitButton trip={trip} placeId={placeId} name={info.name} />
+        </View>
+      )}
+      {saved && (
+        <View style={{ marginTop: 32, paddingTop: 8, borderTopWidth: 1, borderColor: ui.line }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${placeText(info.name)} 가고 싶은 곳에서 빼기`}
+            onPress={() => {
+              const r = removeCandidate(tripId, placeId);
+              if (!r.ok || !r.removed) return setRemoveMessage(r.message);
+              setPendingUndo({ text: `‘${placeText(info.name)}’을 뺐어요`, removed: r.removed });
+              list();
+            }}
+            style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}
+          >
+            <Text style={{ color: ui.danger, fontSize: 15, fontWeight: "600" }}>가고 싶은 곳에서 빼기</Text>
+          </Pressable>
+          {!!removeMessage && (
+            <Text accessibilityRole="alert" style={{ color: ui.muted, fontSize: 13, textAlign: "center" }}>
+              {removeMessage}
+            </Text>
+          )}
+        </View>
       )}
       <Sheet
         visible={addressOpen && confirmed}

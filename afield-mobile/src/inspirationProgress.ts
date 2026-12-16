@@ -27,3 +27,35 @@ export function inspirationProgress(trip?: Trip) {
     pendingPosts: posts.filter((p) => !completedPostIds.has(p.id)),
   };
 }
+
+// "봤음": saved a place from it, or marked it as having none. Separate from completion above.
+export function postSeen(trip: Trip | undefined, postId: string) {
+  const post = trip?.inspirations?.find((p) => p.id === postId);
+  return !!post?.reviewed || !!trip?.importedPlaces?.some((p) => p.sourcePostIds.includes(postId));
+}
+export function reviewProgress(trip?: Trip) {
+  const posts = trip?.inspirations || [];
+  const left = posts.filter((p) => !postSeen(trip, p.id));
+  return { total: posts.length, seen: posts.length - left.length, left };
+}
+// The next post still to look at, after `currentId` in import order (wrapping around).
+export function nextPostToReview(trip: Trip | undefined, currentId?: string) {
+  const posts = trip?.inspirations || [];
+  const at = currentId ? posts.findIndex((p) => p.id === currentId) : -1;
+  const order = [...posts.slice(at + 1), ...posts.slice(0, Math.max(0, at))];
+  return order.find((p) => !postSeen(trip, p.id));
+}
+export function markPostReviewed(trips: Trip[], tripId: string, postId: string, how: "skipped" | "saved" | undefined) {
+  const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
+  if (!trip?.inspirations?.some((p) => p.id === postId))
+    return { trips, ok: false, message: "게시물을 찾을 수 없어요." };
+  return {
+    ok: true,
+    message: "",
+    trips: trips.map((t) =>
+      t.id === tripId
+        ? { ...t, inspirations: t.inspirations!.map((p) => (p.id === postId ? { ...p, reviewed: how } : p)) }
+        : t,
+    ),
+  };
+}

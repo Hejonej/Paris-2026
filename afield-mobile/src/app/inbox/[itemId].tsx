@@ -1,3 +1,4 @@
+import { guessTripCity, multiCity } from "../../tripCity";
 import React, { useEffect, useRef, useState } from "react";
 import { View, Text, Pressable, Linking, ActivityIndicator } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -58,7 +59,13 @@ export default function InboxItemScreen() {
   const link = postLink(current.post);
   const chosen = pending.filter((c) => selected.has(c.id)).map((c) => c.id);
   const targetName = target === "library" ? "내 보관함" : live.find((t) => t.id === target)?.name || "여행";
-  const tripCity = target === "library" ? "" : live.find((t) => t.id === target)?.city || "";
+  const targetTrip = target === "library" ? undefined : live.find((t) => t.id === target);
+  // A multi-city chapter: hint only the city this post talks about, never just the first city.
+  const tripCity = !targetTrip
+    ? ""
+    : multiCity(targetTrip)
+      ? guessTripCity(targetTrip, current.post.name, current.post.caption, current.post.capture?.screenText)
+      : targetTrip.city;
   const nextItem = inbox.state.items.find((i) => i.id !== current.id && itemStatus(i) === "to_review");
 
   async function addScreens() {
@@ -104,7 +111,7 @@ export default function InboxItemScreen() {
   const extraction = current.post.capture?.extraction;
   return (
     <Page>
-      <Text style={{ fontSize: 12, color: ui.muted }}>
+      <Text style={{ fontSize: 13, color: ui.muted }}>
         {platformLabel(current.post.platform)} · {current.via === "share" ? "공유로 받음" : "붙여넣기"} ·{" "}
         {current.receivedAt.slice(0, 10)}
       </Text>
@@ -187,7 +194,7 @@ export default function InboxItemScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 15, color: ui.ink }}>{c.name}</Text>
-              <Text style={{ fontSize: 12, color: ui.muted }}>
+              <Text style={{ fontSize: 13, color: ui.muted }}>
                 {candidateSource(c)}
                 {c.confidence === "low" && c.kind !== "screen" ? " · 불확실" : ""}
                 {c.evidence ? ` · “${c.evidence}”` : ""}
@@ -253,7 +260,7 @@ export default function InboxItemScreen() {
             onPress={() => setMessage(inbox.reject(current.id, chosen).message)}
           />
           {target !== "library" && (
-            <Text style={{ fontSize: 12, color: ui.muted }}>
+            <Text style={{ fontSize: 13, color: ui.muted }}>
               여행의 ‘가고 싶은 곳’에 주소 미확인으로 들어가요. 주소 확인과 일정은 나중에 해도 돼요.
             </Text>
           )}
@@ -278,7 +285,7 @@ export default function InboxItemScreen() {
           {decided.map(({ d, c }) => (
             <View key={d.candidateId} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 6, gap: 8 }}>
               <Text style={{ flex: 1, fontSize: 14, color: d.target === "rejected" ? ui.muted : ui.ink }}>{c!.name}</Text>
-              <Text style={{ fontSize: 12, color: ui.muted }}>
+              <Text style={{ fontSize: 13, color: ui.muted }}>
                 {d.target === "rejected" ? "장소 아님" : d.target === "library" ? "내 보관함" : live.find((t) => t.id === d.tripId)?.name || "여행"}
               </Text>
               <Pressable accessibilityRole="button" onPress={() => setMessage(inbox.undo(current.id, d.candidateId).message)} style={{ minHeight: 32, justifyContent: "center", paddingHorizontal: 6 }}>

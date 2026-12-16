@@ -174,6 +174,7 @@ export const airports: string[][] = [
     "USA",
   ],
   ["SYD", "Sydney Kingsford Smith Airport", "시드니 킹스포드 스미스 공항", "Sydney", "시드니", "Australia"],
+  ["AYQ", "Ayers Rock Airport", "에어즈록(울룰루) 공항", "Uluru/Yulara", "울룰루 에어즈록", "Australia"],
   ["MEL", "Melbourne Airport", "멜버른 공항", "Melbourne", "멜버른", "Australia"],
   ["BNE", "Brisbane Airport", "브리즈번 공항", "Brisbane", "브리즈번", "Australia"],
   ["PVG", "Shanghai Pudong International Airport", "상하이 푸둥국제공항", "Shanghai", "상하이", "China"],

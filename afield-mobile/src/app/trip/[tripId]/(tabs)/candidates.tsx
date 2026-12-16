@@ -1,9 +1,16 @@
+import { SwipeRow } from "../../../../swipeRow";
+import { takePendingUndo } from "../../../../candidateUndo";
+import { findDuplicates } from "../../../../duplicates";
+import { PostStatus, postState } from "../../../../postStatus";
+import type { RemovedCandidate } from "../../../../candidateEditing";
+import { multiCity, placeCity } from "../../../../tripCity";
+import { cityLabel, tripCities } from "../../../../segments";
 import { placeText } from "../../../../placeText";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Text, Pressable, View, Image, FlatList } from "react-native";
+import { Text, Pressable, View, Image, FlatList, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { inspirationProgress } from "../../../../inspirationProgress";
+import { inspirationProgress, nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
 import { H, P, Action, Label, Field, s } from "../../../../ui";
 import { StatusLine } from "../../../../sheet";
 import { tripPlaces, dateLabel } from "../../../../data";
@@ -16,7 +23,17 @@ export default function Candidates() {
   const { tripId, section, startPost, postFilter, returnTo, date } =
     useTripParams();
   const router = useRouter();
-  const { trips } = useTrips();
+  const { trips, removeCandidate, restoreCandidate } = useTrips();
+  // Last swipe-removed place, for 되돌리기 (or a message when it could not be removed).
+  const [swiping, setSwiping] = useState(false);
+  // 꾹 누르기: every place row wiggles and shows a "−" button to take it out.
+  const [editing, setEditing] = useState(false);
+  const [undo, setUndo] = useState<{ text: string; removed?: RemovedCandidate }>();
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(undefined), 6000);
+    return () => clearTimeout(t);
+  }, [undo]);
   const trip = trips.find((t) => t.id === tripId);
   const list = tripPlaces(trip).filter((p) => trip?.candidates.includes(p.id));
   const { posts, pendingPosts, completedPostIds } = inspirationProgress(trip);
@@ -27,7 +44,17 @@ export default function Candidates() {
     section === "inspiration" ? "posts" : "places",
   );
   const [placeFilter, setPlaceFilter] = useState("all");
+  // Multi-city chapters: places by city ("" = city not known yet).
+  const [cityFilter, setCityFilter] = useState("all");
+  const cityTabs = trip && multiCity(trip) ? tripCities(trip).map((c) => c.city) : [];
+  const cityOf = (p: (typeof list)[number]) => (trip ? placeCity(trip, p as { area?: string; address?: string }) : "");
   const [query, setQuery] = useState("");
+  useFocusEffect(
+    useCallback(() => {
+      const pending = takePendingUndo();
+      if (pending) setUndo(pending);
+    }, []),
+  );
   useFocusEffect(
     useCallback(() => {
       if (section === "inspiration") {
@@ -54,7 +81,7 @@ export default function Candidates() {
   const q = query.trim().toLocaleLowerCase();
   const rows: Row[] =
     tab === "posts"
-      ? (filter === "pending" ? pendingPosts : posts)
+      ? (filter === "pending" ? reviewProgress(trip).left : filter === "done" ? posts.filter((p) => postState(trip, p.id) !== "new") : posts)
           .filter((p) =>
             `${placeText(p.name)} ${p.collection} ${p.caption}`
               .toLocaleLowerCase()
@@ -67,6 +94,7 @@ export default function Candidates() {
               `${placeText(p.name)} ${p.query}`
                 .toLocaleLowerCase()
                 .includes(q) &&
+              (cityFilter === "all" || cityOf(p) === cityFilter) &&
               (placeFilter === "all" ||
                 (placeFilter === "verify"
                   ? !confirmed(p)
@@ -75,8 +103,10 @@ export default function Candidates() {
                     : confirmed(p) && !scheduled(p.id).length)),
           )
           .map((place) => ({ kind: "place", id: place.id, place }));
-  const nextPost =
-    pendingPosts.find((p) => p.id === startPost) || pendingPosts[0];
+  // "안 본 게시물": posts with nothing saved and not marked "장소 없음" (see reviewProgress).
+  const unseen = reviewProgress(trip);
+  const nextUnseen =
+    unseen.left.find((p) => p.id === startPost) || nextPostToReview(trip);
   const importMore = (
     <>
     <Action
@@ -106,14 +136,16 @@ export default function Candidates() {
     </>
   );
   return (
+    <View style={{ flex: 1, backgroundColor: ui.bg }}>
     <FlatList
+      scrollEnabled={!swiping}
       style={{ backgroundColor: ui.bg, flex: 1 }}
       contentContainerStyle={{ padding: 20, paddingBottom: 80 }}
       data={rows}
       keyExtractor={(r) => r.kind + r.id}
       ListHeaderComponent={
         <View>
-          <Label>{trip?.city || "여행"} · 저장과 계획</Label>
+          <Label>{trip ? cityLabel(trip) : "여행"} · 저장과 계획</Label>
           <H>
             {tab === "posts"
               ? startPost
@@ -124,7 +156,7 @@ export default function Candidates() {
           <P>
             {tab === "posts"
               ? "게시물은 발견의 출처예요. 방문할 장소를 따로 골라 주세요."
-              : "주소가 확인된 장소는 AI가 날짜와 시간을 제안할 수 있어요. 저장만으로 일정에 추가되지는 않아요."}
+              : "주소가 확인된 장소는 AI가 날짜와 시간을 제안할 수 있어요. 잘못 고른 장소는 왼쪽으로 밀거나 꾹 눌러서 뺄 수 있어요."}
           </P>
           <View
             style={{
@@ -167,6 +199,25 @@ export default function Candidates() {
               </Pressable>
             ))}
           </View>
+          {tab === "places" && cityTabs.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }} contentContainerStyle={{ gap: 16 }}>
+              {[
+                { id: "all", label: `전체 ${list.length}` },
+                ...cityTabs.map((c) => ({ id: c, label: `${c} ${list.filter((p) => cityOf(p) === c).length}` })),
+                ...(list.some((p) => !cityOf(p)) ? [{ id: "", label: `도시 미정 ${list.filter((p) => !cityOf(p)).length}` }] : []),
+              ].map((c) => (
+                <Pressable
+                  key={c.id || "none"}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: cityFilter === c.id }}
+                  onPress={() => setCityFilter(c.id)}
+                  style={{ minHeight: 40, justifyContent: "center", borderBottomWidth: 2, borderColor: cityFilter === c.id ? ui.ink : "transparent" }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: cityFilter === c.id ? ui.ink : ui.muted }}>{c.label}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           <Field
             accessibilityLabel={
               tab === "posts" ? "게시물 검색" : "저장 장소 검색"
@@ -178,6 +229,17 @@ export default function Candidates() {
             onChangeText={setQuery}
             clearButtonMode="while-editing"
           />
+          {tab === "places" && findDuplicates(trip).length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: "/trip/[tripId]/duplicates", params: { tripId } })}
+              style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: 10, backgroundColor: ui.surface, borderWidth: 1, borderColor: ui.line, marginBottom: 12 }}
+            >
+              <Ionicons name="copy-outline" size={18} color={ui.ink} />
+              <Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: ui.ink }}>{`겹치는 장소 ${findDuplicates(trip).length}쌍`}</Text>
+              <Text style={{ fontSize: 14, fontWeight: "600", color: ui.blue }}>정리하기 ›</Text>
+            </Pressable>
+          )}
           <View
             style={{
               flexDirection: "row",
@@ -190,8 +252,9 @@ export default function Candidates() {
               ? [
                   {
                     id: "pending",
-                    label: `남은 게시물 ${pendingPosts.length}`,
+                    label: `안 본 게시물 ${reviewProgress(trip).left.length}`,
                   },
+                  { id: "done", label: `본 게시물 ${reviewProgress(trip).seen}` },
                   { id: "all", label: `전체 ${posts.length}` },
                 ]
               : [
@@ -225,25 +288,30 @@ export default function Candidates() {
               </Pressable>
             ))}
           </View>
-          {tab === "posts" && nextPost && !q && (
-            <View
+          {nextUnseen && !q && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`안 본 게시물 ${unseen.left.length}개 이어서 보기`}
+              onPress={() =>
+                router.push({
+                  pathname: "/trip/[tripId]/inspiration/[postId]",
+                  params: { tripId, postId: nextUnseen.id, review: "1", returnTo, date },
+                })
+              }
               style={{
                 borderLeftWidth: 2,
                 borderColor: ui.ink,
                 paddingLeft: 14,
+                paddingVertical: 4,
                 marginBottom: 16,
               }}
             >
-              <Label>다음 게시물</Label>
+              <Label>안 본 게시물 {unseen.left.length}개 · {unseen.seen}/{unseen.total} 봤어요</Label>
               <Text style={s.title} numberOfLines={2}>
-                {nextPost.name}
+                {nextUnseen.name}
               </Text>
-              <Action
-                title="게시물 열고 장소 고르기 →"
-                tone="link"
-                onPress={() => openPost(nextPost.id)}
-              />
-            </View>
+              <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue, marginTop: 6 }}>이어서 보기 →</Text>
+            </Pressable>
           )}
           {tab === "places" && ready.length > 0 && (
             <View
@@ -313,8 +381,10 @@ export default function Candidates() {
               paddingVertical: 18,
               borderBottomWidth: 1,
               borderColor: ui.line,
+              opacity: postState(trip, r.post.id) === "done" ? 0.55 : 1,
             }}
           >
+            <PostStatus status={postState(trip, r.post.id)} />
             <View
               style={{
                 flexDirection: "row",
@@ -334,7 +404,7 @@ export default function Candidates() {
                 size={16}
                 color={ui.muted}
               />
-              <Text style={{ fontSize: 12, color: ui.muted }}>
+              <Text style={{ fontSize: 13, color: ui.muted }}>
                 {r.post.capture ? "" : platformLabel(platformOf(r.post)) + " · "}
                 {r.post.collection}
               </Text>
@@ -374,11 +444,25 @@ export default function Candidates() {
             />
           </Pressable>
         ) : (
+          <SwipeRow
+            onSwiping={setSwiping}
+            editing={editing}
+            accessibilityLabel={placeText(r.place.name)}
+            label={scheduled(r.place.id).length ? "일정에 있음" : "빼기"}
+            onRemove={() => {
+              const result = removeCandidate(tripId, r.place.id);
+              if (!result.ok || !result.removed) return setUndo({ text: result.message });
+              setUndo({ text: `‘${placeText(r.place.name)}’을 뺐어요`, removed: result.removed });
+            }}
+          >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${placeText(r.place.name)} 저장 장소 열기`}
+            accessibilityHint="꾹 누르면 여러 장소를 한 번에 뺄 수 있어요"
+            onLongPress={() => setEditing(true)}
+            delayLongPress={450}
             onPress={() =>
-              router.push({
+              editing ? setEditing(false) : router.push({
                 pathname: "/trip/[tripId]/place/[placeId]",
                 params: { tripId, placeId: r.place.id, returnTo, date },
               })
@@ -424,7 +508,7 @@ export default function Candidates() {
               )}
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 13,
                   lineHeight: 20,
                   color: ui.muted,
                   marginTop: 4,
@@ -460,8 +544,43 @@ export default function Candidates() {
               ›
             </Text>
           </Pressable>
+          </SwipeRow>
         )
       }
     />
+    {editing && !undo && (
+      <View
+        accessibilityLiveRegion="polite"
+        style={{ position: "absolute", left: 16, right: 16, bottom: 16, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: ui.ink, borderRadius: 10, paddingHorizontal: 16, minHeight: 48 }}
+      >
+        <Text style={{ flex: 1, color: "#fff", fontSize: 14 }}>빼려는 장소의 − 를 누르세요</Text>
+        <Pressable accessibilityRole="button" onPress={() => setEditing(false)} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 4 }}>
+          <Text style={{ color: "#fff", fontSize: 15, fontWeight: "700" }}>완료</Text>
+        </Pressable>
+      </View>
+    )}
+    {!!undo && (
+      <View
+        accessibilityLiveRegion="polite"
+        style={{ position: "absolute", left: 16, right: 16, bottom: 16, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: ui.ink, borderRadius: 10, paddingHorizontal: 16, minHeight: 48 }}
+      >
+        <Text style={{ flex: 1, color: "#fff", fontSize: 14 }} numberOfLines={2}>
+          {undo.text}
+        </Text>
+        {!!undo.removed && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              if (undo.removed) restoreCandidate(undo.removed);
+              setUndo(undefined);
+            }}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ color: "#9DB8FF", fontSize: 15, fontWeight: "700" }}>되돌리기</Text>
+          </Pressable>
+        )}
+      </View>
+    )}
+    </View>
   );
 }

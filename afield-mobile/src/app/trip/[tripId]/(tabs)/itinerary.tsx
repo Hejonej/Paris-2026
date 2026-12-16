@@ -1273,7 +1273,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   must: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
     color: ui.accent,
     backgroundColor: "#F1F1F1",

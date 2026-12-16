@@ -38,7 +38,12 @@ const normalize = (s: string) =>
     .toLocaleLowerCase()
     .replace(/\s+/g, " ")
     .trim();
-export const cities: City[] = worldRows.map(([id, name, country, aliases]) => {
+// Travel places too small for the population-based list. Placed after the biggest cities
+// (so "울" still finds 울산 first) but ahead of small towns with similar names.
+const extras: City[] = [
+  { id: "uluru", name: "Uluru", country: "Australia", aliases: ["울룰루", "Ayers Rock", "에어즈록", "에어즈 록", "Yulara", "율라라"] },
+];
+const world: City[] = worldRows.map(([id, name, country, aliases]) => {
   const curated = rows.find((r) => r[0] === name && r[1] === country);
   return {
     id,
@@ -47,6 +52,7 @@ export const cities: City[] = worldRows.map(([id, name, country, aliases]) => {
     aliases: [...new Set([...(curated?.[2] || []), ...aliases])],
   };
 });
+export const cities: City[] = [...world.slice(0, 2000), ...extras, ...world.slice(2000)];
 const index = cities.map((city) => ({
   city,
   keys: [city.name, ...city.aliases].map(normalize),

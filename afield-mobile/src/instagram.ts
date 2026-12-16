@@ -1,3 +1,4 @@
+import { guessTripCity, multiCity } from "./tripCity";
 import { placeText } from "./placeText";
 import { places } from "./data";
 import type {
@@ -381,6 +382,77 @@ export function placeNoteFromCaption(
   if (key(note).length < 4) note = lines.filter((l) => key(l) !== k).slice(0, 4).join("\n");
   return note.length > 300 ? note.slice(0, 299).trimEnd() + "…" : note;
 }
+// Splits a capture's screenText ("[id] text" per image) into per-image blocks, in order.
+function screenBlocks(screenText: string) {
+  const blocks: { id: string; lines: string[] }[] = [];
+  for (const raw of (screenText || "").split("\n")) {
+    const m = raw.match(/^\s*\[([^\]]{1,60})\]\s*(.*)$/);
+    if (m) blocks.push({ id: m[1], lines: m[2].trim() ? [m[2].trim()] : [] });
+    else if (raw.trim()) {
+      if (!blocks.length) blocks.push({ id: "", lines: [] });
+      blocks[blocks.length - 1].lines.push(raw.trim());
+    }
+  }
+  return blocks;
+}
+// The words on a captured post's images about one place: the images where its name shows and the
+// ones right after it (carousels often continue on the next slide), until another place starts.
+// App chrome (user names, counts, buttons) and the caption, which has its own memo path, are left out.
+export function placeNoteFromScreen(
+  screenText: string,
+  name: string,
+  otherNames: string[] = [],
+  caption = "",
+): string {
+  const blocks = screenBlocks(screenText);
+  const k = key(name);
+  if (k.length < 2 || !blocks.length) return "";
+  const others = otherNames.map(key).filter((o) => o.length >= 2 && o !== k);
+  const has = (l: string, n: string) => key(l).includes(n);
+  const captionKeys = repairText(caption)
+    .split("\n")
+    .map((l) => key(l))
+    .filter((l) => l.length >= 6);
+  const chrome = /^(팔로우|팔로잉|follow|following|좋아요|댓글|공유|저장|더 보기|번역 보기|ai로 번역하기|회원님을 위한.*|오디오 이용할 수 없음|광고|sponsored|\d+\s*\/\s*\d+|[\d,.]+[kKmM만천]?)$/i;
+  const keep = (l: string) => {
+    const t = l.replace(/\s+/g, " ").trim();
+    if (!t || chrome.test(t)) return false;
+    if (/^@?[a-z0-9._]{3,30}$/i.test(t)) return false; // a bare username
+    if (/^\d{4}년 \d{1,2}월 \d{1,2}일$/.test(t)) return false;
+    const lk = key(t);
+    if (captionKeys.some((c) => lk.includes(c) || c.includes(lk))) return false;
+    return lk.length >= 2;
+  };
+  const start = blocks.findIndex((b) => b.lines.some((l) => has(l, k)));
+  if (start < 0) return "";
+  const part: string[] = [];
+  for (let i = start; i < blocks.length && i < start + 3; i++) {
+    const lines = blocks[i].lines;
+    // The next numbered place ("#2 …", "2. …") or another chosen place ends this one.
+    if (i > start && lines.some((l) => others.some((o) => has(l, o)) || /^#\s?\d{1,2}\s+\S/.test(l.trim()))) break;
+    for (const l of lines) {
+      if (has(l, k) && key(l).length <= k.length + 4) continue; // the name line itself
+      if (keep(l) && !part.includes(l.trim())) part.push(l.replace(/\s+/g, " ").trim());
+    }
+  }
+  const note = part.join("\n");
+  return note.length > 400 ? note.slice(0, 399).trimEnd() + "…" : note;
+}
+// The memo a place starts with when it is saved from a post: what the screen said about it
+// (the extraction's own description, else the screen text around its name), then the caption.
+export function placeNoteFromPost(
+  post: { caption: string; candidates?: { name: string; description?: string }[]; capture?: { screenText?: string } },
+  name: string,
+  otherNames: string[] = [],
+): string {
+  const described = post.candidates?.find((c) => key(c.name) === key(name))?.description?.trim() || "";
+  const screen = described || placeNoteFromScreen(post.capture?.screenText || "", name, otherNames, post.caption);
+  const caption = placeNoteFromCaption(post.caption, name, otherNames);
+  if (!screen) return caption;
+  if (!caption || key(screen).includes(key(caption))) return screen;
+  const both = screen + "\n" + caption;
+  return both.length > 500 ? both.slice(0, 499).trimEnd() + "…" : both;
+}
 export function confirmCandidates(
   trips: Trip[],
   tripId: string,
@@ -415,11 +487,7 @@ export function confirmCandidates(
       if (!existing.sourcePostIds.includes(post.id)) {
         const note =
           existing.note ||
-          placeNoteFromCaption(
-            post.caption,
-            candidate.name,
-            chosenNames(post.id),
-          ) ||
+          placeNoteFromPost(post, candidate.name, chosenNames(post.id)) ||
           undefined;
         custom[custom.indexOf(existing)] = {
           ...existing,
@@ -434,23 +502,25 @@ export function confirmCandidates(
       places.find((p) => key(p.name) === key(candidate.name))?.id ||
       "imported-" + stableId(tripId + "|" + key(candidate.name));
     while (custom.some((p) => p.id === id)) id += "x";
+    // Multi-city chapters: the city the post itself talks about (else left open, not the first city).
+    // The place's own words first (a list post can span cities), then the whole post.
+    const city = multiCity(trip)
+      ? guessTripCity(trip, candidate.name, candidate.description) ||
+        guessTripCity(trip, post.name, post.caption, post.capture?.screenText)
+      : trip.city;
     const place: ImportedPlace = {
       id,
       name: candidate.name,
       category: post.category,
-      area: trip.city,
+      area: city,
       description:
         "게시물에서 고른 장소예요. 지도에서 방문할 지점이 맞는지 확인해 주세요.",
       image: "",
-      query: candidate.name + " " + trip.city,
+      query: candidate.name + " " + (city || trip.city),
       sourcePostIds: [post.id],
       matchStatus: "needs_confirmation",
     };
-    const note = placeNoteFromCaption(
-      post.caption,
-      candidate.name,
-      chosenNames(post.id),
-    );
+    const note = placeNoteFromPost(post, candidate.name, chosenNames(post.id));
     if (note) place.note = note;
     custom.push(place);
     placeIds.push(id);

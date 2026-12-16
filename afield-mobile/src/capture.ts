@@ -182,10 +182,66 @@ export function normalizeExtraction(raw: unknown, mediaIds: string[]): Extractio
       kind: "screen",
       confidence,
       evidence: clip(r.evidence, 200) || undefined,
+      description: clip(r.description, 500) || undefined,
       mediaIds: ids.length ? [...new Set(ids)].slice(0, 10) : undefined,
     });
   }
   return { candidates: out, screenText: clip(data.screenText, 20000) };
+}
+// "#tag" list images (a hashtag line per place, its description on the next line):
+// each tag becomes a place candidate and the line(s) under it its description. Works on the
+// screen text alone, so it also helps when the extraction service skipped hashtags.
+const TAG_WORDS = new Set(
+  ("a an and at by de du in la le of on the to bar bars bay beach bakery bistro brewery cafe cafes coffee " +
+    "deli dining eatery espresso food garden gardens grill hall harbour harbor hotel house inn kitchen " +
+    "lane market museum noodle noodles oyster park pasta pizza pub restaurant rooftop room sandwich " +
+    "shop square st station street sushi tavern tea terrace wine wines club gallery tower point " +
+    "smalls sails lavender chubby cheeks paddington surry hills bondi manly newtown darlinghurst " +
+    "chippendale redfern sydney melbourne fitzroy collingwood carlton richmond shanghai copains " +
+    "nomad golden age little big old new blue red black white green").split(" "),
+);
+function splitTag(tag: string) {
+  const t = tag.toLowerCase();
+  if (/[A-Z].*[A-Z]/.test(tag.slice(1))) return tag.replace(/([a-z])([A-Z])/g, "$1 $2"); // CamelCase
+  // Fewest known words covering the whole tag; otherwise keep it as one word.
+  const best: (string[] | undefined)[] = [[]];
+  for (let i = 1; i <= t.length; i++)
+    for (let j = Math.max(0, i - 14); j < i; j++) {
+      const w = t.slice(j, i);
+      if (best[j] && TAG_WORDS.has(w) && (!best[i] || best[j]!.length + 1 < best[i]!.length)) best[i] = [...best[j]!, w];
+    }
+  const words = best[t.length];
+  const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+  if (!words || words.length < 2 || words.length > 5) return /^[a-z]/.test(tag) ? cap(tag) : tag;
+  const small = new Set(["a", "an", "and", "at", "by", "de", "du", "in", "la", "le", "of", "on", "the", "to"]);
+  return words.map((w, i) => (i && small.has(w) ? w : cap(w))).join(" ");
+}
+export function hashtagListCandidates(screenText: string): ExtractedCandidate[] {
+  const lines = (screenText || "")
+    .split("\n")
+    .map((l) => l.replace(/^\s*\[[^\]]{1,60}\]\s*/, "").trim())
+    .filter(Boolean);
+  const out: ExtractedCandidate[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^#([\p{L}\p{N}_'’.&-]{2,40})$/u);
+    if (!m) continue;
+    const desc: string[] = [];
+    for (let j = i + 1; j < lines.length && desc.length < 3 && !lines[j].startsWith("#"); j++) desc.push(lines[j]);
+    // Only a list: a tag with words under it. Hashtag clouds (#sydney #travel) are left alone.
+    if (!desc.length || desc.join(" ").length < 4) continue;
+    const name = splitTag(m[1].replace(/_/g, " "));
+    const k = placeKey(name);
+    if (k.length < 2 || out.some((c) => placeKey(c.name) === k)) continue;
+    out.push({
+      id: "candidate-" + stableId(k),
+      name,
+      kind: "screen",
+      confidence: "medium",
+      evidence: "#" + m[1],
+      description: desc.join("\n").slice(0, 500),
+    });
+  }
+  return out.length >= 2 ? out : [];
 }
 export type ExtractionOutcome =
   | { ok: true; result: ExtractionResult; at: string }
@@ -198,7 +254,13 @@ export function mergeExtraction(post: InspirationPost, outcome: ExtractionOutcom
   let capture: CaptureSource;
   if (outcome.ok) {
     const existing = new Set(post.candidates.map((c) => placeKey(c.name)));
-    const fresh = outcome.result.candidates.filter((c) => !existing.has(placeKey(c.name)));
+    const found = [...outcome.result.candidates];
+    for (const c of hashtagListCandidates(outcome.result.screenText)) {
+      const same = found.findIndex((f) => placeKey(f.name) === placeKey(c.name));
+      if (same < 0) found.push(c);
+      else if (!found[same].description) found[same] = { ...found[same], description: c.description };
+    }
+    const fresh = found.filter((c) => !existing.has(placeKey(c.name)));
     added = fresh.length;
     candidates = [...post.candidates, ...fresh];
     capture = {
@@ -282,7 +344,44 @@ export function validCandidate(c: any): boolean {
     ["mention", "caption", "manual", "screen"].includes(c.kind) &&
     ["high", "medium", "low"].includes(c.confidence) &&
     (c.evidence === undefined || typeof c.evidence === "string") &&
+    (c.description === undefined || typeof c.description === "string") &&
     (c.mediaIds === undefined ||
       (Array.isArray(c.mediaIds) && c.mediaIds.every((x: unknown) => typeof x === "string")))
   );
+}
+
+// Reels and other videos the app cannot read from a link: attach a screen recording or
+// screenshots to an already imported post, then read places from them like any capture.
+export function attachPostCapture(
+  trips: Trip[],
+  tripId: string,
+  postId: string,
+  picked: { kind: "screenshots" | "screen_recording"; media: CaptureMedia[]; videoDurationMs?: number },
+  now: string,
+) {
+  const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
+  const post = trip?.inspirations?.find((p) => p.id === postId);
+  if (!trip || !post) return { trips, ok: false, message: "게시물을 찾을 수 없어요.", post: undefined };
+  if (!picked.media.length) return { trips, ok: false, message: "고른 파일이 없어요.", post: undefined };
+  const before = post.capture?.media || [];
+  const media = [...before, ...picked.media.filter((m) => !before.some((b) => b.uri === m.uri))].slice(0, 40);
+  const next: InspirationPost = {
+    ...post,
+    capture: {
+      kind: post.capture?.kind === "screen_recording" || picked.kind === "screen_recording" ? "screen_recording" : "screenshots",
+      media,
+      note: post.capture?.note || "",
+      createdAt: post.capture?.createdAt || now,
+      videoDurationMs: picked.videoDurationMs ?? post.capture?.videoDurationMs,
+      extraction: { status: "not_requested" },
+    },
+  };
+  return {
+    ok: true,
+    message: `${picked.kind === "screen_recording" ? "화면 녹화" : "스크린샷"}을 게시물에 붙였어요.`,
+    post: next,
+    trips: trips.map((t) =>
+      t.id === tripId ? { ...t, inspirations: t.inspirations!.map((p) => (p.id === postId ? next : p)) } : t,
+    ),
+  };
 }
