@@ -5,6 +5,8 @@ import { lockReason } from "../../../../manualEditing";
 import { RouteTime } from "../../../../routeTimeUI";
 import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
+import { rememberVisit } from "../../../../footprints";
+import { localToday } from "../../../../planner";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
 import { routeMode, timedFlights } from "../../../../planner";
@@ -82,11 +84,21 @@ export default function Itinerary() {
   }, [selection]);
   const day = trip?.days.find((d) => d.date === selection) || trip?.days[0];
   const visits = trip && day ? dayVisits(trip, day) : null;
+  const footprintTitle =
+    day?.date === localToday() ? "오늘의 발자취" : "이날의 발자취";
+  function openFootprints() {
+    if (!day) return;
+    router.push({
+      pathname: "/trip/[tripId]/footprints",
+      params: { tripId, date: day.date },
+    });
+  }
   function toggleVisit(item: Entry) {
     if (!day) return;
     const r = setVisit(tripId, day.date, item.id, !item.visitedOn);
     if (r.ok) {
       editHaptic();
+      void rememberVisit(tripId, day.date, item.id, !item.visitedOn);
     } else setError(r.message);
   }
   const base =
@@ -1110,6 +1122,12 @@ export default function Itinerary() {
           }
         />
       )}
+      {!!visits?.done.length && (
+        <Action
+          title={`${footprintTitle} · 하트 도장 ${visits.done.length}개`}
+          onPress={openFootprints}
+        />
+      )}
       {!!visits?.places.length && (
         <Action
           title="하루 정리 · 다녀온 곳과 남은 곳"
@@ -1226,7 +1244,17 @@ export default function Itinerary() {
                 });
               }}
             />
-            <Action title="정리 마치기" onPress={() => setReviewDay(false)} />
+            <Action
+              title={
+                visits.done.length
+                  ? `정리 마치고 ${footprintTitle} 보기`
+                  : "정리 마치기"
+              }
+              onPress={() => {
+                setReviewDay(false);
+                if (visits.done.length) openFootprints();
+              }}
+            />
           </View>
         )}
       </Sheet>

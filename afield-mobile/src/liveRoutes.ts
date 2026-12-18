@@ -272,6 +272,11 @@ async function locateAll(queries: string[], signal?: AbortSignal) {
       if (Number.isFinite(v?.lat) && Number.isFinite(v?.lng)) located.set(q, { lat: v.lat, lng: v.lng });
   }
 }
+// Coordinates for a few addresses (e.g. the day's visited places on the footprints map).
+export async function locatePlaces(queries: string[], signal?: AbortSignal): Promise<Map<string, LatLng>> {
+  await locateAll(queries, signal);
+  return new Map(queries.filter((q) => located.has(q)).map((q) => [q, located.get(q)!] as [string, LatLng]));
+}
 const legCache = new Map<string, RouteFact>();
 export async function liveLeg(
   from: string,
