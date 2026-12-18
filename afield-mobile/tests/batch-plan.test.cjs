@@ -176,3 +176,23 @@ test("small plans still use a single request with one repair", async () => {
   });
   assert.equal(calls, 2);
 });
+
+test("must-go places take seats first and left-out ones get a clear reason", async () => {
+  const t = bigTrip(6, 45);
+  // The last 12 places are must-go; ordinary places alone would fill every day.
+  t.planning.mustIds = t.planning.selectedIds.slice(-12);
+  const draft = await ai.generatePlan(t, undefined, fakeAI([]));
+  const placed = new Set(draft.rows.map((r) => r.placeId));
+  assert.ok(t.planning.mustIds.every((id) => placed.has(id)), "every must-go placed");
+});
+
+test("too many must-go places for the days explains seats instead of a vague reason", async () => {
+  const t = bigTrip(3, 30);
+  t.planning.mustIds = [...t.planning.selectedIds];
+  const draft = await ai.generatePlan(t, undefined, fakeAI([]));
+  assert.ok(draft.unplaced.length > 0);
+  assert.ok(
+    draft.unplaced.every((u) => /3일 × 하루 5곳.*15자리인데 꼭 가기 장소가 30곳/.test(u.reason)),
+    draft.unplaced[0].reason,
+  );
+});

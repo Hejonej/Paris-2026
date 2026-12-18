@@ -138,7 +138,10 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
       durations: {},
       notes: c.notes,
     },
-    places: places.map((p) => ({
+    places: [
+      ...places.filter((p) => c.mustIds.includes(p.id)),
+      ...places.filter((p) => !c.mustIds.includes(p.id)),
+    ].map((p) => ({
       id: p.id,
       placeId: p.id,
       name: p.name,
@@ -649,7 +652,141 @@ async function planPass(
     return initial;
   }
 }
+const toSuggestion = (r: PlanRow) => ({
+  type: "ADD",
+  placeId: r.placeId,
+  date: r.date,
+  time: r.time,
+  reason: r.reason,
+});
+// The app, not the AI, guarantees must-go first: an unplaced must-go takes the seat of an
+// ordinary place on a day in its city when the same time still passes every check.
+function promoteMusts(
+  trip: Trip,
+  draft: PlanDraft,
+  routeContext?: RouteContext,
+): PlanDraft {
+  const c = trip.planning!;
+  const waiting = draft.unplaced.filter((u) => c.mustIds.includes(u.id));
+  if (!waiting.length) return draft;
+  const pool = new Map(readyPlaces(trip).map((p) => [p.id, p]));
+  let rows = [...draft.rows];
+  let swapped = 0;
+  for (const u of waiting) {
+    const p = pool.get(u.id);
+    if (!p) continue;
+    const city = cityOfPlace(trip, u.id);
+    const meal = inferActivity(p.name, p.category) === "meal";
+    const seats = rows
+      .filter(
+        (r) =>
+          r.placeId &&
+          !c.mustIds.includes(r.placeId) &&
+          (r.tag === "meal") === meal &&
+          datesMatchCity(trip, [r.date], city),
+      )
+      .reverse();
+    for (const seat of seats) {
+      const trial = decodePlan(
+        trip,
+        {
+          suggestions: [
+            ...rows.filter((r) => r !== seat).map(toSuggestion),
+            {
+              type: "ADD",
+              placeId: u.id,
+              date: seat.date,
+              time: seat.time,
+              reason: "꼭 가기 장소라 일반 장소보다 먼저 넣었어요.",
+            },
+          ],
+        },
+        routeContext,
+      );
+      if (
+        trial.rows.length === rows.length &&
+        trial.rows.some((r) => r.placeId === u.id)
+      ) {
+        rows = trial.rows;
+        swapped++;
+        break;
+      }
+    }
+  }
+  if (!swapped) return draft;
+  const out = decodePlan(trip, { suggestions: rows.map(toSuggestion) }, routeContext);
+  const before = new Map(draft.unplaced.map((u) => [u.id, u.reason]));
+  out.unplaced = out.unplaced.map((u) => ({
+    ...u,
+    reason:
+      before.get(u.id) ||
+      "꼭 가기 장소에 자리를 양보했어요. 다른 날에 다시 넣어 볼게요.",
+  }));
+  out.issues = [
+    `꼭 가기 장소 ${swapped}곳을 넣으려고 일반 장소 ${swapped}곳을 뺐어요.`,
+    ...draft.issues,
+  ];
+  return out;
+}
 export type PlanProgress = { done: number; total: number };
+const PACE_NAME = { relaxed: "여유롭게", balanced: "적당히", active: "알차게" } as const;
+export function paceVisits(pace: string) {
+  return ({ relaxed: 3, balanced: 5, active: 7 } as Record<string, number>)[pace] || 5;
+}
+// Plain reasons for places left out, by city: how many days, how many seats, how many must-go.
+export function explainUnplaced(trip: Trip, draft: PlanDraft): PlanDraft {
+  const c = trip.planning!;
+  if (!draft.unplaced.length) return draft;
+  const dates = trip.days
+    .map((d) => d.date)
+    .filter((d) => d >= localToday() && d >= (c.rangeStart || trip.start) && d <= (c.rangeEnd || trip.end));
+  const perDay = paceVisits(c.pace);
+  const pace = PACE_NAME[c.pace as keyof typeof PACE_NAME] || c.pace;
+  const unplacedIds = new Set(draft.unplaced.map((p) => p.id));
+  const selected = readyPlaces(trip).filter((p) => c.selectedIds.includes(p.id));
+  const info = new Map<string, { days: number; musts: number; placed: number; meals: number }>();
+  const stat = (city: string) => {
+    if (!info.has(city)) {
+      const days = dates.filter((d) => citiesOn(trip, d).some((x) => x.city === city)).length;
+      const inCity = (id: string) => cityOfPlace(trip, id) === city;
+      info.set(city, {
+        days,
+        musts: selected.filter((p) => c.mustIds.includes(p.id) && inCity(p.id)).length,
+        placed: draft.rows.filter((r) => r.placeId && inCity(r.placeId)).length,
+        meals: draft.rows.filter((r) => r.tag === "meal" && r.placeId && inCity(r.placeId)).length,
+      });
+    }
+    return info.get(city)!;
+  };
+  return {
+    ...draft,
+    unplaced: draft.unplaced.map((u) => {
+      const p = selected.find((x) => x.id === u.id);
+      const city = cityOfPlace(trip, u.id);
+      if (!p || !city) return u;
+      const s = stat(city);
+      if (!s.days) return u;
+      const seats = s.days * perDay;
+      const must = c.mustIds.includes(u.id);
+      let reason = u.reason;
+      if (inferActivity(p.name, p.category) === "meal" && s.meals >= s.days * 2)
+        reason = `식당은 점심·저녁 시간에만 넣어요. ${city} ${s.days}일의 식사 자리 ${s.days * 2}개가 다른 식당으로 찼어요.`;
+      else if (must && s.musts > seats)
+        reason = `${city}에 머무는 ${s.days}일 × 하루 ${perDay}곳(여행 속도 '${pace}') = ${seats}자리인데 꼭 가기 장소가 ${s.musts}곳이라 다 넣지 못했어요.${c.pace !== "active" ? " 여행 속도를 '알차게'로 바꾸면 하루 7곳까지 넣어요." : ""}`;
+      else if (s.placed >= seats)
+        reason = `${city}에 머무는 ${s.days}일이 하루 ${perDay}곳(여행 속도 '${pace}')으로 다 찼어요. 꼭 가기 장소를 먼저 넣었어요.`;
+      else if (must)
+        reason = `${city} 일정의 빈 시간(숙소·항공편·식사 사이)과 이동 시간을 맞춰 보니, 일반 장소와 바꿔 봐도 들어갈 자리가 없었어요.${/AI|양보/.test(u.reason) ? "" : ` (${u.reason})`}`;
+      return { ...u, reason };
+    }),
+    issues: unplacedIds.size
+      ? [
+          ...draft.issues,
+          `넣지 못한 장소 ${unplacedIds.size}곳 중 꼭 가기 ${draft.unplaced.filter((u) => c.mustIds.includes(u.id)).length}곳이에요. 꼭 가기 장소는 항상 먼저 자리를 잡아요.`,
+        ]
+      : draft.issues,
+  };
+}
 export async function generatePlan(
   trip: Trip,
   signal?: AbortSignal,
@@ -658,6 +795,16 @@ export async function generatePlan(
   onProgress?: (p: PlanProgress) => void,
 ) {
   const payload = buildPlanRequest(trip, routeContext);
+  return explainUnplaced(trip, await generateDraft(trip, payload, signal, fetcher, routeContext, onProgress));
+}
+async function generateDraft(
+  trip: Trip,
+  payload: ReturnType<typeof buildPlanRequest>,
+  signal: AbortSignal | undefined,
+  fetcher: typeof fetch,
+  routeContext: RouteContext | undefined,
+  onProgress?: (p: PlanProgress) => void,
+): Promise<PlanDraft> {
   if (
     payload.places.length <= SINGLE_PLAN_PLACES &&
     wireSize(payload) <= SINGLE_PLAN_SIZE
@@ -665,7 +812,7 @@ export async function generatePlan(
     const draft = await withDeadline(signal, (s) =>
       planPass(trip, payload, s, fetcher, routeContext, true),
     );
-    return finishDraft(trip, draft, routeContext);
+    return promoteMusts(trip, finishDraft(trip, draft, routeContext), routeContext);
   }
   // Each piece already got the local route check; the whole trip is only re-validated here.
   return batchedPlan(trip, signal, fetcher, routeContext, onProgress);
@@ -696,9 +843,20 @@ async function batchedPlan(
       .filter((id) => !placed.has(id) && !own.includes(id))
       .filter((id) => datesMatchCity(trip, dates, cityOfPlace(trip, id)))
       .sort((a, b) => Number(c.mustIds.includes(b)) - Number(c.mustIds.includes(a)))
-      .slice(0, CARRY_MAX);
+      .filter((id, i) => c.mustIds.includes(id) || i < CARRY_MAX);
     carry = carry.filter((id) => !carried.includes(id));
-    let ids = [...own, ...carried];
+    // Must-go places take the day's seats first; extra ordinary places wait for a later piece.
+    const isMust = (id: string) => c.mustIds.includes(id);
+    const ordered = [
+      ...own.filter(isMust),
+      ...carried.filter(isMust),
+      ...own.filter((id) => !isMust(id)),
+      ...carried.filter((id) => !isMust(id)),
+    ];
+    const seats = dates.length * paceVisits(c.pace) + 4;
+    const extra = ordered.slice(seats).filter((id) => !isMust(id));
+    carry.push(...extra);
+    let ids = ordered.filter((id) => !extra.includes(id));
     const make = (list: string[]) => {
       const t: Trip = {
         ...trip,
@@ -733,13 +891,13 @@ async function batchedPlan(
       req = make(ids);
     }
     try {
-      const draft = finishDraft(
+      const draft = promoteMusts(req.t, finishDraft(
         req.t,
         await withDeadline(signal, (s) =>
           planPass(req.t, req.body, s, fetcher, req.rc, false),
         ),
         req.rc,
-      );
+      ), req.rc);
       rows.push(...draft.rows);
       for (const p of draft.unplaced) {
         reasons.set(p.id, p.reason);
