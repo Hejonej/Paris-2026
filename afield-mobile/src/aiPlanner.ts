@@ -423,8 +423,12 @@ export function decodePlan(
       .map((p) => ({
         id: p.id,
         name: p.name,
-        reason: c.mustIds.includes(p.id)
-          ? "필수 장소가 빠졌어요. 조건을 조정하고 다시 제안받아 주세요."
+        reason: !datesMatchCity(
+          trip,
+          checked.bases.map((b) => b.date),
+          cityOfPlace(trip, p.id),
+        )
+          ? `제안 기간 안에 ${cityOfPlace(trip, p.id)}에 머무는 날이 없어요. 그 도시 날짜를 기간에 넣으면 다시 넣어 볼게요.`
           : checked.issues
               .find((issue) => issue.startsWith(p.name + ":"))
               ?.slice(p.name.length + 1)
