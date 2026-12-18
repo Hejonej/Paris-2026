@@ -82,8 +82,12 @@ export type PlanRow = {
   placeId?: string;
   reason: string;
   tag: ActivityTag;
+  // Changed by the traveler in the review chat: kept as asked, without the generator's checks.
+  edited?: boolean;
 };
 export type PlanDraft = {
+  // Meal/rest slots the traveler removed or replaced in the review chat.
+  hiddenAnchors?: string[];
   visitTiming?: "flexible";
   pendingTransfers?: PendingTransfer[];
   routeContext?: RouteContext;
@@ -958,6 +962,15 @@ export function applyDraft(
   )
     return fail("적용할 장소를 다시 선택해 주세요.");
   let rows = draft.rows.filter((r) => selected.includes(r.id));
+  const tripDates = new Set(trip.days.map((d) => d.date));
+  const edited = rows.filter((r) => r.edited);
+  if (
+    edited.some(
+      (r) => !tripDates.has(r.date) || !Number.isFinite(minutes(r.time)),
+    )
+  )
+    return fail("대화로 바꾼 일정의 날짜·시간을 확인해 주세요.");
+  rows = rows.filter((r) => !r.edited);
   const checked = validateRows(trip, c, rows, draft.routeContext);
   if (
     checked.accepted.length !== rows.length ||
@@ -980,7 +993,8 @@ export function applyDraft(
       "대중교통 시간이 미확인인 구간을 확인하고 임시 일정 적용에 동의해 주세요.",
     );
   const pendingIds = new Set(pending.flatMap((p) => p.rowIds));
-  rows = checked.accepted;
+  rows = [...checked.accepted, ...edited];
+  const hiddenAnchors = new Set(draft.hiddenAnchors || []);
   const plannedIds = new Set(
     trip.days.flatMap((d) =>
       d.items.map((e) => e.placeId || e.location?.placeId),
@@ -998,6 +1012,7 @@ export function applyDraft(
     .flatMap((b) => b.anchors)
     .filter(
       (a) =>
+        !hiddenAnchors.has(a.id) &&
         !rows.some(
           (r) =>
             r.date === a.date &&
@@ -1021,7 +1036,7 @@ export function applyDraft(
               id: `ai-${draft.id}-${r.id}`,
               name: r.name,
               time: r.time,
-              ...(r.kind !== "place" && r.duration > 0
+              ...((r.kind !== "place" || r.edited) && r.duration > 0
                 ? { durationMinutes: r.duration }
                 : {}),
               origin: "ai",
@@ -1139,6 +1154,9 @@ export function validDraft(x: unknown): x is PlanDraft {
             p.rowIds.every((id) => typeof id === "string"),
         ))) &&
     (d.routeContext === undefined || validRouteContext(d.routeContext)) &&
+    (d.hiddenAnchors === undefined ||
+      (Array.isArray(d.hiddenAnchors) &&
+        d.hiddenAnchors.every((v) => typeof v === "string"))) &&
     [d.id, d.generatedAt, d.baseSnapshot].every((v) => typeof v === "string") &&
     Array.isArray(d.rows) &&
     d.rows.length <= 100 &&

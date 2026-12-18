@@ -17,6 +17,8 @@ import { toggleSkip } from "../../../overview";
 import { segmentRanges, segmentSelection } from "../../../segmentPick";
 import { placeCity } from "../../../tripCity";
 import { StaysByCity } from "../../../staysUI";
+import { PlanChat } from "../../../planChatUI";
+import { visibleAnchors } from "../../../planChat";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   View,
@@ -292,7 +294,7 @@ export default function Plan() {
   if (review && draft) {
     const stale = planningSnapshot(trip) !== draft.baseSnapshot;
     const chosen = draft.rows.filter((r) => selected.has(r.id));
-    const anchors = draft.anchors.filter(
+    const anchors = visibleAnchors(draft).filter(
       (a) =>
         !chosen.some(
           (r) =>
@@ -307,8 +309,13 @@ export default function Plan() {
         ? collectPendingTransfers(
             trip,
             trip.planning,
-            chosen,
-            validateRows(trip, trip.planning, chosen, draft.routeContext).bases,
+            chosen.filter((r) => !r.edited),
+            validateRows(
+              trip,
+              trip.planning,
+              chosen.filter((r) => !r.edited),
+              draft.routeContext,
+            ).bases,
             draft.routeContext,
           )
         : [];
@@ -489,6 +496,17 @@ export default function Plan() {
           일정만 추가합니다.
         </P>
         {context}
+        <PlanChat
+          trip={trip}
+          draft={draft}
+          selected={[...selected]}
+          onChange={(next, picked) => {
+            const r = store.saveDraft(tripId, next);
+            if (!r.ok) return false;
+            setSelected(new Set(picked));
+            return true;
+          }}
+        />
         {missingMust && (
           <Text
             accessibilityRole="alert"
@@ -571,6 +589,7 @@ export default function Plan() {
                           }}
                         >
                           {mustIds.includes(row.placeId!) ? "꼭 가기 · " : ""}
+                          {row.edited ? "대화로 바꿈 · " : ""}
                           {row.reason}
                         </Text>
                       </Pressable>
