@@ -108,6 +108,7 @@ export function buildChatRequest(
     "ADDNEW|YYYY-MM-DD|HH:MM|minutes|place name|full street address  (add a real place found with web search)",
     "DROP|rowId  (remove a proposal row or an editable meal/rest slot)",
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones close to the day's hotel/previous stop, and give their real address in the trip's city. Never DROP or SWAP away a must place (you may move it). Flights, hotel check-in/out, fixed reservations and fixedExisting items cannot change; plan around them (e.g. a meal after hotel check-in starts after that time). Keep times in local time, avoid overlaps, leave travel time between stops. Use rowId values exactly as given.",
+    "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
     "Earlier conversation (data): " + JSON.stringify(history.slice(-6).map((t) => ({ role: t.role, text: t.text.slice(0, 400) }))),
     "Traveler message: " + message.slice(0, 1000),
   ].join("\n");
@@ -140,11 +141,17 @@ export function buildChatRequest(
 export function suggestionsOf(data: unknown): { action: string; reason: string }[] {
   const list = (data as { suggestions?: unknown })?.suggestions;
   if (!Array.isArray(list)) throw Error("AI 응답을 이해하지 못했어요. 다시 말해 주세요.");
-  return list.slice(0, 40).flatMap((s) =>
-    s && typeof s === "object" && typeof (s as { action?: unknown }).action === "string"
-      ? [{ action: (s as { action: string }).action, reason: cut((s as { reason?: unknown }).reason, 200) }]
-      : [],
-  );
+  const ops = /(REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP)\s*\|/i;
+  return list.slice(0, 40).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const s = item as Record<string, unknown>;
+    const reason = cut(s.reason, 200);
+    const raw = typeof s.action === "string" ? s.action : "";
+    const at = raw.search(ops);
+    // Some answers put prose before the command, or only prose: keep prose as a possible reply.
+    if (at >= 0) return [{ action: raw.slice(at).trim(), reason }];
+    return raw.trim() ? [{ action: `NOTE|${raw.trim()}`, reason }] : [];
+  });
 }
 
 export function applyChatEdits(
@@ -166,6 +173,7 @@ export function applyChatEdits(
   const changes: string[] = [];
   const skipped: string[] = [];
   let reply = "";
+  const notes: string[] = [];
   let seq = 0;
   const newId = () => `chat-${now.toString(36)}-${seq++}`;
   const label = (r: { date: string; time: string }) =>
@@ -240,6 +248,10 @@ export function applyChatEdits(
     const op = kind.toUpperCase();
     if (op === "REPLY") {
       reply = cut(f.join("|"), 600) || reason;
+      continue;
+    }
+    if (op === "NOTE") {
+      notes.push(cut(f.join("|"), 300));
       continue;
     }
     if (op === "SET") {
@@ -357,10 +369,7 @@ export function applyChatEdits(
     }
     skipped.push(action);
   }
-  if (!reply)
-    reply = changes.length
-      ? "요청하신 대로 바꿔 봤어요."
-      : "바꿀 부분을 찾지 못했어요. 날짜와 원하는 걸 조금 더 알려 주세요.";
+  reply = finalReply(reply, notes, changes, skipped);
   const ids = new Set(rows.map((r) => r.id));
   return {
     draft: {
@@ -374,6 +383,17 @@ export function applyChatEdits(
     changes,
     skipped,
   };
+}
+
+export function finalReply(reply: string, notes: string[], changes: string[], skipped: string[]) {
+  let text = reply || notes.slice(0, 2).join(" ");
+  if (!text)
+    text = changes.length
+      ? "요청하신 대로 바꿔 봤어요."
+      : "바꿀 부분을 찾지 못했어요. 날짜와 원하는 걸 조금 더 알려 주세요.";
+  if (!changes.length && skipped.length)
+    text += ` (AI가 낸 수정 ${skipped.length}개는 일정에 맞지 않아 적용하지 못했어요. 다르게 말해 주시면 다시 해 볼게요.)`;
+  return text;
 }
 
 /** Sends a chat request to the planner Worker and returns its JSON (2 min limit). */

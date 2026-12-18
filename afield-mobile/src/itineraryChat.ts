@@ -6,7 +6,7 @@ import { readyPlaces, minutes, localToday } from "./planner";
 import { inferActivity } from "./activities";
 import { lockReason } from "./manualEditing";
 import { reservedMinutes } from "./visitTiming";
-import { cut, postChat, suggestionsOf, type ChatTurn } from "./planChat";
+import { cut, finalReply, postChat, suggestionsOf, type ChatTurn } from "./planChat";
 
 export type ItineraryChatResult = {
   days: Day[];
@@ -67,6 +67,7 @@ export function buildItineraryChatRequest(
     "ADDNEW|YYYY-MM-DD|HH:MM|minutes|place name|full street address  (add a real place found with web search)",
     "DROP|entryId  (remove a stop)",
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Items with `locked` cannot be dropped or swapped; only locked \"꼭 갈 곳 보호\" items may be moved. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
+    "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
     "Earlier conversation (data): " + JSON.stringify(history.slice(-6).map((t) => ({ role: t.role, text: t.text.slice(0, 400) }))),
     "Traveler message: " + message.slice(0, 1000),
   ].join("\n");
@@ -109,6 +110,7 @@ export function applyItineraryChat(
   const changes: string[] = [];
   const skipped: string[] = [];
   let reply = "";
+  const notes: string[] = [];
   let seq = 0;
   const label = (date: string, time: string) =>
     `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${time}`;
@@ -167,6 +169,10 @@ export function applyItineraryChat(
     const op = kind.toUpperCase();
     if (op === "REPLY") {
       reply = cut(f.join("|"), 600) || reason;
+      continue;
+    }
+    if (op === "NOTE") {
+      notes.push(cut(f.join("|"), 300));
       continue;
     }
     if (op === "SET") {
@@ -230,10 +236,7 @@ export function applyItineraryChat(
     }
     skipped.push(action);
   }
-  if (!reply)
-    reply = changes.length
-      ? "말씀하신 대로 바꿔 봤어요."
-      : "바꿀 부분을 찾지 못했어요. 날짜와 원하는 걸 조금 더 알려 주세요.";
+  reply = finalReply(reply, notes, changes, skipped);
   return { days, reply, changes, skipped };
 }
 

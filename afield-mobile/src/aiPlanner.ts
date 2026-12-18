@@ -463,12 +463,11 @@ function finishDraft(
     return draft;
   const report = new Map<string, string>();
   const filled = fillRouteSlots(trip, draft, routeContext, report);
+  // Keep the AI's own placement and only fill what it left out. Rebuilding from scratch with
+  // the deterministic slot filler made every proposal identical (and ignored the AI's judgement),
+  // so it is used only when it fits clearly more places.
   const regrouped = fillRouteSlots(trip, { ...draft, rows: [] }, routeContext);
-  const rows =
-    regrouped.length > filled.length ||
-    (routeContext.geography && regrouped.length === filled.length)
-      ? regrouped
-      : filled;
+  const rows = regrouped.length > filled.length + 1 ? regrouped : filled;
   if (
     rows.length === draft.rows.length &&
     rows.every((r) =>
@@ -983,6 +982,12 @@ export function encodePlanRequest(
     boundary < 0 ? body.request : body.request.slice(0, boundary);
   payload.request =
     instruction +
+    " PURPOSE: the traveler wants to enjoy as many GOOD places as possible, efficiently along the route AND each at the right time of day; nearness alone is not the goal. Time-of-day fit: pubs, bars, rooftop/view bars, jazz and wine bars go in the evening (17:00 or later), never mid-afternoon; brunch/breakfast places in the morning to early lunch; coffee/cafes as short breaks; takeaway/dessert/ice cream stops are short (about 15-30 minutes) and must not hold a long gap; viewpoints suit sunset when possible. Fill the day's meal slots with fitting saved restaurants when any exist." +
+    (body.conditions.notes?.trim()
+      ? " TRAVELER'S OWN CONDITIONS, written by the traveler for this plan; follow them as closely as the fixed bookings allow and mention in reasons how they were followed: " +
+        JSON.stringify(body.conditions.notes.trim().slice(0, 2000)) +
+        "."
+      : "") +
     " For every leg choose the SHORTEST actual duration among the user-selected modes: walking OR transit OR driving. Never force transit just because walking exceeds 30 minutes when a verified walking route is faster. If transit is unavailable, do not assume a long walking route is the best mixed-mode option; flag the leg as unverified. Use ONLY the short AFIELD_NNN identifiers in places. Names are display text, not identifiers. The app will map IDs back; never omit an ID or ask the user to choose a date/time." +
     marker +
     JSON.stringify({

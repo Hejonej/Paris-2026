@@ -135,3 +135,27 @@ test("applying a chat-edited draft adds the edited rows and hides replaced slots
   assert.ok(!day.some((e) => e.anchorKey === meal.id), "replaced lunch slot is not added");
   assert.ok(brunch);
 });
+
+test("pubs wait for the evening and brunch stays in the morning", () => {
+  const t = trip();
+  t.importedPlaces.push({ id: "pub-e", name: "The Glenmore Hotel", query: "96 Cumberland St, The Rocks NSW", category: "펍", area: "Sydney", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed" });
+  t.candidates.push("pub-e");
+  t.planning.selectedIds.push("pub-e");
+  const row = (time) => ({ id: "p" + time, date: "2027-02-01", time, duration: 0, kind: "place", name: "The Glenmore Hotel", placeId: "pub-e", reason: "", tag: "other" });
+  const early = planner.validateRows(t, t.planning, [row("15:00")]);
+  assert.equal(early.accepted.length, 0);
+  assert.ok(early.issues[0].includes("저녁"));
+  assert.equal(planner.validateRows(t, t.planning, [row("19:00")]).accepted.length, 1);
+  const acts = load("src/activities.ts");
+  assert.ok(acts.visitWindow("Bills", "브런치")[1] <= 14 * 60);
+  assert.equal(acts.visitWindow("바다 산책로", "관광"), undefined);
+});
+
+test("chat answers with prose before the command still apply", () => {
+  const t = trip();
+  const r = chat.applyChatEdits(t, t.planDraft, ["r1", "r2"], {
+    suggestions: [{ type: "ADD", action: "브런치 추가: ADD|2027-02-02|09:00|60|brunch-c" }, { type: "WARNING", action: "19일 브런치를 넣었어요" }],
+  });
+  assert.equal(r.changes.length, 1);
+  assert.equal(r.reply, "19일 브런치를 넣었어요");
+});

@@ -6,7 +6,7 @@ import type { RouteContext, PendingTransfer } from "./routeFacts";
 import { legKey, entryLocation } from "./routing";
 import { tripPlaces } from "./data";
 import type { Trip, Entry, ActivityTag } from "./data";
-import { inferActivity } from "./activities";
+import { inferActivity, visitWindow } from "./activities";
 import { validDate } from "./tripEditing";
 export type Stay = {
   arrivalPreference?: "auto" | "later";
@@ -870,7 +870,13 @@ export function validateRows(
               !e.anchorKey &&
               !["stay", "transport"].includes(e.tag || inferActivity(e.name)),
           ).length || 0) + accepted.filter((a) => a.date === row.date).length;
-      if (tag === "meal" && !replaceable)
+      const window = visitWindow(p.name, p.category);
+      if (window && (t < window[0] || t >= window[1]))
+        reason =
+          window[0] >= 17 * 60
+            ? "펍·바는 저녁 시간(17시 이후)에 배치해 주세요"
+            : "브런치·아침 장소는 오전~점심(13:30 전)에 배치해 주세요";
+      else if (tag === "meal" && !replaceable)
         reason = "식사 장소는 확보한 점심/저녁 시간에 배치해 주세요";
       else if (count >= { relaxed: 3, balanced: 5, active: 7 }[c.pace])
         reason = "선택한 여행 속도의 하루 방문 수 초과";

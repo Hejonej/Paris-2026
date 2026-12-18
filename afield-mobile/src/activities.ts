@@ -18,6 +18,19 @@ export const activityLabels: Record<ActivityTag, string> = {
   transport: "이동",
   other: "기타",
 };
+// Hours of the day a kind of place makes sense to visit (minutes from midnight), or undefined.
+// Pubs and bars belong to the evening; brunch and breakfast places to the morning.
+export function visitWindow(name: string, category = ""): [number, number] | undefined {
+  const text = `${name} ${category}`;
+  if (
+    /펍|\bpub\b|\bbars?\b|와인 ?바|칵테일|루프탑 ?바|재즈 ?바|(^|[\s·/,])바($|[\s·/,])|cocktail|wine bar|jazz|brewery|브루어리|tavern|izakaya|이자카야|nightclub|speakeasy/i.test(
+      text,
+    )
+  )
+    return [17 * 60, 24 * 60];
+  if (/브런치|brunch|breakfast|조식|아침 ?식사/i.test(text)) return [7 * 60, 13 * 60 + 30];
+  return undefined;
+}
 export function inferActivity(name: string, category = ""): ActivityTag {
   const classify = (text: string): ActivityTag | undefined => {
     if (/쇼핑|구매|shopping/i.test(text)) return "shopping";
