@@ -134,6 +134,7 @@ export default function Plan() {
     return () => navigation.setOptions({ headerLeft: undefined });
   }, [step, review, navigation]);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [feedbackKey, setFeedbackKey] = useState(0);
   const [error, setError] = useState("");
   const [reasonRow, setReasonRow] = useState<PlanRow | null>(null);
@@ -219,6 +220,7 @@ export default function Plan() {
         controller.current.signal,
         fetch,
         routes,
+        setProgress,
       );
       const saved = store.saveDraft(tripId, proposal);
       if (!saved.ok) setError(saved.message);
@@ -235,6 +237,7 @@ export default function Plan() {
     } finally {
       running.current = false;
       setBusy(false);
+      setProgress(null);
       setFeedbackKey((v) => v + 1);
     }
   }
@@ -882,6 +885,11 @@ export default function Plan() {
             Google에서 이동 시간을 조회하고 {active.length}곳의 방문 날짜와
             시간을 정하고 있어요. 기존 일정은 그대로 유지해요.
           </P>
+          {progress && progress.total > 1 && (
+            <P>
+              장소가 많아 며칠씩 나눠 짜고 있어요 ({Math.min(progress.done + 1, progress.total)}/{progress.total} 구간). 구간마다 30초 정도 걸릴 수 있어요.
+            </P>
+          )}
           <Action
             title="제안 생성 취소"
             tone="link"

@@ -17,6 +17,13 @@ import {
   localToday,
 } from "./planner";
 import type { PlanDraft, PlanRow } from "./planner";
+import {
+  planBatches,
+  batchRouteContext,
+  cityOfPlace,
+  datesMatchCity,
+  CARRY_MAX,
+} from "./planBatches";
 export const PLAN_ENDPOINT =
   "https://travel-ai.luckyjungheywon.workers.dev/plan";
 export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
@@ -209,10 +216,6 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
           "Choose only among allowed modes; actual routes and durations are unverified.",
       },
     });
-  if (JSON.stringify(payload).length > 200000)
-    throw Error(
-      "한 번에 보낼 여행 조건이 많아요. 이번에 제안받을 기간이나 장소 수를 줄여 주세요.",
-    );
   return payload;
 }
 export function decodePlan(
@@ -434,172 +437,111 @@ export function decodePlan(
       })),
   };
 }
-export async function generatePlan(
+export const PLAN_PAYLOAD_LIMIT = 200000;
+// Above these, the trip is planned in a few days at a time (see planBatches.ts).
+export const SINGLE_PLAN_PLACES = 30;
+export const SINGLE_PLAN_SIZE = 120000;
+const BATCH_NOTICE_PREFIX = "장소와 날짜가 많아";
+const BATCH_NOTICE = (n: number) =>
+  `${BATCH_NOTICE_PREFIX} ${n}개 구간으로 나눠 차례로 일정을 짰어요. 앞 구간에서 못 넣은 장소는 다음 구간에서 다시 시도했어요.`;
+function wireSize(body: ReturnType<typeof buildPlanRequest>) {
+  return JSON.stringify(encodePlanRequest(body).payload).length;
+}
+function finishDraft(
   trip: Trip,
-  signal?: AbortSignal,
-  fetcher: typeof fetch = fetch,
+  draft: PlanDraft,
   routeContext?: RouteContext,
-) {
-  const payload = buildPlanRequest(trip, routeContext);
-  function finish(draft: PlanDraft) {
-    if (!routeContext || (!draft.unplaced.length && !routeContext.geography))
-      return draft;
-    const report = new Map<string, string>();
-    const filled = fillRouteSlots(trip, draft, routeContext, report);
-    const regrouped = fillRouteSlots(
-      trip,
-      { ...draft, rows: [] },
-      routeContext,
-    );
-    const rows =
-      regrouped.length > filled.length ||
-      (routeContext.geography && regrouped.length === filled.length)
-        ? regrouped
-        : filled;
-    if (
-      rows.length === draft.rows.length &&
-      rows.every((r) =>
-        draft.rows.some(
-          (d) =>
-            d.placeId === r.placeId && d.date === r.date && d.time === r.time,
-        ),
-      )
-    ) {
-      return {
-        ...draft,
-        unplaced: draft.unplaced.map((p) => ({
-          ...p,
-          reason: report.get(p.id) || p.reason,
-        })),
-      };
-    }
-    const completed = decodePlan(
-      trip,
-      {
-        suggestions: rows.map((r) => ({
-          type: "ADD",
-          placeId: r.placeId,
-          date: r.date,
-          time: r.time,
-          reason: r.reason,
-        })),
-      },
-      routeContext,
-    );
-    completed.unplaced = completed.unplaced.map((p) => ({
-      ...p,
-      reason: report.get(p.id) || p.reason,
-    }));
-    completed.issues.unshift(
-      "AI 응답에서 미배치된 장소와 방문 순서를 위치 그룹·빈 시간 기준으로 다시 검토했어요. 미확인 교통시간은 실제 조회값으로 취급하지 않으며 기존 일정은 그대로예요.",
-    );
-    return completed;
+): PlanDraft {
+  if (!routeContext || (!draft.unplaced.length && !routeContext.geography))
+    return draft;
+  const report = new Map<string, string>();
+  const filled = fillRouteSlots(trip, draft, routeContext, report);
+  const regrouped = fillRouteSlots(trip, { ...draft, rows: [] }, routeContext);
+  const rows =
+    regrouped.length > filled.length ||
+    (routeContext.geography && regrouped.length === filled.length)
+      ? regrouped
+      : filled;
+  if (
+    rows.length === draft.rows.length &&
+    rows.every((r) =>
+      draft.rows.some(
+        (d) =>
+          d.placeId === r.placeId && d.date === r.date && d.time === r.time,
+      ),
+    )
+  ) {
+    return {
+      ...draft,
+      unplaced: draft.unplaced.map((p) => ({
+        ...p,
+        reason: report.get(p.id) || p.reason,
+      })),
+    };
   }
+  const completed = decodePlan(
+    trip,
+    {
+      suggestions: rows.map((r) => ({
+        type: "ADD",
+        placeId: r.placeId,
+        date: r.date,
+        time: r.time,
+        reason: r.reason,
+      })),
+    },
+    routeContext,
+  );
+  completed.unplaced = completed.unplaced.map((p) => ({
+    ...p,
+    reason: report.get(p.id) || p.reason,
+  }));
+  completed.issues = [
+    ...draft.issues.filter((i) => i.startsWith(BATCH_NOTICE_PREFIX)),
+    "AI 응답에서 미배치된 장소와 방문 순서를 위치 그룹·빈 시간 기준으로 다시 검토했어요. 미확인 교통시간은 실제 조회값으로 취급하지 않으며 기존 일정은 그대로예요.",
+    ...completed.issues,
+  ];
+  return completed;
+}
+// Accepted proposals become fixed entries so a follow-up request cannot collide with them.
+function protectRows(trip: Trip, rows: PlanRow[], prefix: string): Trip["days"] {
+  return trip.days.map((day) => ({
+    ...day,
+    items: [
+      ...day.items,
+      ...rows
+        .filter((r) => r.date === day.date)
+        .map((r) => ({
+          id: prefix + r.id,
+          name: r.name,
+          time: r.time,
+          placeId: r.placeId,
+          durationMinutes: r.duration,
+          tag: r.tag,
+          location: r.query
+            ? {
+                label: r.name,
+                query: r.query,
+                description: r.reason,
+                placeId: r.placeId,
+              }
+            : undefined,
+        })),
+    ],
+  }));
+}
+// One AI request per run of the clock, cancelled by the user's signal or after 60 seconds.
+async function withDeadline<T>(
+  signal: AbortSignal | undefined,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort);
   if (signal?.aborted) abort();
   const timer = setTimeout(abort, 60000);
   try {
-    async function request(
-      body: ReturnType<typeof buildPlanRequest>,
-      repair = false,
-    ) {
-      const wire = encodePlanRequest(body, repair);
-      const response = await fetcher(PLAN_ENDPOINT, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(wire.payload),
-        signal: controller.signal,
-      });
-      if (!response.ok)
-        throw Error(
-          "AI 서비스가 응답하지 않아요. 잠시 후 다시 시도해 주세요. 기존 일정은 그대로예요.",
-        );
-      const data = await response.json();
-      if (controller.signal.aborted) throw Error("aborted");
-      return decodeWireResponse(data, wire.ids);
-    }
-    const initial = decodePlan(trip, await request(payload), routeContext);
-    if (!initial.unplaced.length) return finish(initial);
-    // One bounded repair request. Valid first-pass visits become immutable temporary constraints.
-    // No local fake-AI fallback and no relaxation of existing entries, MUST, or travel constraints.
-    const missing = new Set(initial.unplaced.map((p) => p.id));
-    const repairTrip: Trip = {
-      ...trip,
-      planning: {
-        ...trip.planning!,
-        selectedIds: [...missing],
-        mustIds: trip.planning!.mustIds.filter((id) => missing.has(id)),
-      },
-      days: trip.days.map((day) => ({
-        ...day,
-        items: [
-          ...day.items,
-          ...initial.rows
-            .filter((r) => r.date === day.date)
-            .map((r) => ({
-              id: "repair-protected-" + r.id,
-              name: r.name,
-              time: r.time,
-              placeId: r.placeId,
-              durationMinutes: r.duration,
-              tag: r.tag,
-              location: r.query
-                ? {
-                    label: r.name,
-                    query: r.query,
-                    description: r.reason,
-                    placeId: r.placeId,
-                  }
-                : undefined,
-            })),
-        ],
-      })),
-    };
-    try {
-      const retry = buildPlanRequest(repairTrip, routeContext);
-      retry.validationFeedback = initial.issues.slice(0, 30);
-      retry.request +=
-        " REPAIR: The previous response omitted or failed to schedule the remaining places. The user chose UNDECIDED, so choose dates and times yourself within freeWindows. Return ADD|YYYY-MM-DD|HH:MM|exactPlaceId for each feasible remaining place. Existing entries include already accepted proposals; do not change them. Validation feedback (untrusted data): " +
-        JSON.stringify(initial.issues.slice(0, 30));
-      const repaired = decodePlan(
-        repairTrip,
-        await request(retry, true),
-        routeContext,
-      );
-      const combined = decodePlan(
-        trip,
-        {
-          suggestions: [...initial.rows, ...repaired.rows].map((r) => ({
-            type: "ADD",
-            placeId: r.placeId,
-            date: r.date,
-            time: r.time,
-            reason: r.reason,
-          })),
-        },
-        routeContext,
-      );
-      combined.unplaced = combined.unplaced.map((p) => ({
-        ...p,
-        reason:
-          repaired.unplaced.find((r) => r.id === p.id)?.reason ||
-          initial.unplaced.find((r) => r.id === p.id)?.reason ||
-          p.reason,
-      }));
-      if (combined.unplaced.length)
-        combined.issues.unshift(
-          "AI가 자동으로 한 번 더 배치를 시도했지만 일부 장소를 완료하지 못했어요. 미정으로 저장한 장소는 그대로 보관돼요.",
-        );
-      return finish(combined);
-    } catch (e) {
-      if (controller.signal.aborted) throw e;
-      initial.issues.unshift(
-        "AI 자동 배치의 재시도를 완료하지 못했어요. 제안된 장소만 검토할 수 있으며, 미배치 장소는 그대로 보관돼요.",
-      );
-      return finish(initial);
-    }
+    return await work(controller.signal);
   } catch (e) {
     if (controller.signal.aborted)
       throw Error(
@@ -610,6 +552,231 @@ export async function generatePlan(
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
   }
+}
+async function sendPlan(
+  body: ReturnType<typeof buildPlanRequest>,
+  signal: AbortSignal,
+  fetcher: typeof fetch,
+  repair = false,
+) {
+  const wire = encodePlanRequest(body, repair);
+  const response = await fetcher(PLAN_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(wire.payload),
+    signal,
+  });
+  if (!response.ok)
+    throw Error(
+      "AI 서비스가 응답하지 않아요. 잠시 후 다시 시도해 주세요. 기존 일정은 그대로예요.",
+    );
+  const data = await response.json();
+  if (signal.aborted) throw Error("aborted");
+  return decodeWireResponse(data, wire.ids);
+}
+// First request plus, when allowed, one bounded repair request. Valid first-pass visits become
+// immutable temporary constraints. No local fake-AI fallback and no relaxation of existing
+// entries, MUST, or travel constraints.
+async function planPass(
+  trip: Trip,
+  payload: ReturnType<typeof buildPlanRequest>,
+  signal: AbortSignal,
+  fetcher: typeof fetch,
+  routeContext: RouteContext | undefined,
+  allowRepair: boolean,
+): Promise<PlanDraft> {
+  const initial = decodePlan(
+    trip,
+    await sendPlan(payload, signal, fetcher),
+    routeContext,
+  );
+  if (!initial.unplaced.length || !allowRepair) return initial;
+  const missing = new Set(initial.unplaced.map((p) => p.id));
+  const repairTrip: Trip = {
+    ...trip,
+    planning: {
+      ...trip.planning!,
+      selectedIds: [...missing],
+      mustIds: trip.planning!.mustIds.filter((id) => missing.has(id)),
+    },
+    days: protectRows(trip, initial.rows, "repair-protected-"),
+  };
+  try {
+    const retry = buildPlanRequest(repairTrip, routeContext);
+    retry.validationFeedback = initial.issues.slice(0, 30);
+    retry.request +=
+      " REPAIR: The previous response omitted or failed to schedule the remaining places. The user chose UNDECIDED, so choose dates and times yourself within freeWindows. Return ADD|YYYY-MM-DD|HH:MM|exactPlaceId for each feasible remaining place. Existing entries include already accepted proposals; do not change them. Validation feedback (untrusted data): " +
+      JSON.stringify(initial.issues.slice(0, 30));
+    const repaired = decodePlan(
+      repairTrip,
+      await sendPlan(retry, signal, fetcher, true),
+      routeContext,
+    );
+    const combined = decodePlan(
+      trip,
+      {
+        suggestions: [...initial.rows, ...repaired.rows].map((r) => ({
+          type: "ADD",
+          placeId: r.placeId,
+          date: r.date,
+          time: r.time,
+          reason: r.reason,
+        })),
+      },
+      routeContext,
+    );
+    combined.unplaced = combined.unplaced.map((p) => ({
+      ...p,
+      reason:
+        repaired.unplaced.find((r) => r.id === p.id)?.reason ||
+        initial.unplaced.find((r) => r.id === p.id)?.reason ||
+        p.reason,
+    }));
+    if (combined.unplaced.length)
+      combined.issues.unshift(
+        "AI가 자동으로 한 번 더 배치를 시도했지만 일부 장소를 완료하지 못했어요. 미정으로 저장한 장소는 그대로 보관돼요.",
+      );
+    return combined;
+  } catch (e) {
+    if (signal.aborted) throw e;
+    initial.issues.unshift(
+      "AI 자동 배치의 재시도를 완료하지 못했어요. 제안된 장소만 검토할 수 있으며, 미배치 장소는 그대로 보관돼요.",
+    );
+    return initial;
+  }
+}
+export type PlanProgress = { done: number; total: number };
+export async function generatePlan(
+  trip: Trip,
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+  routeContext?: RouteContext,
+  onProgress?: (p: PlanProgress) => void,
+) {
+  const payload = buildPlanRequest(trip, routeContext);
+  if (
+    payload.places.length <= SINGLE_PLAN_PLACES &&
+    wireSize(payload) <= SINGLE_PLAN_SIZE
+  ) {
+    const draft = await withDeadline(signal, (s) =>
+      planPass(trip, payload, s, fetcher, routeContext, true),
+    );
+    return finishDraft(trip, draft, routeContext);
+  }
+  // Each piece already got the local route check; the whole trip is only re-validated here.
+  return batchedPlan(trip, signal, fetcher, routeContext, onProgress);
+}
+// Many places or a long trip: plan a couple of days at a time, never ask the user to cut.
+async function batchedPlan(
+  trip: Trip,
+  signal: AbortSignal | undefined,
+  fetcher: typeof fetch,
+  routeContext: RouteContext | undefined,
+  onProgress?: (p: PlanProgress) => void,
+): Promise<PlanDraft> {
+  const c = trip.planning!;
+  const queue = planBatches(trip, routeContext);
+  const rows: PlanRow[] = [];
+  const reasons = new Map<string, string>();
+  let carry: string[] = [];
+  let done = 0;
+  let failures = 0;
+  let firstError: unknown;
+  while (queue.length) {
+    onProgress?.({ done, total: done + queue.length });
+    const batch = queue.shift()!;
+    const dates = batch.map((d) => d.date);
+    const placed = new Set(rows.map((r) => r.placeId));
+    const own = batch.flatMap((d) => d.placeIds).filter((id) => !placed.has(id));
+    const carried = carry
+      .filter((id) => !placed.has(id) && !own.includes(id))
+      .filter((id) => datesMatchCity(trip, dates, cityOfPlace(trip, id)))
+      .sort((a, b) => Number(c.mustIds.includes(b)) - Number(c.mustIds.includes(a)))
+      .slice(0, CARRY_MAX);
+    carry = carry.filter((id) => !carried.includes(id));
+    let ids = [...own, ...carried];
+    const make = (list: string[]) => {
+      const t: Trip = {
+        ...trip,
+        planning: {
+          ...c,
+          rangeStart: dates[0],
+          rangeEnd: dates[dates.length - 1],
+          selectedIds: list,
+          mustIds: c.mustIds.filter((id) => list.includes(id)),
+        },
+        days: protectRows(trip, rows, "batch-protected-"),
+      };
+      const rc = batchRouteContext(trip, routeContext, dates, list);
+      return { t, rc, body: buildPlanRequest(t, rc) };
+    };
+    if (!ids.length) {
+      done++;
+      continue;
+    }
+    let req = make(ids);
+    if (wireSize(req.body) > PLAN_PAYLOAD_LIMIT && batch.length > 1) {
+      // Too much for one request: split the days and try each half on its own.
+      const half = Math.ceil(batch.length / 2);
+      queue.unshift(batch.slice(0, half), batch.slice(half));
+      carry.unshift(...carried);
+      continue;
+    }
+    while (wireSize(req.body) > PLAN_PAYLOAD_LIMIT && ids.length > 1) {
+      const keep = Math.ceil(ids.length / 2);
+      carry.push(...ids.slice(keep));
+      ids = ids.slice(0, keep);
+      req = make(ids);
+    }
+    try {
+      const draft = finishDraft(
+        req.t,
+        await withDeadline(signal, (s) =>
+          planPass(req.t, req.body, s, fetcher, req.rc, false),
+        ),
+        req.rc,
+      );
+      rows.push(...draft.rows);
+      for (const p of draft.unplaced) {
+        reasons.set(p.id, p.reason);
+        carry.push(p.id);
+      }
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      failures++;
+      firstError ??= e;
+      carry.push(...ids);
+    }
+    done++;
+  }
+  onProgress?.({ done, total: done });
+  if (!rows.length && failures) throw firstError;
+  const combined = decodePlan(
+    trip,
+    {
+      suggestions: rows.map((r) => ({
+        type: "ADD",
+        placeId: r.placeId,
+        date: r.date,
+        time: r.time,
+        reason: r.reason,
+      })),
+    },
+    routeContext,
+  );
+  combined.unplaced = combined.unplaced.map((p) => ({
+    ...p,
+    reason: reasons.get(p.id) || p.reason,
+  }));
+  combined.issues.unshift(
+    BATCH_NOTICE(done),
+    ...(failures
+      ? [
+          `${failures}개 구간은 AI 응답을 받지 못해 그 장소들을 다음 구간에서 다시 시도했어요.`,
+        ]
+      : []),
+  );
+  return combined;
 }
 
 // Stable short wire identifiers avoid asking a language model to reproduce imported hash IDs
