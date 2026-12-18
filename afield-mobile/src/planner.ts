@@ -995,19 +995,7 @@ export function applyDraft(
   const pendingIds = new Set(pending.flatMap((p) => p.rowIds));
   rows = [...checked.accepted, ...edited];
   const hiddenAnchors = new Set(draft.hiddenAnchors || []);
-  const plannedIds = new Set(
-    trip.days.flatMap((d) =>
-      d.items.map((e) => e.placeId || e.location?.placeId),
-    ),
-  );
-  if (
-    c.mustIds.some(
-      (id) => !plannedIds.has(id) && !rows.some((r) => r.placeId === id),
-    )
-  )
-    return fail(
-      "꼭 가고 싶은 장소가 제안에 빠져 있어요. 조건을 조정해 다시 제안받아 주세요.",
-    );
+  // Must-go places the plan could not fit stay saved as candidates; the rest can still be applied.
   const anchors = checked.bases
     .flatMap((b) => b.anchors)
     .filter(

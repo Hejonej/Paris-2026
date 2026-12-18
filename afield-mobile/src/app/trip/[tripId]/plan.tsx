@@ -320,7 +320,7 @@ export default function Plan() {
           )
         : [];
     const mustIds = trip.planning?.mustIds || [];
-    const missingMust = draft.unplaced.some((p) => mustIds.includes(p.id));
+    const missingMust = draft.unplaced.filter((p) => mustIds.includes(p.id)).length;
     const legacyRouting =
       draft.visitTiming !== "flexible" ||
       (!!draft.routeContext && draft.routeContext.policyVersion !== 3);
@@ -507,19 +507,12 @@ export default function Plan() {
             return true;
           }}
         />
-        {missingMust && (
-          <Text
-            accessibilityRole="alert"
-            style={{
-              fontSize: 14,
-              lineHeight: 22,
-              color: ui.danger,
-              marginBottom: 16,
-            }}
-          >
-            꼭 가기로 선택한 장소가 일부 빠졌어요. 조건을 확인해 다시 제안받아야
-            적용할 수 있어요.
-          </Text>
+        {missingMust > 0 && (
+          <P>
+            꼭 가기 장소 중 {missingMust}곳은 이번 일정에 빈자리가 없어 빠졌어요. 이유는 아래
+            "이번에 넣지 못한 장소"에 있어요. 지금 제안은 그대로 적용할 수 있고, 적용한 뒤
+            다시 제안받으면 남은 곳만 빈 시간에 넣어 볼게요.
+          </P>
         )}
         {stale && (
           <P>
@@ -773,7 +766,6 @@ export default function Plan() {
           disabled={
             stale ||
             !chosen.length ||
-            missingMust ||
             (!!chosenPending.length && !pendingConsent)
           }
           onPress={() => {

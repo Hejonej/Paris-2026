@@ -260,15 +260,15 @@ test("restaurant replaces a meal slot only after explicit apply and source trips
   assert.equal(t.planDraft, d);
   assert.equal(planner.applyDraft(r.trips, "test", [d.rows[0].id]).ok, false);
 });
-test("missing MUST, stale snapshots and selecting unknown rows reject the entire apply", () => {
+test("a missing MUST no longer blocks applying the rest; stale snapshots and unknown rows still reject", () => {
   const t = trip();
   t.planning.mustIds = ["p2"];
   const d = ai.decodePlan(t, { suggestions: [suggestion("p1")] });
+  assert.ok(d.unplaced.some((p) => p.id === "p2"));
   t.planDraft = d;
   let r = planner.applyDraft([t], "test", [d.rows[0].id]);
-  assert.equal(r.ok, false);
-  assert.match(r.message, /꼭/);
-  assert.equal(r.trips[0], t);
+  assert.equal(r.ok, true);
+  assert.ok(r.trips[0].days.some((day) => day.items.some((e) => e.placeId === "p1")));
   t.planning.mustIds = [];
   r = planner.applyDraft([t], "test", [d.rows[0].id]);
   assert.match(r.message, /바뀌/);
