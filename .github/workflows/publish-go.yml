@@ -1,0 +1,62 @@
+# Publishes the app to the Expo Go "go" channel from GitHub, so no Mac is needed.
+# Needs one repository secret: EXPO_TOKEN (an access token from the prin0323 Expo account).
+# Runs when a commit message on a claude/* branch contains [publish-go], or by hand.
+name: Publish to Expo Go (go channel)
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+    inputs:
+      message:
+        description: Update message
+        required: false
+concurrency:
+  group: publish-go
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[publish-go]')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: afield-mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: afield-mobile/package-lock.json
+      - name: Check Expo token
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN secret is missing. Add it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - name: Point the app at the Expo project (same settings the Mac used)
+        run: |
+          node -e '
+            const fs = require("fs");
+            const raw = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            const id = "32bfe8fb-4bf5-4554-986b-5526201dde72";
+            raw.expo.owner = "prin0323";
+            raw.expo.runtimeVersion = "exposdk:54.0.0";
+            raw.expo.updates = { ...(raw.expo.updates || {}), url: "https://u.expo.dev/" + id };
+            raw.expo.extra = { ...(raw.expo.extra || {}), eas: { ...((raw.expo.extra || {}).eas || {}), projectId: id } };
+            fs.writeFileSync("app.json", JSON.stringify(raw, null, 2) + "\n");
+          '
+      - name: Publish (iOS and Android; web is left out on purpose)
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          AFIELD_ENABLE_DEV_ROUTES: ""
+          MSG: ${{ github.event.inputs.message || github.event.head_commit.message }}
+        run: |
+          MSG_LINE="$(printf '%s' "$MSG" | head -n1 | sed 's/\[publish-go\]//g' | cut -c1-120)"
+          for p in ios android; do
+            npx --yes eas-cli@latest update --channel go --platform "$p" --message "$MSG_LINE ($GITHUB_SHA)" --non-interactive
+          done
+          echo "Expo Go link: exp://u.expo.dev/32bfe8fb-4bf5-4554-986b-5526201dde72?runtime-version=exposdk%3A54.0.0&channel-name=go"
