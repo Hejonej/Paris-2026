@@ -12,46 +12,51 @@ const EXAMPLES = [
   "오후 일정을 좀 느긋하게 해줘",
 ];
 
-/** Chat box on the proposal review: small requests change only the parts they mention. */
-export function PlanChat({
-  trip,
-  draft,
-  selected,
-  onChange,
+export type ChatAnswer = { reply: string; changes: string[]; saved: boolean };
+
+/** Chat box: small requests change only the parts they mention. */
+export function ChatBox({
+  ask,
+  onUndo,
+  examples = EXAMPLES,
+  title = "대화로 고치기",
+  hint = "바꾸고 싶은 부분만 편하게 말해 주세요. 나머지 일정은 그대로 둬요.",
+  framed = true,
 }: {
-  trip: Trip;
-  draft: PlanDraft;
-  selected: string[];
-  onChange: (draft: PlanDraft, selected: string[]) => boolean;
+  ask: (message: string, history: ChatTurn[], signal: AbortSignal) => Promise<ChatAnswer>;
+  onUndo?: () => boolean;
+  examples?: string[];
+  title?: string;
+  hint?: string;
+  framed?: boolean;
 }) {
   const [history, setHistory] = useState<ChatTurn[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [undo, setUndo] = useState<{ draft: PlanDraft; selected: string[] }[]>([]);
+  const [undoCount, setUndoCount] = useState(0);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
+  const undo = undoCount > 0 && onUndo ? [1] : [];
   async function send(message = text) {
     const m = message.trim();
     if (!m || busy) return;
     setBusy(true);
     setError("");
     setText("");
-    const before = { draft, selected };
     setHistory((h) => [...h, { role: "user", text: m }]);
     controller.current = new AbortController();
     try {
-      const r = await askPlanChat(trip, draft, selected, m, history, controller.current.signal);
-      const saved = r.changes.length ? onChange(r.draft, r.selected) : true;
-      if (r.changes.length && saved) setUndo((u) => [...u.slice(-9), before]);
+      const r = await ask(m, history, controller.current.signal);
+      if (r.changes.length && r.saved) setUndoCount((n) => n + 1);
       setHistory((h) => [
         ...h,
         {
           role: "assistant",
-          text: saved
+          text: r.saved
             ? r.reply
-            : "바꾼 내용을 저장하지 못했어요. 일정이나 조건이 바뀌었는지 확인해 주세요.",
-          changes: saved ? r.changes : [],
+            : "바꾼 내용을 저장하지 못했어요. 그 사이 일정이 바뀌었는지 확인하고 다시 말해 주세요.",
+          changes: r.saved ? r.changes : [],
         },
       ]);
     } catch (e) {
@@ -64,20 +69,17 @@ export function PlanChat({
   }
   return (
     <View
-      style={{
-        paddingVertical: 16,
-        borderBottomWidth: 1,
-        borderColor: ui.line,
-        marginBottom: 20,
-      }}
+      style={
+        framed
+          ? { paddingVertical: 16, borderBottomWidth: 1, borderColor: ui.line, marginBottom: 20 }
+          : undefined
+      }
     >
-      <Text style={s.title}>대화로 고치기</Text>
-      <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginTop: 4 }}>
-        바꾸고 싶은 부분만 편하게 말해 주세요. 나머지 일정은 그대로 둬요.
-      </Text>
+      {!!title && <Text style={s.title}>{title}</Text>}
+      <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginTop: 4 }}>{hint}</Text>
       {!history.length && (
         <View style={{ marginTop: 10, gap: 6 }}>
-          {EXAMPLES.map((e) => (
+          {examples.map((e) => (
             <Pressable
               key={e}
               accessibilityRole="button"
@@ -154,9 +156,8 @@ export function PlanChat({
         <Pressable
           accessibilityRole="button"
           onPress={() => {
-            const last = undo[undo.length - 1];
-            if (onChange(last.draft, last.selected)) {
-              setUndo((u) => u.slice(0, -1));
+            if (onUndo?.()) {
+              setUndoCount((n) => n - 1);
               setHistory((h) => [...h, { role: "assistant", text: "방금 바꾼 걸 되돌렸어요." }]);
             }
           }}
@@ -166,5 +167,39 @@ export function PlanChat({
         </Pressable>
       )}
     </View>
+  );
+}
+
+/** Proposal review: edits the draft only. */
+export function PlanChat({
+  trip,
+  draft,
+  selected,
+  onChange,
+}: {
+  trip: Trip;
+  draft: PlanDraft;
+  selected: string[];
+  onChange: (draft: PlanDraft, selected: string[]) => boolean;
+}) {
+  const latest = useRef({ draft, selected });
+  latest.current = { draft, selected };
+  const stack = useRef<{ draft: PlanDraft; selected: string[] }[]>([]);
+  return (
+    <ChatBox
+      ask={async (message, history, signal) => {
+        const before = latest.current;
+        const r = await askPlanChat(trip, before.draft, before.selected, message, history, signal);
+        const saved = r.changes.length ? onChange(r.draft, r.selected) : true;
+        if (saved && r.changes.length) stack.current = [...stack.current.slice(-9), before];
+        return { reply: r.reply, changes: r.changes, saved };
+      }}
+      onUndo={() => {
+        const last = stack.current[stack.current.length - 1];
+        if (!last || !onChange(last.draft, last.selected)) return false;
+        stack.current = stack.current.slice(0, -1);
+        return true;
+      }}
+    />
   );
 }

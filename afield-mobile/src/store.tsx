@@ -4,7 +4,7 @@ import {
   type ReplanProposal,
 } from "./replanning";
 import { setVisit } from "./visits";
-import { applyManualEdit, editSnapshot } from "./manualEditing";
+import { applyManualEdit, applyChatDays, editSnapshot } from "./manualEditing";
 import type { Day } from "./data";
 import { saveJournal, deleteJournal, validJournalEntry } from "./journal";
 import {
@@ -63,6 +63,7 @@ type Result = {
 type Store = {
   applyManualEdit: (tripId: string, days: Day[], snapshot: string) => Result;
   undoManualEdit: (tripId: string) => Result;
+  applyChatDays: (tripId: string, days: Day[], snapshot: string) => Result;
   canUndoManualEdit: (tripId: string) => boolean;
   saveJournal: (
     tripId: string,
@@ -412,6 +413,19 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     applyManualEdit: (id, days, snapshot) => {
       const before = current.current.find((t) => t.id === id);
       const result = applyManualEdit(current.current, id, days, snapshot);
+      if (result.ok && before) {
+        editUndo.current[id] = {
+          before: before.days,
+          beforeHistory: before.replanHistory,
+          after: editSnapshot(result.trips.find((t) => t.id === id)!),
+        };
+        update(result.trips);
+      }
+      return { ok: result.ok, message: result.message };
+    },
+    applyChatDays: (id, days, snapshot) => {
+      const before = current.current.find((t) => t.id === id);
+      const result = applyChatDays(current.current, id, days, snapshot);
       if (result.ok && before) {
         editUndo.current[id] = {
           before: before.days,

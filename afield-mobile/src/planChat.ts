@@ -23,7 +23,7 @@ export type ChatResult = {
 };
 
 const EDITABLE_ANCHORS = ["meal", "rest"];
-const cut = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
+export const cut = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
 
 /** Anchors still shown in the proposal (not hidden or replaced by a chat edit). */
 export function visibleAnchors(draft: PlanDraft) {
@@ -137,7 +137,7 @@ export function buildChatRequest(
   };
 }
 
-function suggestionsOf(data: unknown): { action: string; reason: string }[] {
+export function suggestionsOf(data: unknown): { action: string; reason: string }[] {
   const list = (data as { suggestions?: unknown })?.suggestions;
   if (!Array.isArray(list)) throw Error("AI 응답을 이해하지 못했어요. 다시 말해 주세요.");
   return list.slice(0, 40).flatMap((s) =>
@@ -376,6 +376,36 @@ export function applyChatEdits(
   };
 }
 
+/** Sends a chat request to the planner Worker and returns its JSON (2 min limit). */
+export async function postChat(
+  body: unknown,
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+): Promise<unknown> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort);
+  const timer = setTimeout(abort, 120000);
+  try {
+    const response = await fetcher(PLAN_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!response.ok)
+      throw Error("AI가 지금 응답하지 않아요. 잠시 후 다시 말해 주세요. 일정은 그대로예요.");
+    return await response.json();
+  } catch (e) {
+    if (controller.signal.aborted)
+      throw Error("응답이 너무 오래 걸려 멈췄어요. 일정은 그대로예요.");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
 export async function askPlanChat(
   trip: Trip,
   draft: PlanDraft,
@@ -385,26 +415,10 @@ export async function askPlanChat(
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
 ): Promise<ChatResult> {
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal?.addEventListener("abort", abort);
-  const timer = setTimeout(abort, 120000);
-  try {
-    const response = await fetcher(PLAN_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildChatRequest(trip, draft, selected, message, history)),
-      signal: controller.signal,
-    });
-    if (!response.ok)
-      throw Error("AI가 지금 응답하지 않아요. 잠시 후 다시 말해 주세요. 제안은 그대로예요.");
-    return applyChatEdits(trip, draft, selected, await response.json());
-  } catch (e) {
-    if (controller.signal.aborted)
-      throw Error("응답이 너무 오래 걸려 멈췄어요. 제안은 그대로예요.");
-    throw e;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", abort);
-  }
+  const data = await postChat(
+    buildChatRequest(trip, draft, selected, message, history),
+    signal,
+    fetcher,
+  );
+  return applyChatEdits(trip, draft, selected, data);
 }

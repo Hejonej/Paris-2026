@@ -1,6 +1,9 @@
 import { dayVisits, visitEligible } from "../../../../visits";
 import { cityLabel } from "../../../../segments";
 import { Sheet } from "../../../../sheet";
+import { ChatBox } from "../../../../planChatUI";
+import { askItineraryChat } from "../../../../itineraryChat";
+import { editSnapshot } from "../../../../manualEditing";
 import { lockReason } from "../../../../manualEditing";
 import { RouteTime } from "../../../../routeTimeUI";
 import { dayBase, planningModes } from "../../../../planner";
@@ -54,6 +57,7 @@ export default function Itinerary() {
     undoManualEdit,
     canUndoManualEdit,
     setVisit,
+    applyChatDays,
   } = useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const japanTransit =
@@ -67,6 +71,7 @@ export default function Itinerary() {
   );
   const [editNotice, setEditNotice] = useState("");
   const [reviewDay, setReviewDay] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -1258,6 +1263,39 @@ export default function Itinerary() {
           </View>
         )}
       </Sheet>
+      {!!trip?.days.length && (
+        <View style={{ marginTop: 20 }}>
+          <Action title="대화로 일정 고치기" onPress={() => setChatOpen(true)} />
+        </View>
+      )}
+      {!!trip && (
+        <Sheet
+          visible={chatOpen}
+          title="대화로 일정 고치기"
+          onClose={() => setChatOpen(false)}
+        >
+          <ChatBox
+            title=""
+            framed={false}
+            hint="바꾸고 싶은 부분만 편하게 말해 주세요. 날짜를 안 말하면 지금 보고 있는 날로 알아들어요. 다녀온 곳·꼭 갈 곳·항공·숙소·예약은 그대로 지켜요."
+            examples={[
+              "오늘 점심은 근처 브런치 맛집으로 바꿔줘",
+              "오후 일정 하나 빼고 좀 쉬고 싶어",
+              "내일 저녁에 재즈바 하나 넣어줘",
+            ]}
+            ask={async (message, history, signal) => {
+              const latest = trip;
+              const snapshot = editSnapshot(latest);
+              const r = await askItineraryChat(latest, message, history, day?.date, signal);
+              const saved = r.changes.length
+                ? applyChatDays(trip.id, r.days, snapshot).ok
+                : true;
+              return { reply: r.reply, changes: r.changes, saved };
+            }}
+            onUndo={() => undoManualEdit(trip.id).ok}
+          />
+        </Sheet>
+      )}
       <View style={{ marginTop: 20 }}>
         <Action
           title={day ? "이 날짜에 갈 장소 찾기" : "예시 장소 둘러보기"}
