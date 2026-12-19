@@ -738,7 +738,7 @@ test("JSON screen imports only on approval and exposes imported posts after rest
   assert.ok(words(candidates.tree).includes("서점 저장"));
   await act(async () =>
     candidates.tree.root
-      .findAll((n) => n.type === "Text" && n.children.includes("장소 1"))[0]
+      .findAll((n) => n.type === "Text" && n.children.includes("가고 싶은 곳"))[0]
       .parent.props.onPress(),
   );
   assert.ok(words(candidates.tree).includes("Ofr. Paris"));

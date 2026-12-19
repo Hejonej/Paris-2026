@@ -11,7 +11,7 @@ import { Chip } from "../inboxUI";
 import { routeValue } from "../route";
 import { dateLabel, tripState } from "../data";
 import type { Trip } from "../data";
-import { tripCities } from "../segments";
+import { cityName, tripCities } from "../segments";
 import { PlaceSearch } from "../placeSearch";
 import type { GoogleMatch } from "../matching";
 import { CHAPTERS, buildBook, chapterLabel, chapterSections, guessChapters } from "../placeBook";
@@ -46,7 +46,7 @@ export default function PlaceBook() {
   const cityOf = (e: BookEntry) => {
     for (const h of e.homes) {
       const t = live.find((x) => x.id === h.tripId);
-      const c = t ? placeCity(t, { area: e.area, address: e.address }) : "";
+      const c = t ? placeCity(t, { area: e.area, address: e.address, note: e.note }) : "";
       if (c) return c;
     }
     return e.area || "";
@@ -91,7 +91,7 @@ export default function PlaceBook() {
       )}
       {cities.length > 1 && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-          {[{ id: "", label: `모든 도시 ${entries.length}` }, ...cities.map((c) => ({ id: c, label: `${c} ${entries.filter((e) => cityOf(e) === c).length}` }))].map((o) => (
+          {[{ id: "", label: `모든 도시 ${entries.length}` }, ...cities.map((c) => ({ id: c, label: `${cityName(c)} ${entries.filter((e) => cityOf(e) === c).length}` }))].map((o) => (
             <Chip
               key={o.id || "all-cities"}
               label={o.label}
@@ -235,7 +235,7 @@ export default function PlaceBook() {
                     <Text style={{ flex: 1, fontSize: 16, fontWeight: "600", color: ui.ink }}>{e.name}</Text>
                     {!city && !!cityOf(e) && (
                       <Text style={{ fontSize: 12, fontWeight: "600", color: ui.blue, backgroundColor: ui.blueSoft, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: "hidden" }}>
-                        {cityOf(e)}
+                        {cityName(cityOf(e))}
                       </Text>
                     )}
                     {dates.length > 0 && (
