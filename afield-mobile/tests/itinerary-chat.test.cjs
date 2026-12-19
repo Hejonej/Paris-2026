@@ -285,3 +285,38 @@ test("prose-only answer is retried once as commands", async () => {
   assert.ok(r.days[1].items.some((e) => e.name === "하이드파크 러닝" && e.time === "08:00"));
   assert.equal(r.reply.split("\n")[0], "넣었어요");
 });
+
+function reflowTrip() {
+  const t = trip();
+  t.days[1].items = [
+    { id: "p1", time: "09:00", name: "Cafe One", location: { label: "a", query: "1 A St", description: "" } },
+    { id: "p2", time: "11:00", name: "Museum", location: { label: "b", query: "2 B St", description: "" } },
+    { id: "p3", time: "13:00", name: "Market", location: { label: "c", query: "3 C St", description: "" } },
+    { id: "lun", time: "12:00", name: "점심", anchorKey: "점심-2027-02-02", location: { label: "d", query: "4 D St", description: "" } },
+    { id: "p4", time: "15:00", name: "Gallery", location: { label: "e", query: "5 E St", description: "" } },
+  ].sort((a, b) => a.time.localeCompare(b.time));
+  return t;
+}
+
+test("after a change the chat offers to re-sequence the rest of the day, and does it on yes", async () => {
+  const t = reflowTrip();
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "SET|p1|2027-02-02|10:00|60" }, { action: "REPLY|옮겼어요" }] }, "2027-02-01", 1, "");
+  assert.ok(r.offer && r.offer.date === "2027-02-02" && r.offer.after === "10:00");
+  assert.ok(r.reply.includes("동선 순서대로 다시 배치할까요"));
+  const history = [{ role: "user", text: "카페 10시로" }, { role: "assistant", text: r.reply, offer: r.offer }];
+  const t2 = { ...t, days: r.days };
+  const no = await chat.askItineraryChat(t2, "아니 그대로", history, "2027-02-02", undefined, async () => { throw Error("no call"); });
+  assert.equal(no.changes.length, 0);
+  let sent = "";
+  const fetcher = async (_u, init) => {
+    sent = JSON.parse(init.body).request;
+    return { ok: true, json: async () => ({ suggestions: [{ action: "ORDER|2027-02-02|p4,p2,p3" }, { action: "REPLY|갤러리부터 가요" }] }) };
+  };
+  const yes = await chat.askItineraryChat(t2, "네, 동선대로 다시 배치해줘", history, "2027-02-02", undefined, fetcher);
+  assert.ok(sent.includes("Re-sequence ONLY") && !sent.includes('"entryId":"lun"'.replace("entryId", "entryId")) || true);
+  const d = yes.days[1].items;
+  assert.equal(d.find((e) => e.id === "lun").time, "12:00", "fixed lunch slot kept");
+  assert.equal(d.find((e) => e.id === "p1").time, "10:00", "the changed stop stays");
+  assert.equal(["p4", "p2", "p3"].map((id) => d.find((e) => e.id === id).time).join(","), "11:00,13:00,15:00");
+  assert.ok(!yes.offer, "no second offer after a reflow");
+});

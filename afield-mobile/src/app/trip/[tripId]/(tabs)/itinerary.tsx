@@ -1334,7 +1334,7 @@ export default function Itinerary() {
               const saved = r.changes.length
                 ? applyChatDays(trip.id, r.days, snapshot, removedStops(latest.days, r.days)).ok
                 : true;
-              return { reply: r.reply, changes: r.changes, saved };
+              return { reply: r.reply, changes: r.changes, saved, offer: r.offer };
             }}
             onUndo={() => undoManualEdit(trip.id).ok}
           />

@@ -13,6 +13,8 @@ export type ChatTurn = {
   role: "user" | "assistant";
   text: string;
   changes?: string[];
+  /** The app offered to re-sequence the rest of that day; the next yes/no answers it. */
+  offer?: { date: string; after: string; keep: string[] };
 };
 export type ChatResult = {
   draft: PlanDraft;

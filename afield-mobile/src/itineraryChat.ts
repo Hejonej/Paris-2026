@@ -35,12 +35,35 @@ function savedPlaces(trip: Trip) {
 const sameName = (a: string, b: string) =>
   a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
 
+export type ReflowOffer = { date: string; after: string; keep: string[] };
 export type ItineraryChatResult = {
   days: Day[];
   reply: string;
   changes: string[];
   skipped: string[];
+  /** After a change, the later stops that day could be re-sequenced along the route: ask first. */
+  offer?: ReflowOffer;
 };
+
+/** Stops after `after` on `date` that a route re-sequence may move: not visited, not fixed, not reserved. */
+export function reflowCandidates(trip: Trip, days: Day[], offer: ReflowOffer) {
+  const day = days.find((d) => d.date === offer.date);
+  return (day?.items || []).filter(
+    (e) =>
+      e.time >= offer.after &&
+      !offer.keep.includes(e.id) &&
+      !e.visitedOn &&
+      !e.anchorKey &&
+      (!lockReason(trip, offer.date, e) || lockReason(trip, offer.date, e) === "꼭 갈 곳 보호"),
+  );
+}
+const YES = /^\s*(응|어|네|넹|넵|예|그래|좋아|ㅇㅇ|ㅇㅋ|오케이|ok|yes|해줘|부탁|당연)/i;
+const NO = /^\s*(아니|아뇨|ㄴㄴ|싫|괜찮|no\b|그대로)/i;
+/** The offer the app's last reply made, if the traveler is answering it. */
+export function pendingOffer(history: ChatTurn[]) {
+  const last = history[history.length - 1];
+  return last?.role === "assistant" ? last.offer : undefined;
+}
 
 function usedIds(days: Day[]) {
   return new Set(
@@ -295,6 +318,7 @@ export function applyItineraryChat(
   today = localToday(),
   now = Date.now(),
   message = "",
+  noOffer = false,
 ): ItineraryChatResult {
   const rescued = rescueOps(trip, data, message);
   // FLIGHT commands are read by rescueOps; they are not words for the traveler.
@@ -315,6 +339,7 @@ export function applyItineraryChat(
   const notes: string[] = [];
   const questions: string[] = [];
   let seq = 0;
+  const touched: { date: string; time: string; id?: string }[] = [];
   const label = (date: string, time: string) =>
     `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${time}`;
   const dur = (v: string | undefined, fallback?: number) => {
@@ -416,6 +441,7 @@ export function applyItineraryChat(
       const d = dur(mins);
       without(at.entry.id);
       insert(date, { ...at.entry, time, ...(d ? { durationMinutes: d } : {}) });
+      touched.push({ date, time, id: at.entry.id });
       changes.push(`${at.entry.name} ${label(at.date, at.entry.time)} → ${label(date, time)}`);
       continue;
     }
@@ -427,6 +453,7 @@ export function applyItineraryChat(
       }
       if (op === "DROP") {
         without(at.entry.id);
+        touched.push({ date: at.date, time: at.entry.time });
         changes.push(`${label(at.date, at.entry.time)} ${at.entry.name} 뺌`);
         continue;
       }
@@ -442,6 +469,7 @@ export function applyItineraryChat(
       );
       without(at.entry.id);
       insert(at.date, entry);
+      touched.push({ date: at.date, time: at.entry.time, id: entry.id });
       changes.push(`${label(at.date, at.entry.time)} ${at.entry.name} → ${next.name}`);
       continue;
     }
@@ -544,18 +572,18 @@ export function applyItineraryChat(
                 }
               : d,
           );
+          touched.push({ date, time, id: twin.id });
           changes.push(`${twin.name} ${label(date, before)} → ${label(date, time)}`);
         }
         continue;
       }
-      insert(
-        date,
-        placeEntry(
-          { id: `chat-${now.toString(36)}-${seq++}`, time, durationMinutes: dur(mins, 60) },
-          next,
-          reason || "대화에서 추가한 장소예요.",
-        ),
+      const added = placeEntry(
+        { id: `chat-${now.toString(36)}-${seq++}`, time, durationMinutes: dur(mins, 60) },
+        next,
+        reason || "대화에서 추가한 장소예요.",
       );
+      insert(date, added);
+      touched.push({ date, time, id: added.id });
       changes.push(`${label(date, time)} ${next.name} 추가`);
       continue;
     }
@@ -571,7 +599,18 @@ export function applyItineraryChat(
   reply = questions.length
     ? [...(changes.length ? [reply || "일부는 바꿨어요."] : []), ...questions].join(" ")
     : finalReply(reply, notes, changes, skipped);
-  return { days, reply, changes, skipped };
+  let offer: ReflowOffer | undefined;
+  if (!questions.length && touched.length && !noOffer) {
+    const first = [...touched].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+    const keep = touched.filter((t) => t.date === first.date && t.id).map((t) => t.id!);
+    const candidate = { date: first.date, after: first.time, keep };
+    const n = reflowCandidates(trip, days, candidate).length;
+    if (n >= 2) {
+      offer = candidate;
+      reply += `\n\n그다음 일정 ${n}곳도 동선 순서대로 다시 배치할까요? 예약이나 고정된 약속은 그대로 둬요.`;
+    }
+  }
+  return { days, reply, changes, skipped, ...(offer ? { offer } : {}) };
 }
 
 export async function askItineraryChat(
@@ -582,6 +621,10 @@ export async function askItineraryChat(
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
 ) {
+  const offer = pendingOffer(history);
+  if (offer && NO.test(message))
+    return { days: trip.days, reply: "알겠어요, 나머지 일정은 그대로 둘게요.", changes: [], skipped: [] };
+  if (offer && (YES.test(message) || /재배치|동선/.test(message))) return reflowDay(trip, offer, signal, fetcher);
   const body = buildItineraryChatRequest(trip, message, history, focusDate);
   let data = await postChat(body, signal, fetcher);
   let result = applyItineraryChat(trip, data, localToday(), Date.now(), message);
@@ -610,6 +653,31 @@ export async function askItineraryChat(
     }
   }
   return result;
+}
+
+/** Re-sequence the later stops of one day along the route, keeping their time slots. */
+async function reflowDay(
+  trip: Trip,
+  offer: ReflowOffer,
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+): Promise<ItineraryChatResult> {
+  const stops = reflowCandidates(trip, trip.days, offer);
+  if (stops.length < 2)
+    return { days: trip.days, reply: "다시 배치할 일정이 없어요. 남은 곳은 예약이나 고정 일정이에요.", changes: [], skipped: [] };
+  const day = trip.days.find((d) => d.date === offer.date)!;
+  const before = day.items.filter((e) => e.time <= offer.after && !stops.includes(e)).pop();
+  const ask =
+    `Re-sequence ONLY these stops of ${offer.date} into the most efficient route (least walking/transit back and forth), ` +
+    `starting from ${before ? `"${before.name}" (${before.location?.query || ""}) at ${before.time}` : "the hotel"}: ` +
+    JSON.stringify(stops.map((e) => ({ entryId: e.id, name: e.name, address: e.location?.query, time: e.time }))) +
+    `. Also respect time of day and opening hours (cafés/brunch earlier, bars in the evening). Every other stop stays exactly as it is. ` +
+    `Answer with ONE command ORDER|${offer.date}|<all ${stops.length} entryIds in the new order> (no start/end: they reuse the same time slots) and one REPLY in Korean saying the new order briefly.`;
+  const data = await postChat(buildItineraryChatRequest(trip, ask, [], offer.date), signal, fetcher);
+  const r = applyItineraryChat(trip, data, localToday(), Date.now(), "", true);
+  if (!r.changes.length)
+    return { ...r, reply: r.reply || "동선 순서를 정하지 못했어요. 다시 말해 주시면 한 번 더 해 볼게요." };
+  return r;
 }
 
 /** Suggested time for a stop added on the spot: right after the day's last stop, or now on today. */
