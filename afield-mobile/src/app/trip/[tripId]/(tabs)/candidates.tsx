@@ -610,7 +610,7 @@ export default function Candidates() {
                     flexShrink: 1,
                     fontSize: 16,
                     lineHeight: 22,
-                    color: !confirmed(r.place) ? "#B54708" : scheduled(r.place.id).length ? ui.blue : ui.muted,
+                    color: !confirmed(r.place) ? "#B54708" : scheduled(r.place.id).length ? ui.lemonInk : ui.muted,
                     fontWeight: !confirmed(r.place) || scheduled(r.place.id).length ? "600" : "400",
                   }}
                 >

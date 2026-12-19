@@ -39,14 +39,14 @@ export function TaskRow({
         onPress={onPress}
         style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52 }}
       >
-        <Ionicons name={icon} size={20} color={todo ? ui.blue : ui.ink} />
+        <Ionicons name={icon} size={20} color={ui.ink} />
         <Text style={{ flex: 1, fontSize: 16, fontWeight: todo ? "700" : "600", color: ui.ink }} numberOfLines={1}>
           {text}
         </Text>
         {!!detail && <Text style={{ fontSize: 16, color: ui.muted }}>{detail}</Text>}
         {todo ? (
           <View style={{ minHeight: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: ui.blue, justifyContent: "center" }}>
-            <Text style={{ fontSize: 16, fontWeight: "700", color: "#fff" }}>{action}</Text>
+            <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>{action}</Text>
           </View>
         ) : (
           <Ionicons name="chevron-forward" size={16} color={ui.muted} />

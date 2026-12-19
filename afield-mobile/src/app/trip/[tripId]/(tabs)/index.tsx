@@ -93,7 +93,7 @@ export default function Home() {
             <View style={styles.stopRail}>
               <View style={[styles.stopLine, i === 0 && { opacity: 0 }]} />
               <View style={[styles.stopDot, done && styles.stopDone, here && styles.stopHere]}>
-                {here && <Ionicons name="location" size={14} color="#fff" />}
+                {here && <Ionicons name="location" size={14} color={ui.ink} />}
               </View>
               <View style={[styles.stopLine, i === cities.length - 1 && { opacity: 0 }]} />
             </View>
@@ -118,7 +118,7 @@ export default function Home() {
           {!!nextLocation && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 길찾기`} onPress={() => Linking.openURL(navigationUrl(nextLocation, planningModes(trip.planning)[0])).catch(() => undefined)} style={[styles.bigButton, styles.bigPrimary]}>
             <Ionicons name="navigate" size={20} color="#fff" /><Text style={[styles.bigText, { color: "#fff" }]}>길찾기</Text>
           </Pressable>}
-          {isToday && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 완료`} onPress={() => setVisit(trip.id, next.date, nextUp.id, true)} style={styles.bigButton}>
+          {isToday && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 완료`} onPress={() => setVisit(trip.id, next.date, nextUp.id, true)} style={[styles.bigButton, { backgroundColor: ui.lemon, borderColor: ui.ink }]}>
             <Ionicons name="checkmark" size={20} color={ui.ink} /><Text style={styles.bigText}>완료</Text>
           </Pressable>}
         </View>
@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
   band: { marginHorizontal: -20, marginTop: 28, paddingHorizontal: 20, paddingTop: 24, borderTopWidth: 1, paddingBottom: 20, backgroundColor: ui.surface, borderBottomWidth: 1, borderColor: ui.line },
   section: { paddingTop: 28 },
   sectionTitle: { fontSize: 22, lineHeight: 30, fontWeight: "800", color: ui.ink, marginBottom: 10, letterSpacing: -0.4 },
-  nextLabel: { fontSize: 16, fontWeight: "700", color: ui.blue },
+  nextLabel: { fontSize: 16, fontWeight: "700", color: ui.lemonInk },
   nextName: { fontSize: 26, lineHeight: 34, fontWeight: "800", color: ui.ink, marginTop: 4, letterSpacing: -0.5 },
   nextButtons: { flexDirection: "row", gap: 10, marginTop: 16, marginBottom: 12 },
   bigButton: { flex: 1, minHeight: 52, borderRadius: 12, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: ui.line, backgroundColor: ui.bg },
@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   stopLine: { flex: 1, height: 2, backgroundColor: ui.line },
   stopDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: ui.ink, backgroundColor: ui.bg },
   stopDone: { backgroundColor: ui.muted, borderColor: ui.muted },
-  stopHere: { width: 28, height: 28, borderRadius: 14, borderWidth: 0, backgroundColor: ui.blue, alignItems: "center", justifyContent: "center" },
+  stopHere: { width: 28, height: 28, borderRadius: 14, borderWidth: 1.5, borderColor: ui.ink, backgroundColor: ui.lemon, alignItems: "center", justifyContent: "center" },
   stopCity: { fontSize: 17, fontWeight: "700", color: ui.ink, marginTop: 6 },
   stopDates: { fontSize: 16, color: ui.muted },
   strip: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 10 },
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 1,
   },
-  shortcutIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: ui.blueSoft, alignItems: "center", justifyContent: "center", marginBottom: 12 },
+  shortcutIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: ui.lemon, alignItems: "center", justifyContent: "center", marginBottom: 12 },
   shortcutLabel: { fontSize: 16, fontWeight: "700", color: ui.ink },
   shortcutDetail: { fontSize: 16, color: ui.muted, marginTop: 2 },
 });

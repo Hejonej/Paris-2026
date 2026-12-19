@@ -309,7 +309,9 @@ export default function Itinerary() {
                 s.chip,
                 {
                   backgroundColor:
-                    day?.date === d.date ? ui.ink : "transparent",
+                    day?.date === d.date ? ui.lemon : "transparent",
+                  borderWidth: 1.5,
+                  borderColor: day?.date === d.date ? ui.ink : "transparent",
                   alignItems: "center",
                   width: dateWidth,
                   paddingHorizontal: 6,
@@ -321,7 +323,7 @@ export default function Itinerary() {
               <Text
                 style={{
                   fontSize: 16,
-                  color: day?.date === d.date ? "white" : ui.muted,
+                  color: day?.date === d.date ? ui.ink : ui.muted,
                 }}
               >
                 {
@@ -334,7 +336,7 @@ export default function Itinerary() {
                 style={{
                   fontSize: 19,
                   fontWeight: "700",
-                  color: day?.date === d.date ? "white" : ui.ink,
+                  color: ui.ink,
                   marginTop: 4,
                 }}
               >
@@ -483,10 +485,10 @@ export default function Itinerary() {
                 accessibilityRole="button"
                 accessibilityLabel={`${placeText(nextUp.name)} 완료`}
                 onPress={() => toggleVisit(nextUp)}
-                style={[styles.nextButton, { backgroundColor: ui.blue, borderColor: ui.blue }]}
+                style={[styles.nextButton, { backgroundColor: ui.lemon, borderColor: ui.ink }]}
               >
-                <Ionicons name="checkmark" size={16} color="white" />
-                <Text style={[styles.nextButtonText, { color: "white" }]}>완료</Text>
+                <Ionicons name="checkmark" size={16} color={ui.ink} />
+                <Text style={[styles.nextButtonText, { color: ui.ink }]}>완료</Text>
               </Pressable>
             </View>
           )}
@@ -786,7 +788,7 @@ export default function Itinerary() {
                           flexDirection: "row",
                           alignItems: "center",
                           gap: 4,
-                          backgroundColor: ui.blueSoft,
+                          backgroundColor: ui.lemon,
                           paddingHorizontal: 8,
                           paddingVertical: 4,
                           borderRadius: 6,
@@ -1283,7 +1285,7 @@ export default function Itinerary() {
               onPress={openFootprints}
               style={styles.footRow}
             >
-              <View style={styles.footIcon}>
+              <View style={[styles.footIcon, { backgroundColor: ui.lemon }]}>
                 <Ionicons name="footsteps" size={18} color={ui.blue} />
               </View>
               <Text style={styles.footText}>{footprintTitle}</Text>
@@ -1465,7 +1467,7 @@ export default function Itinerary() {
           }}
           style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: "center" }}
         >
-          <Text style={{ color: "#8FB0FF", fontSize: 16, fontWeight: "700" }}>사진 한 장 남기기</Text>
+          <Text style={{ color: ui.lemon, fontSize: 16, fontWeight: "700" }}>사진 한 장 남기기</Text>
         </Pressable>
       </View>
     )}
@@ -1500,7 +1502,7 @@ export default function Itinerary() {
           }}
           style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: "center" }}
         >
-          <Text style={{ color: "#8FB0FF", fontSize: 16, fontWeight: "700" }}>되돌리기</Text>
+          <Text style={{ color: ui.lemon, fontSize: 16, fontWeight: "700" }}>되돌리기</Text>
         </Pressable>}
       </View>
     )}
@@ -1523,7 +1525,7 @@ const styles = StyleSheet.create({
     backgroundColor: ui.blueSoft,
     marginBottom: 12,
   },
-  nextLabel: { fontSize: 16, fontWeight: "600", color: ui.blue },
+  nextLabel: { fontSize: 16, fontWeight: "700", color: ui.lemonInk },
   nextName: { fontSize: 17, fontWeight: "700", color: ui.ink, marginTop: 2 },
   nextButton: {
     flexDirection: "row",
