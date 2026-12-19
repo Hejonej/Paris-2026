@@ -2,7 +2,8 @@
 // trip): "내일 점심은 브런치 맛집으로", "오늘 남은 일정 느긋하게". Only today and later can change,
 // and protected stops (visited, must, flights/stays/reservations, journal) are never removed.
 import type { Trip, Day, Entry } from "./data";
-import { readyPlaces, minutes, localToday } from "./planner";
+import { minutes, localToday } from "./planner";
+import { tripPlaces } from "./data";
 import { inferActivity } from "./activities";
 import { lockReason } from "./manualEditing";
 import { reservedMinutes } from "./visitTiming";
@@ -12,8 +13,10 @@ import { cut, finalReply, postChat, suggestionsOf, type ChatTurn } from "./planC
 const softAnchor = (e: Entry) =>
   !!e.anchorKey && /^(점심|저녁|휴식)-\d{4}-|^(meal|rest)[-:]/.test(e.anchorKey);
 /** Why a stop may not be moved by chat. Visited stops CAN move: the traveler is fixing the record. */
+// Hotel check-in / luggage drop: the traveler knows when they actually did it.
+const stayStep = (e: Entry) => /^(in|drop)-/.test(e.anchorKey || "");
 export function moveLock(trip: Trip, date: string, e: Entry) {
-  if (softAnchor(e)) return "";
+  if (softAnchor(e) || stayStep(e)) return "";
   const why = lockReason(trip, date, e);
   return why === "다녀온 장소 보호" || why === "꼭 갈 곳 보호" || why === "기록 연결됨" ? "" : why;
 }
@@ -21,6 +24,13 @@ export function moveLock(trip: Trip, date: string, e: Entry) {
 export function dropLock(trip: Trip, date: string, e: Entry) {
   return softAnchor(e) ? "" : lockReason(trip, date, e);
 }
+
+/** Every place the traveler saved for this trip that has an address (confirmed or not). */
+function savedPlaces(trip: Trip) {
+  return tripPlaces(trip).filter((p) => trip.candidates.includes(p.id) && !!p.query);
+}
+const sameName = (a: string, b: string) =>
+  a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
 
 export type ItineraryChatResult = {
   days: Day[];
@@ -66,10 +76,16 @@ export function buildItineraryChatRequest(
         cannotRemove: dropLock(trip, d.date, e) || undefined,
       })),
     }));
-  const places = readyPlaces(trip)
+  const places = savedPlaces(trip)
     .filter((p) => !used.has(p.id))
-    .slice(0, 220)
-    .map((p) => ({ id: p.id, name: p.name, category: p.category, address: p.query }));
+    .slice(0, 260)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      address: p.query,
+      memo: ("note" in p && p.note ? String(p.note) : "").slice(0, 120) || undefined,
+    }));
   const request = [
     "You are Afield's travel planning chat. The traveler is on (or about to start) this trip and asks, in Korean, for small targeted changes to the CURRENT itinerary.",
     `Today is ${today}${focusDate ? `; the traveler is looking at ${focusDate}, so a request without a date means that day` : ""}. Only dates from today on can change.`,
@@ -84,7 +100,9 @@ export function buildItineraryChatRequest(
     "DROP|entryId  (remove a stop)",
     "ORDER|YYYY-MM-DD|entryId,entryId,...|startHH:MM|endHH:MM  (put these stops of that day in exactly this order; with start and end, spread them evenly between those times; without, they reuse their current time slots in the new order)",
     "THE TRAVELER IS THE SOURCE OF TRUTH about where they already went: when they tell you the order or times they actually visited, record exactly that (ORDER for the sequence, SET for any time they state; ORDER first, then SET). Never refuse, never 'protect' a visited stop from being re-ordered, and never apply opening hours, rest slots or overlap rules to visited stops. Stops not yet visited that sit between or before visited ones today should move after the last visited stop (or later).",
-    "When the traveler names a place, add or move it as asked: ADDNEW with the name and the address they gave (or that you found). When they name only a kind of food or place (e.g. 마라탕, 재즈바), search the web for a well reviewed one near that day's stops and use it; if you cannot find one, still ADDNEW it with that name and an empty address. To move a stop to another day use SET with the new date. Never answer that you cannot do something without saying the concrete reason in REPLY.",
+    "When the traveler names a place, add or move it as asked: ADDNEW with the name and the address they gave (or that you found). When they name only a kind of food or place (e.g. 마라탕, 재즈바), FIRST look through the saved `places` (name, category, memo) and use a matching one with ADD/SWAP; only if none matches, search the web for a well reviewed one near that day's stops and use it; if you cannot find one, still ADDNEW it with that name and an empty address. To move a stop to another day use SET with the new date. Never answer that you cannot do something without saying the concrete reason in REPLY.",
+    "Never add a place that is already in that day's items: move it with SET instead. An ORDER list should contain every stop the traveler named, in their order.",
+    "Hotel check-in/luggage drop items can be moved with SET when the traveler says when they actually did it; keep them before the day's visits they came before.",
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Items with cannotRemove cannot be dropped or swapped; items with cannotMove cannot be moved. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
     "Earlier conversation (data): " + JSON.stringify(history.slice(-6).map((t) => ({ role: t.role, text: t.text.slice(0, 400) }))),
@@ -124,7 +142,7 @@ export function applyItineraryChat(
 ): ItineraryChatResult {
   const ops = suggestionsOf(data);
   let days: Day[] = trip.days.map((d) => ({ ...d, items: [...d.items] }));
-  const pool = new Map(readyPlaces(trip).map((p) => [p.id, p]));
+  const pool = new Map(savedPlaces(trip).map((p) => [p.id, p]));
   const open = new Set(trip.days.filter((d) => d.date >= today).map((d) => d.date));
   const changes: string[] = [];
   const skipped: string[] = [];
@@ -261,6 +279,27 @@ export function applyItineraryChat(
       const clockOf = (n: number) =>
         `${String(Math.floor(Math.min(n, 1439) / 60)).padStart(2, "0")}:${String(Math.min(n, 1439) % 60).padStart(2, "0")}`;
       const moved = items.map((e, i) => ({ ...e, time: clockOf(times[i]) }));
+      // The named stops become one run: unvisited stops caught inside it move after it.
+      const lo = times[0],
+        hi = times[times.length - 1];
+      let after = hi;
+      const outside = (day.items || [])
+        .filter(
+          (e) =>
+            !ids.includes(e.id) &&
+            !e.anchorKey &&
+            !e.visitedOn &&
+            !moveLock(trip, date, e) &&
+            minutes(e.time) > lo &&
+            minutes(e.time) <= hi,
+        )
+        .sort((a, b) => a.time.localeCompare(b.time))
+        .map((e) => {
+          after = Math.min(23 * 60 + 55, after + 30);
+          changes.push(`${e.name} ${label(date, e.time)} → ${label(date, clockOf(after))} (말한 순서 뒤로)`);
+          return { ...e, time: clockOf(after) };
+        });
+      moved.push(...outside);
       days = days.map((d) =>
         d.date === date
           ? {
@@ -281,6 +320,31 @@ export function applyItineraryChat(
         skipped.push(action);
         continue;
       }
+      // Asked twice? The stop is already there: move it instead of adding a copy.
+      const twin = days
+        .find((d) => d.date === date)
+        ?.items.find(
+          (e) =>
+            (next.placeId && (e.placeId || e.location?.placeId) === next.placeId) ||
+            sameName(e.name, next.name),
+        );
+      if (twin) {
+        if (twin.time !== time && !moveLock(trip, date, twin)) {
+          const before = twin.time;
+          days = days.map((d) =>
+            d.date === date
+              ? {
+                  ...d,
+                  items: d.items
+                    .map((e) => (e.id === twin.id ? { ...e, time } : e))
+                    .sort((a, b) => a.time.localeCompare(b.time)),
+                }
+              : d,
+          );
+          changes.push(`${twin.name} ${label(date, before)} → ${label(date, time)}`);
+        }
+        continue;
+      }
       insert(
         date,
         placeEntry(
@@ -294,6 +358,28 @@ export function applyItineraryChat(
     }
     skipped.push(action);
   }
+  // A hotel check-in that opened the day stays first when visits are re-timed around it.
+  days = days.map((d) => {
+    const before = trip.days.find((x) => x.date === d.date);
+    if (!before || !open.has(d.date)) return d;
+    const sorted = [...before.items].sort((a, b) => a.time.localeCompare(b.time));
+    const firstVisit = sorted.findIndex((e) => !e.anchorKey);
+    const openers = sorted.slice(0, firstVisit < 0 ? 0 : firstVisit).filter(stayStep).map((e) => e.id);
+    if (!openers.length) return d;
+    const visits = d.items.filter((e) => !e.anchorKey).map((e) => minutes(e.time)).filter(Number.isFinite);
+    if (!visits.length) return d;
+    let limit = Math.min(...visits);
+    let moved = false;
+    const items = d.items.map((e) => {
+      if (!openers.includes(e.id) || minutes(e.time) < limit) return e;
+      moved = true;
+      limit = Math.max(0, limit - 5);
+      const time = `${String(Math.floor(limit / 60)).padStart(2, "0")}:${String(limit % 60).padStart(2, "0")}`;
+      changes.push(`${e.name} ${label(d.date, e.time)} → ${label(d.date, time)} (첫 방문 전으로 유지)`);
+      return { ...e, time };
+    });
+    return moved ? { ...d, items: items.sort((a, b) => a.time.localeCompare(b.time)) } : d;
+  });
   reply = finalReply(reply, notes, changes, skipped);
   return { days, reply, changes, skipped };
 }

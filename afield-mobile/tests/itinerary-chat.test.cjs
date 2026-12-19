@@ -161,3 +161,38 @@ test("a prose-only answer says nothing changed", () => {
   const r = chat.applyItineraryChat(trip(), { suggestions: [{ type: "WARNING", action: "변경하지 못함" }] }, "2027-02-01");
   assert.ok(r.reply.includes("아무것도 바뀌지 않았어요"));
 });
+
+test("hotel check-in that opened the day stays first after re-timing", () => {
+  const t = trip();
+  t.days[0].items = [
+    { id: "in", time: "12:15", name: "체크인 · Hotel", anchorKey: "in-s1-2027-02-01", durationMinutes: 30 },
+    { id: "a", time: "12:25", name: "Single O", visitedOn: "2027-02-01" },
+    { id: "b", time: "13:00", name: "Two Good Eggs", visitedOn: "2027-02-01" },
+  ];
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "ORDER|2027-02-01|b,a|12:10|13:00" }] }, "2027-02-01");
+  assert.equal(r.days[0].items.map((e) => e.id).join(","), "in,b,a");
+  assert.equal(r.days[0].items[0].time, "12:05");
+  const s = chat.applyItineraryChat(t, { suggestions: [{ action: "SET|in|2027-02-01|11:30|30" }] }, "2027-02-01");
+  assert.equal(s.days[0].items[0].time, "11:30");
+});
+
+test("the same order request twice gives the same day, with no duplicate adds", () => {
+  const t = trip();
+  t.days[0].items = [
+    { id: "a", time: "12:25", name: "Single O", visitedOn: "2027-02-01" },
+    { id: "u", time: "12:40", name: "UGG" },
+    { id: "b", time: "13:00", name: "Two Good Eggs", visitedOn: "2027-02-01" },
+  ];
+  const ask = {
+    suggestions: [
+      { action: "ORDER|2027-02-01|b,a|12:10|13:00" },
+      { action: "ADDNEW|2027-02-01|16:48|60|Sydney Opera House|Bennelong Point, Sydney NSW 2000" },
+    ],
+  };
+  const once = chat.applyItineraryChat(t, ask, "2027-02-01");
+  const twice = chat.applyItineraryChat({ ...t, days: once.days }, ask, "2027-02-01");
+  const show = (days) => days[0].items.map((e) => `${e.name}@${e.time}`).join(",");
+  assert.equal(show(once.days), show(twice.days));
+  assert.equal(once.days[0].items.filter((e) => e.name === "Sydney Opera House").length, 1);
+  assert.equal(once.days[0].items.map((e) => e.id).slice(0, 3).join(","), "b,a,u");
+});
