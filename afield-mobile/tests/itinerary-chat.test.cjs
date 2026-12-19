@@ -113,10 +113,13 @@ test("itinerary chat swaps, adds and protects visited stops", () => {
   assert.ok(!editing.applyChatDays([t], "t", r.days, "stale").ok);
 });
 
-test("past days are not changed", () => {
-  const r = chat.applyItineraryChat(trip(), { suggestions: [{ action: "DROP|lunch" }] }, "2027-02-02");
-  assert.equal(r.changes.length, 0);
-  assert.ok(r.days[0].items.some((e) => e.id === "lunch"));
+test("past days can be recorded too; dates outside the trip get a clear answer", () => {
+  const r = chat.applyItineraryChat(trip(), { suggestions: [
+    { action: "ADDNEW|2027-02-01|21:40|30|TW501 출발|Incheon International Airport" },
+    { action: "ADDNEW|2027-01-31|21:40|30|TW501 출발|Incheon International Airport" },
+  ] }, "2027-02-02");
+  assert.ok(r.days[0].items.some((e) => e.name === "TW501 출발" && e.time === "21:40"));
+  assert.ok(r.reply.includes("여행 날짜") && r.reply.includes("1/31"));
 });
 
 test("visited stops follow the traveler's stated order and times", () => {

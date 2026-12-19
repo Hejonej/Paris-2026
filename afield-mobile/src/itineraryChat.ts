@@ -1,6 +1,6 @@
 // Chat-style changes to the trip's actual itinerary (after a proposal was applied, or during the
-// trip): "내일 점심은 브런치 맛집으로", "오늘 남은 일정 느긋하게". Only today and later can change,
-// and protected stops (visited, must, flights/stays/reservations, journal) are never removed.
+// trip): "내일 점심은 브런치 맛집으로", "오늘 남은 일정 느긋하게". Any trip day can change (past days too:
+// the traveler is recording what really happened), and protected stops (visited, must, flights/stays/reservations, journal) are never removed.
 import type { Trip, Day, Entry } from "./data";
 import { minutes, localToday } from "./planner";
 import { tripPlaces } from "./data";
@@ -60,7 +60,6 @@ export function buildItineraryChatRequest(
   const c = trip.planning;
   const used = usedIds(trip.days);
   const days = trip.days
-    .filter((d) => d.date >= today)
     .map((d) => ({
       date: d.date,
       items: d.items.map((e) => ({
@@ -88,7 +87,7 @@ export function buildItineraryChatRequest(
     }));
   const request = [
     "You are Afield's travel planning chat. The traveler is on (or about to start) this trip and asks, in Korean, for small targeted changes to the CURRENT itinerary.",
-    `Today is ${today}${focusDate ? `; the traveler is looking at ${focusDate}, so a request without a date means that day` : ""}. Only dates from today on can change.`,
+    `Today is ${today}${focusDate ? `; the traveler is looking at ${focusDate}, so a request without a date means that day` : ""}. Every trip date can change, past ones included: the traveler is also keeping a record of what really happened (e.g. a flight they took yesterday). Never refuse because a date is in the past.`,
     "Change ONLY what the message asks for; everything else stays exactly as it is. Never rebuild the whole trip.",
     "Return JSON {\"suggestions\":[...]} where every suggestion has a pipe-separated `action` string (one operation each) and a short Korean `reason`:",
     "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do> (exactly one, always)",
@@ -144,7 +143,14 @@ export function applyItineraryChat(
   const ops = suggestionsOf(data);
   let days: Day[] = trip.days.map((d) => ({ ...d, items: [...d.items] }));
   const pool = new Map(savedPlaces(trip).map((p) => [p.id, p]));
-  const open = new Set(trip.days.filter((d) => d.date >= today).map((d) => d.date));
+  const open = new Set(trip.days.map((d) => d.date));
+  const outOfTrip = (date: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "") || open.has(date)) return false;
+    questions.push(
+      `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}은 이 여행 날짜(${trip.start} ~ ${trip.end}) 밖이라 넣을 칸이 없어요. 여행 정보에서 시작일이나 종료일을 그날까지 늘리면 바로 넣을 수 있어요.`,
+    );
+    return true;
+  };
   const changes: string[] = [];
   const skipped: string[] = [];
   let reply = "";
@@ -221,6 +227,7 @@ export function applyItineraryChat(
     }
     if (op === "SET") {
       const [id, date, time, mins] = f;
+      if (outOfTrip(date)) continue;
       const at = locate(id || "");
       const lock = at && moveLock(trip, at.date, at.entry);
       if (!at || lock || !open.has(date) || !Number.isFinite(minutes(time))) {
@@ -333,6 +340,7 @@ export function applyItineraryChat(
     }
     if (op === "ADD" || op === "ADDNEW") {
       const [date, time, mins, ...rest] = f;
+      if (outOfTrip(date)) continue;
       const next = open.has(date) && Number.isFinite(minutes(time)) ? target(op === "ADD" ? "SWAP" : "SWAPNEW", rest) : undefined;
       if (!next) {
         skipped.push(action);
