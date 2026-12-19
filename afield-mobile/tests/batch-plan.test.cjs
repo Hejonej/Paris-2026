@@ -212,3 +212,13 @@ test("a saved place that is one of the trip's hotels is never planned as a visit
   assert.ok(!draft.rows.some((r) => r.placeId === t.importedPlaces[5].id));
   assert.ok(!draft.unplaced.some((u) => u.id === t.importedPlaces[5].id));
 });
+
+test("a stop's note that names a deleted earlier stop is replaced, others stay", () => {
+  const r = load("src/routing.ts");
+  const note = "더 플러튼 호텔 시드니에서 도보 3분과 여유 30분을 확보했어요. 숙소·고정 일정·식사 사이의 빈 시간에 배치했어요.";
+  assert.match(r.currentRouteNote(note, ["Skittle land coffee", "킴튼 마고 시드니"]), /앞 일정이 바뀌어서/);
+  assert.equal(r.currentRouteNote(note, ["더 플러튼 호텔 시드니"]), note);
+  const checkin = "체크인 · 킴튼 마고 시드니에서 대중교통 13분과 여유 30분을 확보했어요.";
+  assert.equal(r.currentRouteNote(checkin, ["킴튼 마고 시드니"]), checkin);
+  assert.equal(r.currentRouteNote("가볍게 들르기 좋은 곳", []), "가볍게 들르기 좋은 곳");
+});
