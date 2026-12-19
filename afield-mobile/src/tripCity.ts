@@ -33,13 +33,57 @@ export function guessTripCity(trip: TripLike, ...texts: (string | undefined)[]) 
 }
 export const multiCity = (trip: TripLike) => tripCities(trip).length > 1;
 
-// The city a saved place is in: what its confirmed address names, else its own area when that
-// is a chapter city (older places carry the chapter's first city as area, so the address wins).
+// The city a saved place is in: what its address names (city, or an Australian state + postcode),
+// else what its memo/description names, else its own area when that is a trip city (older places
+// carry the trip's first city as area, so everything above wins over it).
 // Single-city chapters: always that city.
-export function placeCity(trip: TripLike, place: { area?: string; address?: string }) {
+// Australian addresses name the suburb and state ("Fitzroy VIC 3065"), rarely the city itself.
+const STATE_OF: Record<string, string> = {
+  melbourne: "vic", sydney: "nsw", uluru: "nt", darwin: "nt", alice: "nt", brisbane: "qld",
+  "gold coast": "qld", cairns: "qld", perth: "wa", adelaide: "sa", hobart: "tas", canberra: "act",
+};
+function cityByState(trip: TripLike, address?: string) {
+  const m = address?.match(/(?:^|[^A-Za-z])(VIC|NSW|NT|QLD|WA|SA|TAS|ACT)\s*\d{4}(?!\d)/);
+  if (!m) return "";
+  const state = m[1].toLowerCase();
+  const hits = tripCities(trip).filter((c) => {
+    const key = norm(findCity(c.city)?.name || c.city);
+    return STATE_OF[key] === state || Object.entries(STATE_OF).some(([k, v]) => v === state && key.startsWith(k));
+  });
+  return hits.length === 1 ? hits[0].city : "";
+}
+
+export function placeCity(
+  trip: TripLike,
+  place: { area?: string; address?: string; note?: string; description?: string },
+) {
   if (!multiCity(trip)) return trip.city;
-  const byAddress = guessTripCity(trip, place.address);
+  const byAddress = guessTripCity(trip, place.address) || cityByState(trip, place.address);
   if (byAddress) return byAddress;
+  // The user's memo or the post's words ("멜번에서 가장 기억에 남은…") before the old default area.
+  const byWords = guessTripCity(trip, place.note, place.description);
+  if (byWords) return byWords;
   const area = place.area ? norm(place.area) : "";
   return tripCities(trip).map((c) => c.city).find((c) => area && names(c).includes(area)) || "";
+}
+
+/**
+ * The trip a shared post most likely belongs to: one whose city the post's own words name
+ * (caption, title, on-screen text, an area hint). Upcoming or current trips win over past ones,
+ * then the nearest start. "" when no trip's city is named, so the post stays in 내 보관함.
+ */
+export function suggestTrip<T extends TripLike & { id: string }>(
+  trips: T[],
+  today: string,
+  ...texts: (string | undefined)[]
+): string {
+  const text = norm(texts.filter(Boolean).join(" \n "));
+  if (!text.trim()) return "";
+  const hits = trips.filter((t) =>
+    tripCities(t).some((c) => names(c.city).some((n) => mentions(text, n))),
+  );
+  if (!hits.length) return "";
+  const rank = (t: T) => (t.end && t.end < today ? 1 : 0);
+  hits.sort((a, b) => rank(a) - rank(b) || (a.start || "9999").localeCompare(b.start || "9999"));
+  return hits[0].id;
 }

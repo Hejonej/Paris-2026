@@ -43,7 +43,7 @@ export default function NewTrip() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <Page>
-        <Label>새 챕터</Label>
+        <Label>새 여행</Label>
         <H>언제, 어디로 떠날까요?</H>
         <P>
           여행 날짜를 먼저 고르면 다음 화면에서 항공편과 숙소를 바로 입력할 수 있어요.
@@ -75,7 +75,7 @@ export default function NewTrip() {
             {error}
           </Text>
         )}
-        <Action title={start ? "다음 · 항공편과 숙소" : "챕터 만들기"} disabled={busy} onPress={() => submit()} />
+        <Action title={start ? "다음 · 항공편과 숙소" : "여행 만들기"} disabled={busy} onPress={() => submit()} />
 
         <ImportGuide />
       </Page>

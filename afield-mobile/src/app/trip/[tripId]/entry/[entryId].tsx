@@ -1,4 +1,5 @@
 import { journeyStop } from "../../../../journey";
+import { whenLabel } from "../../../../timeOfDay";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import {
@@ -69,7 +70,7 @@ export default function EntryPlace() {
     >
       <Page>
         <Label>
-          {entry.time} · {entry.must ? "MUST" : "내 일정"}
+          {whenLabel(trip, date, entry)} · {entry.must ? "꼭 갈 곳" : "내 일정"}
         </Label>
         <H>{entry.name}</H>
         <P>

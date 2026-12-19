@@ -2,6 +2,7 @@
 // trip): "내일 점심은 브런치 맛집으로", "오늘 남은 일정 느긋하게". Any trip day can change (past days too:
 // the traveler is recording what really happened), and protected stops (visited, must, flights/stays/reservations, journal) are never removed.
 import type { Trip, Day, Entry } from "./data";
+import { partOfDay } from "./timeOfDay";
 import { minutes, localToday } from "./planner";
 import { tripPlaces } from "./data";
 import { inferActivity } from "./activities";
@@ -119,7 +120,7 @@ export function buildItineraryChatRequest(
     "Change ONLY what the message asks for; everything else stays exactly as it is. Never rebuild the whole trip.",
     "IMPORTANT: every `action` must be ONE pipe command exactly as below (e.g. \"DROP|e12\"), never a sentence; describe changes only inside REPLY. A sentence in `action` changes nothing.",
     "Return JSON {\"suggestions\":[...]} where every suggestion has a pipe-separated `action` string (one operation each) and a short Korean `reason`:",
-    "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do> (exactly one, always)",
+    "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do; name the part of the day (아침/점심/오후/저녁/밤), not clock times, except for bookings, flights and hotel check-in/out> (exactly one, always)",
     "SET|entryId|YYYY-MM-DD|HH:MM|minutes  (move/resize a stop)",
     "SWAP|entryId|placeId  (replace a stop with a SAVED place from `places`, same time)",
     "SWAPNEW|entryId|place name|full street address  (replace with a REAL place you found with web search; only when no saved place fits)",
@@ -340,8 +341,9 @@ export function applyItineraryChat(
   const questions: string[] = [];
   let seq = 0;
   const touched: { date: string; time: string; id?: string }[] = [];
+  // Summaries say the part of the day (점심, 저녁…), not a clock time.
   const label = (date: string, time: string) =>
-    `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${time}`;
+    `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${partOfDay(time)}`;
   const dur = (v: string | undefined, fallback?: number) => {
     const n = Number(v);
     return Number.isInteger(n) && n >= 15 && n <= 600 ? n : fallback;
@@ -540,7 +542,7 @@ export function applyItineraryChat(
             }
           : d,
       );
-      changes.push(`${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} 순서: ${moved.map((e) => `${e.name} ${e.time}`).join(" → ")}`);
+      changes.push(`${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} 순서: ${moved.map((e) => e.name).join(" → ")}`);
       continue;
     }
     if (op === "ADD" || op === "ADDNEW") {

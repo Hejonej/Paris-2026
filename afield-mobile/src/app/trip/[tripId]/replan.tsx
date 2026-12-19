@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { partOfDay, rowWhen } from "../../../timeOfDay";
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
@@ -158,8 +159,8 @@ export default function Replan() {
                   {placeText(row.name)}
                 </Text>
                 <P>
-                  {dateLabel(proposal.sourceDate)} {original?.time} →{" "}
-                  {dateLabel(row.date)} {row.time}
+                  {dateLabel(proposal.sourceDate)} {original ? partOfDay(original.time) : ""} →{" "}
+                  {dateLabel(row.date)} {rowWhen(row)}
                 </P>
                 <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted }}>
                   {row.reason}
@@ -358,7 +359,7 @@ export default function Replan() {
                       style={{ fontSize: 13, color: ui.muted, marginTop: 5 }}
                     >
                       {locked ||
-                        `${e.time} · 날짜와 시간을 AI가 다시 제안해요.`}
+                        `${partOfDay(e.time)} · 날짜와 때를 AI가 다시 제안해요.`}
                     </Text>
                   </View>
                 </View>

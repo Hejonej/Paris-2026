@@ -738,7 +738,7 @@ test("JSON screen imports only on approval and exposes imported posts after rest
   assert.ok(words(candidates.tree).includes("서점 저장"));
   await act(async () =>
     candidates.tree.root
-      .findAll((n) => n.type === "Text" && n.children.includes("장소 1"))[0]
+      .findAll((n) => n.type === "Text" && n.children.includes("가고 싶은 곳"))[0]
       .parent.props.onPress(),
   );
   assert.ok(words(candidates.tree).includes("Ofr. Paris"));
@@ -983,14 +983,11 @@ test("home focuses on saved places and keeps examples and import off a populated
     harness({ tripId: "paris" }),
     "src/app/trip/[tripId]/(tabs)/index.tsx",
   );
-  assert.ok(words(view.tree).includes("Instagram 저장 목록에서 가져오기"));
+  assert.ok(words(view.tree).includes("가고 싶은 장소 모으기"));
   await act(async () => view.store.saveCandidate("paris", "ofr"));
-  assert.ok(words(view.tree).includes("가고 싶은 곳"));
+  assert.ok(words(view.tree).includes("저장한 곳 모아보기"));
   assert.equal(words(view.tree).includes("이번 여행의 발견"), false);
-  assert.equal(
-    words(view.tree).includes("Instagram 저장 목록에서 가져오기"),
-    false,
-  );
+  assert.equal(words(view.tree).includes("가고 싶은 장소 모으기"), false);
   await act(async () => view.tree.unmount());
 });
 test("selected next stop explains the actual preceding recommended start", async () => {
@@ -1086,16 +1083,16 @@ test("list edit mode selects without opening, confirms bulk delete, and restores
   const remove = view.tree.root.findAll(
     (n) =>
       n.type === "Pressable" &&
-      n.props.accessibilityLabel === "선택한 2개 챕터 삭제",
+      n.props.accessibilityLabel === "선택한 2개 여행 삭제",
   )[0];
   await act(async () => remove.props.onPress());
   await pressText("취소");
   assert.equal(view.store.trips.length, trips.length);
   await act(async () => remove.props.onPress());
-  await pressText("선택한 챕터 삭제");
+  await pressText("선택한 여행 삭제");
   assert.equal(view.store.trips.length, trips.length - 2);
   assert.equal(view.store.deletedTrips.length, 2);
-  await pressText("삭제한 챕터 2개 보기");
+  await pressText("삭제한 여행 2개 보기");
   await pressText(`${trips[0].name} 복원`);
   assert.ok(view.store.trips.some((t) => t.id === trips[0].id));
   await act(async () => view.tree.unmount());
@@ -1868,6 +1865,12 @@ test("transport controls independently toggle and keep at least one mode", async
     "src/app/trip/[tripId]/plan.tsx",
   );
   await advancePlanner(view, 2);
+  // Transport sits behind 자세히 (only 속도 shows first).
+  await act(async () =>
+    view.tree.root
+      .findAll((n) => n.type === "Text" && String(n.children.join("")).startsWith("자세히"))[0]
+      .parent.props.onPress(),
+  );
   const control = (mode) =>
     view.tree.root.findAll(
       (n) =>
@@ -1940,16 +1943,16 @@ test("modern travel home routes its next action by state without changing trip d
       tapText(
         view,
         kind === "discover"
-          ? "가고 싶은 곳 보기"
+          ? "가고 싶은 장소 모으기"
           : kind === "plan"
-            ? "여행 조건 입력하고 AI로 계획"
-            : "기록 열기",
+            ? "모은 장소 1곳으로 일정 만들기"
+            : "여행을 기록으로 남기기",
       ),
     );
     assert.equal(
       h.navigation.at(-1).pathname,
       kind === "discover"
-        ? "/trip/[tripId]/candidates"
+        ? "/trip/[tripId]/instagram"
         : kind === "plan"
           ? "/trip/[tripId]/plan"
           : "/trip/[tripId]/journal",
@@ -3070,9 +3073,8 @@ test("posts resume one at a time: home shows what is left, skip and save move to
 
   const homeH = harness({ tripId: "paris" }, raw);
   const home = await mountScreen(homeH, "src/app/trip/[tripId]/(tabs)/index.tsx");
-  assert.ok(words(home.tree).includes(`${posts.length - 1}`));
-  assert.ok(words(home.tree).includes("개 안 봤어요"));
-  await act(async () => tapText(home, "이어서 보기 · 2번째 게시물"));
+  assert.ok(words(home.tree).includes(`안 본 게시물 ${posts.length - 1}`));
+  await act(async () => tapText(home, `안 본 게시물 ${posts.length - 1}`));
   assert.deepEqual(JSON.parse(JSON.stringify(homeH.navigation.at(-1).params)), { tripId: "paris", postId: posts[1].id, review: "1" });
   await act(async () => home.tree.unmount());
 

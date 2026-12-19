@@ -64,7 +64,7 @@ export default function EditTrip() {
   }
   return (
       <Page>
-        <H>챕터 수정</H>
+        <H>여행 정보 수정</H>
         <P>날짜가 정해졌거나 여행 계획이 바뀌었나요?</P>
         <Label>대표 사진</Label>
         <Photo uri={coverUri || cover(city)} height={180} />
