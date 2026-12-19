@@ -2,6 +2,7 @@ import { dayVisits, visitEligible } from "../../../../visits";
 import { cityLabel } from "../../../../segments";
 import { Sheet } from "../../../../sheet";
 import { DayReorder } from "../../../../dayReorderUI";
+import { QuickAdd } from "../../../../quickAddUI";
 import { ChatBox } from "../../../../planChatUI";
 import { askItineraryChat } from "../../../../itineraryChat";
 import { editSnapshot } from "../../../../manualEditing";
@@ -77,6 +78,7 @@ export default function Itinerary() {
   const [reviewDay, setReviewDay] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -174,6 +176,28 @@ export default function Itinerary() {
         >
           <H>일정</H>
           <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+            {!!day && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="이 날 일정에 장소 바로 추가"
+                onPress={() => {
+                  editHaptic();
+                  setAddOpen(true);
+                }}
+                style={{
+                  flexDirection: "row",
+                  gap: 4,
+                  minHeight: 44,
+                  paddingHorizontal: 8,
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons name="add" size={18} color={ui.blue} />
+                <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue }}>
+                  추가
+                </Text>
+              </Pressable>
+            )}
             {(day?.items.length || 0) > 1 && (
               <Pressable
                 accessibilityRole="button"
@@ -1167,8 +1191,8 @@ export default function Itinerary() {
             )}
           {!day.items.length && (
             <P>
-              아직 정해둔 일정이 없어요. 장소를 직접 추가하거나 AI로 계획해
-              보세요.
+              아직 정해둔 일정이 없어요. 위의 "추가"로 장소를 바로 넣거나 AI로
+              계획해 보세요.
             </P>
           )}
         </>
@@ -1344,6 +1368,28 @@ export default function Itinerary() {
         <View style={{ marginTop: 20 }}>
           <Action title="대화로 일정 고치기" onPress={() => setChatOpen(true)} />
         </View>
+      )}
+      {!!trip && !!day && (
+        <Sheet
+          visible={addOpen}
+          title={`장소 바로 추가 · ${dateLabel(day.date)}`}
+          onClose={() => setAddOpen(false)}
+        >
+          <QuickAdd
+            key={`${day.date}-${addOpen}`}
+            trip={trip}
+            day={day}
+            onSave={(days) => {
+              const r = applyChatDays(trip.id, days, editSnapshot(trip));
+              if (!r.ok) return r.message;
+              setAddOpen(false);
+              setError("");
+              setEditNotice("일정에 바로 추가했어요.");
+              router.setParams({ manualEdited: "1" });
+              return "";
+            }}
+          />
+        </Sheet>
       )}
       {!!trip && !!day && (
         <Sheet

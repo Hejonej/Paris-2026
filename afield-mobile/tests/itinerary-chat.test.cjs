@@ -144,3 +144,20 @@ test("visited stops follow the traveler's stated order and times", () => {
   const a = body.itinerary[0].items.find((e) => e.entryId === "a");
   assert.ok(a.visited && !a.cannotMove && a.cannotRemove);
 });
+
+test("named places are added even without an address, and quick add works", () => {
+  const t = trip();
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "ADDNEW|2027-02-01|19:00|60|마라탕|" }] }, "2027-02-01");
+  const e = r.days[0].items.find((x) => x.name === "마라탕");
+  assert.ok(e && !e.location);
+  const q = chat.addQuickEntry(t, "2027-02-02", { name: "Bopp & Tone", time: "18:00", address: "60 Carrington St, Sydney NSW 2000" });
+  assert.equal(q.error, "");
+  assert.equal(q.days[1].items.at(-1).location.query, "60 Carrington St, Sydney NSW 2000");
+  assert.ok(chat.addQuickEntry(t, "2027-02-02", { name: "X", time: "7pm" }).error);
+  const day = { date: "2027-02-01", items: [{ id: "a", time: "15:52", name: "A" }] };
+  assert.equal(chat.quickAddTime(day, new Date(2027, 1, 1, 9, 0), "2027-02-01"), "16:25");
+});
+test("a prose-only answer says nothing changed", () => {
+  const r = chat.applyItineraryChat(trip(), { suggestions: [{ type: "WARNING", action: "변경하지 못함" }] }, "2027-02-01");
+  assert.ok(r.reply.includes("아무것도 바뀌지 않았어요"));
+});

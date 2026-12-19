@@ -84,6 +84,7 @@ export function buildItineraryChatRequest(
     "DROP|entryId  (remove a stop)",
     "ORDER|YYYY-MM-DD|entryId,entryId,...|startHH:MM|endHH:MM  (put these stops of that day in exactly this order; with start and end, spread them evenly between those times; without, they reuse their current time slots in the new order)",
     "THE TRAVELER IS THE SOURCE OF TRUTH about where they already went: when they tell you the order or times they actually visited, record exactly that (ORDER for the sequence, SET for any time they state; ORDER first, then SET). Never refuse, never 'protect' a visited stop from being re-ordered, and never apply opening hours, rest slots or overlap rules to visited stops. Stops not yet visited that sit between or before visited ones today should move after the last visited stop (or later).",
+    "When the traveler names a place, add or move it as asked: ADDNEW with the name and the address they gave (or that you found). When they name only a kind of food or place (e.g. 마라탕, 재즈바), search the web for a well reviewed one near that day's stops and use it; if you cannot find one, still ADDNEW it with that name and an empty address. To move a stop to another day use SET with the new date. Never answer that you cannot do something without saying the concrete reason in REPLY.",
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Items with cannotRemove cannot be dropped or swapped; items with cannotMove cannot be moved. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
     "Earlier conversation (data): " + JSON.stringify(history.slice(-6).map((t) => ({ role: t.role, text: t.text.slice(0, 400) }))),
@@ -166,12 +167,16 @@ export function applyItineraryChat(
     ...(base.durationMinutes ? { durationMinutes: base.durationMinutes } : {}),
     ...(next.placeId ? { placeId: next.placeId } : {}),
     tag: inferActivity(next.name, next.category),
-    location: {
-      label: next.name,
-      query: next.query,
-      description: reason,
-      ...(next.placeId ? { placeId: next.placeId } : {}),
-    },
+    ...(next.query
+      ? {
+          location: {
+            label: next.name,
+            query: next.query,
+            description: reason,
+            ...(next.placeId ? { placeId: next.placeId } : {}),
+          },
+        }
+      : {}),
   });
   const target = (op: string, f: string[]) => {
     if (op === "SWAP") {
@@ -180,7 +185,8 @@ export function applyItineraryChat(
     }
     const name = cut(f[0], 80),
       query = cut(f[1], 300);
-    return name.length >= 2 && query.length >= 4 ? { name, query } : undefined;
+    // A name the traveler gave is enough; an address, when known, lets the map find it.
+    return name.length >= 1 ? { name, query: query.length >= 4 ? query : "" } : undefined;
   };
   for (const { action, reason } of ops) {
     const [kind, ...f] = action.split("|").map((v) => v.trim());
@@ -306,4 +312,46 @@ export async function askItineraryChat(
     fetcher,
   );
   return applyItineraryChat(trip, data);
+}
+
+/** Suggested time for a stop added on the spot: right after the day's last stop, or now on today. */
+export function quickAddTime(day: Day, now = new Date(), today = localToday()) {
+  const last = day.items.reduce((m, e) => Math.max(m, minutes(e.time) || 0), -1);
+  const current = day.date === today ? now.getHours() * 60 + now.getMinutes() : -1;
+  let t = Math.max(last >= 0 ? last + 30 : 10 * 60, current);
+  t = Math.min(23 * 60 + 55, Math.ceil(t / 5) * 5);
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
+/** A place found while travelling, added straight to a day (no AI, no rules). */
+export function addQuickEntry(
+  trip: Trip,
+  date: string,
+  input: { name: string; time: string; address?: string; note?: string },
+  now = Date.now(),
+): { days: Day[]; error: string } {
+  const name = input.name.trim().slice(0, 80);
+  const address = (input.address || "").trim().slice(0, 300);
+  if (name.length < 1) return { days: trip.days, error: "장소 이름을 적어 주세요." };
+  if (!Number.isFinite(minutes(input.time)))
+    return { days: trip.days, error: "시간을 09:30처럼 적어 주세요." };
+  if (!trip.days.some((d) => d.date === date))
+    return { days: trip.days, error: "여행 날짜를 다시 골라 주세요." };
+  const entry: Entry = {
+    id: `quick-${now.toString(36)}`,
+    time: input.time,
+    name,
+    tag: inferActivity(name),
+    ...(address
+      ? { location: { label: name, query: address, description: (input.note || "").trim().slice(0, 200) } }
+      : {}),
+  };
+  return {
+    days: trip.days.map((d) =>
+      d.date === date
+        ? { ...d, items: [...d.items, entry].sort((a, b) => a.time.localeCompare(b.time)) }
+        : d,
+    ),
+    error: "",
+  };
 }

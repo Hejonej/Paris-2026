@@ -393,6 +393,8 @@ export function finalReply(reply: string, notes: string[], changes: string[], sk
       : "바꿀 부분을 찾지 못했어요. 날짜와 원하는 걸 조금 더 알려 주세요.";
   if (!changes.length && skipped.length)
     text += ` (AI가 낸 수정 ${skipped.length}개는 일정에 맞지 않아 적용하지 못했어요. 다르게 말해 주시면 다시 해 볼게요.)`;
+  else if (!changes.length && !reply)
+    text += " (AI가 일정을 바꾸는 명령을 보내지 않아 아무것도 바뀌지 않았어요. 장소 이름이나 주소를 함께 말해 주시거나, 일정 탭 위의 '추가'로 바로 넣을 수 있어요.)";
   return text;
 }
 
