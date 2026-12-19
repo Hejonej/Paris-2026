@@ -189,7 +189,7 @@ export function ChatBox({
                 paddingHorizontal: 14,
               }}
             >
-              <Text style={{ fontSize: 14, color: ui.blue }}>{q}</Text>
+              <Text style={{ fontSize: 16, color: ui.blue }}>{q}</Text>
             </Pressable>
           ))}
         </View>
