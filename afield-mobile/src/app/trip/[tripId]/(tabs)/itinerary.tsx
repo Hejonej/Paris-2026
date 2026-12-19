@@ -39,7 +39,7 @@ import {
 import { useRouter } from "expo-router";
 import { Page, H, P, Action, Label, s } from "../../../../ui";
 import { dateLabel } from "../../../../data";
-import type { Day, Entry } from "../../../../data";
+import type { Day, Entry, Trip } from "../../../../data";
 import { useTrips } from "../../../../store";
 import { useTripParams } from "../../../../route";
 import {
@@ -694,7 +694,8 @@ export default function Itinerary() {
             )}
           {day.items.map((item, index) => {
             if (item.id === arrivalEntry?.id) return null;
-            const kind = entryActivity(item, trip);
+            const flight = trip ? flightStep(item, trip) : undefined;
+            const kind = flight ? "flight" : entryActivity(item, trip);
             const stopNumber = kind === "stay" || kind === "transport"
               ? undefined
               : day.items
@@ -768,6 +769,27 @@ export default function Itinerary() {
                       </Pressable>
                     )}
                   </View>
+                  {flight ? (
+                    <View style={styles.content}>
+                      <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginTop: 6 }}>
+                        {flight.label}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 17,
+                          lineHeight: 25,
+                          fontWeight: "600",
+                          color: item.visitedOn ? ui.muted : ui.ink,
+                          marginTop: 4,
+                        }}
+                      >
+                        {flight.airport}
+                      </Text>
+                      <Text style={{ fontSize: 13, lineHeight: 20, color: ui.muted, marginTop: 5 }}>
+                        {flight.sub}
+                      </Text>
+                    </View>
+                  ) : (
                   <View style={styles.content}>
                     {!!item.visitedOn && (
                       <View
@@ -1061,6 +1083,7 @@ export default function Itinerary() {
                       )}
                     </View>
                   </View>
+                  )}
                 </View>
                 {location && laterLocated?.location && (
                   <View style={styles.leg}>
@@ -1578,6 +1601,26 @@ const styles = StyleSheet.create({
 });
 // The tappable visit mark beside a stop: its order number in the day, a bed for a stay
 // (like the airplane on the airport arrival), and a blue check once visited.
+/** A flight step on the list (planner anchor or one the chat added) shows like the arrival card. */
+function flightStep(item: Entry, trip: Trip) {
+  const key = item.anchorKey || "";
+  const chat = item.id.match(/^chat-flight-(.+)-(dep|arr)-/);
+  if (!chat && !key.startsWith("flight-")) return undefined;
+  const flights = trip.planning?.flights || [];
+  const f = chat
+    ? flights.find((x) => (x.number || x.id) === chat[1])
+    : flights.find((x) => key.startsWith(`flight-${x.id}`));
+  const departing = chat ? chat[2] === "dep" : f?.kind !== "arrival";
+  const airport = departing
+    ? f?.fromAirport || (f?.kind !== "arrival" ? f?.query : "") || item.location?.query
+    : f?.toAirport || (f?.kind === "arrival" ? f?.query : "") || item.location?.query;
+  return {
+    label: `${departing ? "공항 출발" : "공항 도착"}${f?.number ? ` · ${f.number}` : ""}`,
+    airport: airport || placeText(item.name),
+    sub: departing ? "탑승 수속·보안검색" : "입국·수하물 수령 후 이동",
+  };
+}
+
 function StopMarker({
   visited,
   kind,
