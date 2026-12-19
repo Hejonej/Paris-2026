@@ -107,12 +107,23 @@ export default function Itinerary() {
       params: { tripId, date: day.date },
     });
   }
+  // Decided 12-19: after 완료 on a place, offer one photo for the record (fades away on its own).
+  const [photoAsk, setPhotoAsk] = useState<{ id: string; date: string; name: string } | null>(null);
+  const photoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (photoTimer.current) clearTimeout(photoTimer.current);
+  }, []);
   function toggleVisit(item: Entry) {
     if (!day) return;
     const r = setVisit(tripId, day.date, item.id, !item.visitedOn);
     if (r.ok) {
       editHaptic();
       void rememberVisit(tripId, day.date, item.id, !item.visitedOn);
+      if (!item.visitedOn && trip && visitEligible(item, trip) && !trip.journal?.some((j) => j.entryId === item.id)) {
+        setPhotoAsk({ id: item.id, date: day.date, name: placeText(item.name) });
+        if (photoTimer.current) clearTimeout(photoTimer.current);
+        photoTimer.current = setTimeout(() => setPhotoAsk(null), 6000);
+      } else setPhotoAsk(null);
     } else setError(r.message);
   }
   const base =
@@ -1407,6 +1418,29 @@ export default function Itinerary() {
         </Pressable>
       </View>
     )}
+    {!!photoAsk && !toast && (
+      <View accessibilityLiveRegion="polite" style={styles.photoAsk}>
+        <Ionicons name="camera-outline" size={18} color="white" />
+        <Text style={{ flex: 1, color: "white", fontSize: 15 }} numberOfLines={1}>
+          {photoAsk.name} 완료!
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${photoAsk.name} 사진 한 장 남기기`}
+          onPress={() => {
+            const ask = photoAsk;
+            setPhotoAsk(null);
+            router.navigate({
+              pathname: "/trip/[tripId]/journal",
+              params: { tripId, date: ask.date, entryId: ask.id, writeRecord: `${Date.now()}-${ask.id}` },
+            });
+          }}
+          style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: "center" }}
+        >
+          <Text style={{ color: "#8FB0FF", fontSize: 15, fontWeight: "700" }}>사진 한 장 남기기</Text>
+        </Pressable>
+      </View>
+    )}
     {!!toast && (
       <View
         accessibilityLiveRegion="polite"
@@ -1524,6 +1558,20 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   chatBarText: { fontSize: 15, color: ui.muted, flex: 1 },
+  photoAsk: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    bottom: 76,
+    minHeight: 52,
+    borderRadius: 14,
+    paddingLeft: 14,
+    paddingRight: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: ui.ink,
+  },
   entry: { flexDirection: "row", gap: 12, paddingTop: 14, paddingBottom: 14 },
   time: {
     width: 44,

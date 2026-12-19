@@ -51,3 +51,15 @@ test("clock time only for bookings, flights and hotel check-in/out; repeated par
   assert.equal(t.rowWhen({ time: "13:00", kind: "place" }), "점심");
   assert.equal(t.rowWhen({ time: "13:00", kind: "fixed" }), "13:00");
 });
+
+test("a shared post goes to the trip whose city it names, upcoming trips first", () => {
+  const { suggestTrip } = load("src/tripCity.ts");
+  const trips = [
+    { id: "old", city: "Sydney", country: "Australia", start: "2025-01-01", end: "2025-01-05" },
+    { id: "aus", city: "Melbourne", country: "Australia", start: "2026-12-19", end: "2026-12-30",
+      segments: [{ id: "a", city: "Sydney", country: "Australia", start: "2026-12-19", end: "2026-12-22" },
+                 { id: "b", city: "Melbourne", country: "Australia", start: "2026-12-23", end: "2026-12-30" }] },
+  ];
+  assert.equal(suggestTrip(trips, "2026-12-19", "Best brunch in Sydney 🇦🇺"), "aus");
+  assert.equal(suggestTrip(trips, "2026-12-19", "도쿄 맛집"), "");
+});

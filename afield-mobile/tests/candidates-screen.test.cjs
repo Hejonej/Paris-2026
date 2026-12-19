@@ -1086,16 +1086,16 @@ test("list edit mode selects without opening, confirms bulk delete, and restores
   const remove = view.tree.root.findAll(
     (n) =>
       n.type === "Pressable" &&
-      n.props.accessibilityLabel === "선택한 2개 챕터 삭제",
+      n.props.accessibilityLabel === "선택한 2개 여행 삭제",
   )[0];
   await act(async () => remove.props.onPress());
   await pressText("취소");
   assert.equal(view.store.trips.length, trips.length);
   await act(async () => remove.props.onPress());
-  await pressText("선택한 챕터 삭제");
+  await pressText("선택한 여행 삭제");
   assert.equal(view.store.trips.length, trips.length - 2);
   assert.equal(view.store.deletedTrips.length, 2);
-  await pressText("삭제한 챕터 2개 보기");
+  await pressText("삭제한 여행 2개 보기");
   await pressText(`${trips[0].name} 복원`);
   assert.ok(view.store.trips.some((t) => t.id === trips[0].id));
   await act(async () => view.tree.unmount());
@@ -1868,6 +1868,12 @@ test("transport controls independently toggle and keep at least one mode", async
     "src/app/trip/[tripId]/plan.tsx",
   );
   await advancePlanner(view, 2);
+  // Transport sits behind 자세히 (only 속도 shows first).
+  await act(async () =>
+    view.tree.root
+      .findAll((n) => n.type === "Text" && String(n.children.join("")).startsWith("자세히"))[0]
+      .parent.props.onPress(),
+  );
   const control = (mode) =>
     view.tree.root.findAll(
       (n) =>

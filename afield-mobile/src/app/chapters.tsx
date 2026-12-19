@@ -42,7 +42,7 @@ export default function Chapters() {
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={editing ? "챕터 편집 완료" : "챕터 목록 편집"}
+            accessibilityLabel={editing ? "여행 목록 편집 완료" : "여행 목록 편집"}
             disabled={!trips.length && !editing}
             onPress={toggleEdit}
             style={{
@@ -231,7 +231,7 @@ export default function Chapters() {
               marginVertical: 16,
             }}
           >
-            첫 챕터를 만들어 여행을 시작해 보세요.
+            첫 여행을 만들어 시작해 보세요.
           </Text>
         )}
         {!editing && (
@@ -247,7 +247,7 @@ export default function Chapters() {
         {!editing && !!deletedTrips.length && (
           <>
             <Action
-              title={`삭제한 챕터 ${deletedTrips.length}개 ${showDeleted ? "접기" : "보기"}`}
+              title={`삭제한 여행 ${deletedTrips.length}개 ${showDeleted ? "접기" : "보기"}`}
               secondary
               onPress={() => setShowDeleted(!showDeleted)}
             />
@@ -312,7 +312,7 @@ export default function Chapters() {
             <View style={{ flex: 1 }}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`선택한 ${selected.length}개 챕터 삭제`}
+                accessibilityLabel={`선택한 ${selected.length}개 여행 삭제`}
                 accessibilityState={{ disabled: !selected.length }}
                 disabled={!selected.length}
                 onPress={() => setConfirmDelete(true)}
@@ -358,13 +358,13 @@ export default function Chapters() {
               accessibilityViewIsModal
               style={{ backgroundColor: ui.bg, borderRadius: 18, padding: 22 }}
             >
-              <H>{selected.length}개 챕터를 삭제할까요?</H>
+              <H>{selected.length}개 여행을 삭제할까요?</H>
               <P>
-                일정과 저장한 장소도 목록에서 함께 숨겨져요. ‘삭제한 챕터’에서
+                일정과 저장한 장소도 목록에서 함께 숨겨져요. ‘삭제한 여행’에서
                 복원할 수 있어요.
               </P>
               <Action
-                title="선택한 챕터 삭제"
+                title="선택한 여행 삭제"
                 onPress={() => {
                   const result = deleteTrips(selected.map((t) => t.id));
                   setConfirmDelete(false);

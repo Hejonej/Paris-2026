@@ -43,3 +43,24 @@ export function placeCity(trip: TripLike, place: { area?: string; address?: stri
   const area = place.area ? norm(place.area) : "";
   return tripCities(trip).map((c) => c.city).find((c) => area && names(c).includes(area)) || "";
 }
+
+/**
+ * The trip a shared post most likely belongs to: one whose city the post's own words name
+ * (caption, title, on-screen text, an area hint). Upcoming or current trips win over past ones,
+ * then the nearest start. "" when no trip's city is named, so the post stays in 내 보관함.
+ */
+export function suggestTrip<T extends TripLike & { id: string }>(
+  trips: T[],
+  today: string,
+  ...texts: (string | undefined)[]
+): string {
+  const text = norm(texts.filter(Boolean).join(" \n "));
+  if (!text.trim()) return "";
+  const hits = trips.filter((t) =>
+    tripCities(t).some((c) => names(c.city).some((n) => mentions(text, n))),
+  );
+  if (!hits.length) return "";
+  const rank = (t: T) => (t.end && t.end < today ? 1 : 0);
+  hits.sort((a, b) => rank(a) - rank(b) || (a.start || "9999").localeCompare(b.start || "9999"));
+  return hits[0].id;
+}

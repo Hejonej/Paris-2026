@@ -389,7 +389,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         (id) => !current.current.some((t) => t.id === id && !t.deletedAt),
       )
     )
-      return { ok: false, message: "삭제할 챕터를 다시 선택해 주세요." };
+      return { ok: false, message: "삭제할 여행을 다시 선택해 주세요." };
     const deletedAt = new Date().toISOString();
     update(
       current.current.map((t) =>
@@ -398,7 +398,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     );
     return {
       ok: true,
-      message: `${selected.size}개 챕터를 삭제했어요. ‘삭제한 챕터’에서 복원할 수 있어요.`,
+      message: `${selected.size}개 여행을 삭제했어요. ‘삭제한 여행’에서 복원할 수 있어요.`,
     };
   }
   const value: Store = {
@@ -498,13 +498,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     deleteTrips: trash,
     restoreTrip: (id) => {
       if (!current.current.some((t) => t.id === id && t.deletedAt))
-        return { ok: false, message: "복원할 챕터를 찾을 수 없어요." };
+        return { ok: false, message: "복원할 여행을 찾을 수 없어요." };
       update(
         current.current.map((t) =>
           t.id === id ? { ...t, deletedAt: undefined } : t,
         ),
       );
-      return { ok: true, message: "챕터를 복원했어요." };
+      return { ok: true, message: "여행을 복원했어요." };
     },
     savePlanning: (id, c) => {
       const r = savePlanning(current.current, id, c);

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { placeCity } from "../tripCity";
 import { View, Text, Pressable, Linking } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -40,7 +41,20 @@ export default function PlaceBook() {
     () => buildBook(store.trips, inbox.state, overrides, scope),
     [store.trips, inbox.state, overrides, scope],
   );
-  const sections = chapterSections(entries, query);
+  // Which city each place is in (시드니 · 멜버른 …): its home trip's city named by its address,
+  // else its own area. Lets a multi-city trip's places be told apart and filtered.
+  const cityOf = (e: BookEntry) => {
+    for (const h of e.homes) {
+      const t = live.find((x) => x.id === h.tripId);
+      const c = t ? placeCity(t, { area: e.area, address: e.address }) : "";
+      if (c) return c;
+    }
+    return e.area || "";
+  };
+  const cities = [...new Set(entries.map(cityOf).filter(Boolean))];
+  const [city, setCity] = useState("");
+  const inCity = city ? entries.filter((e) => cityOf(e) === city) : entries;
+  const sections = chapterSections(inCity, query);
   const shown = chapter ? sections.filter((c) => c.id === chapter) : sections;
   const scopes = [
     { id: "all", label: "전체" },
@@ -70,6 +84,21 @@ export default function PlaceBook() {
                 setScope(o.id);
                 setOpen("");
                 setAdding("");
+              }}
+            />
+          ))}
+        </View>
+      )}
+      {cities.length > 1 && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+          {[{ id: "", label: `모든 도시 ${entries.length}` }, ...cities.map((c) => ({ id: c, label: `${c} ${entries.filter((e) => cityOf(e) === c).length}` }))].map((o) => (
+            <Chip
+              key={o.id || "all-cities"}
+              label={o.label}
+              selected={city === o.id}
+              onPress={() => {
+                setCity(o.id);
+                setOpen("");
               }}
             />
           ))}
@@ -187,7 +216,7 @@ export default function PlaceBook() {
             const others = e.chapters.filter((x) => x !== c.id).map(chapterLabel);
             const dates = [...new Set(e.homes.flatMap((h) => h.scheduled))].sort();
             const where = [
-              e.area,
+              e.area && e.area !== cityOf(e) ? e.area : "",
               scope === "all" ? [...new Set(e.homes.map((h) => h.tripName))].join(", ") : "",
               e.library && !e.homes.length ? "내 보관함" : "",
             ].filter(Boolean);
@@ -204,6 +233,11 @@ export default function PlaceBook() {
                 >
                   <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
                     <Text style={{ flex: 1, fontSize: 16, fontWeight: "600", color: ui.ink }}>{e.name}</Text>
+                    {!city && !!cityOf(e) && (
+                      <Text style={{ fontSize: 12, fontWeight: "600", color: ui.blue, backgroundColor: ui.blueSoft, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: "hidden" }}>
+                        {cityOf(e)}
+                      </Text>
+                    )}
                     {dates.length > 0 && (
                       <Text style={{ fontSize: 12, color: ui.accent }}>일정 {dates.map((d) => dateLabel(d)).join(", ")}</Text>
                     )}

@@ -7,6 +7,7 @@ import { ui } from "../theme";
 import { TripProvider, useTrips } from "../store";
 import { InboxProvider } from "../inboxStore";
 import { ShareIntentBridge } from "../shareIntentBridge";
+import { ClipboardPrompt } from "../clipboardPrompt";
 function Shell() {
   const { ready, loadFailed, error } = useTrips();
   if (!ready)
@@ -119,6 +120,7 @@ function Shell() {
           options={{ title: "장소", presentation: "modal" }}
         />
       </Stack>
+      <ClipboardPrompt />
     </>
   );
 }
