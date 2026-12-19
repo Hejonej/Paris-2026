@@ -563,7 +563,29 @@ export default function Itinerary() {
             <View style={styles.entry}>
               <View style={{ width: 44, alignItems: "center" }}>
                 <Text style={styles.time}>{arrivalFlight.time}</Text>
-                <Ionicons name="airplane-outline" size={22} color={ui.ink} />
+                {arrivalEntry ? (
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={`공항 도착 완료`}
+                    accessibilityState={{
+                      checked: arrivalEntry.visitedOn === day.date,
+                    }}
+                    onPress={() => toggleVisit(arrivalEntry)}
+                    style={{
+                      width: 44,
+                      height: 44,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <StopMarker
+                      visited={!!arrivalEntry.visitedOn}
+                      kind="flight"
+                    />
+                  </Pressable>
+                ) : (
+                  <Ionicons name="airplane-outline" size={22} color={ui.ink} />
+                )}
               </View>
               <View style={styles.content}>
                 <Text
@@ -1668,20 +1690,38 @@ function StopMarker({
 }) {
   if (visited)
     return <Ionicons name="checkmark-circle" size={26} color={ui.blue} />;
-  if (kind === "stay" || kind === "transport" || number === undefined)
+  // Stays, moves and flights carry an icon instead of a number, still inside the same
+  // tappable ring so they read as something you can tick off.
+  const icon =
+    kind === "flight"
+      ? "airplane"
+      : kind === "transport"
+        ? "bus"
+        : kind === "stay" || number === undefined
+          ? "bed"
+          : undefined;
+  if (icon)
     return (
-      <Ionicons
-        name={kind === "transport" ? "bus-outline" : "bed-outline"}
-        size={23}
-        color={ui.ink}
-      />
+      <View
+        style={{
+          width: 26,
+          height: 26,
+          borderRadius: 13,
+          borderWidth: 1.5,
+          borderColor: ui.ink,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Ionicons name={`${icon}-outline`} size={15} color={ui.ink} />
+      </View>
     );
   return (
     <View
       style={{
-        width: 24,
-        height: 24,
-        borderRadius: 12,
+        width: 26,
+        height: 26,
+        borderRadius: 13,
         borderWidth: 1.5,
         borderColor: ui.ink,
         alignItems: "center",
