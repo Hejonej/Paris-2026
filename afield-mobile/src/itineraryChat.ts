@@ -101,7 +101,8 @@ export function buildItineraryChatRequest(
     "ORDER|YYYY-MM-DD|entryId,entryId,...|startHH:MM|endHH:MM  (put these stops of that day in exactly this order; with start and end, spread them evenly between those times; without, they reuse their current time slots in the new order)",
     "THE TRAVELER IS THE SOURCE OF TRUTH about where they already went: when they tell you the order or times they actually visited, record exactly that (ORDER for the sequence, SET for any time they state; ORDER first, then SET). Never refuse, never 'protect' a visited stop from being re-ordered, and never apply opening hours, rest slots or overlap rules to visited stops. Stops not yet visited that sit between or before visited ones today should move after the last visited stop (or later).",
     "When the traveler names a place, add or move it as asked: ADDNEW with the name and the address they gave (or that you found). When they name only a kind of food or place (e.g. 마라탕, 재즈바), FIRST look through the saved `places` (name, category, memo) and use a matching one with ADD/SWAP; only if none matches, search the web for a well reviewed one near that day's stops and use it; if you cannot find one, still ADDNEW it with that name and an empty address. To move a stop to another day use SET with the new date. Never answer that you cannot do something without saying the concrete reason in REPLY.",
-    "Never add a place that is already in that day's items: move it with SET instead. An ORDER list should contain every stop the traveler named, in their order.",
+    "Never add a place that is already in that day's items: move it with SET instead. An ORDER list should contain every stop the traveler named, in their order, and ONLY those: stops the traveler did not mention keep their order and time, even when they come earlier in the day (e.g. hotel check-in before the first named stop). Never re-time or re-order unmentioned stops to make room.",
+    "If the earlier conversation shows the app asked when an earlier stop really happened and the traveler now answers, SET that stop to the answered time and send the traveler's previous ORDER again.",
     "Hotel check-in/luggage drop items can be moved with SET when the traveler says when they actually did it; keep them before the day's visits they came before.",
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Items with cannotRemove cannot be dropped or swapped; items with cannotMove cannot be moved. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
@@ -148,6 +149,7 @@ export function applyItineraryChat(
   const skipped: string[] = [];
   let reply = "";
   const notes: string[] = [];
+  const questions: string[] = [];
   let seq = 0;
   const label = (date: string, time: string) =>
     `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${time}`;
@@ -275,6 +277,22 @@ export function applyItineraryChat(
         const step = (b - a) / (items.length - 1);
         times = items.map((_, i) => (i === items.length - 1 ? b : Math.round((a + step * i) / 5) * 5));
       } else times = items.map((e) => minutes(e.time)).sort((x, y) => x - y);
+      // Stops the traveler did not mention keep their place and time. Whatever came before the
+      // named run stays before it: if a stated time would jump ahead of one, the run starts
+      // right after it instead (and we say so), never the other way round.
+      const sortedDay = [...day.items].sort((x, y) => x.time.localeCompare(y.time));
+      const firstPos = Math.min(...items.map((e) => sortedDay.findIndex((x) => x.id === e.id)));
+      const ahead = sortedDay.slice(0, firstPos).filter((e) => !ids.includes(e.id));
+      const floor = ahead.length ? Math.max(...ahead.map((e) => minutes(e.time)).filter(Number.isFinite)) + 5 : -1;
+      if (Number.isFinite(floor) && times[0] < floor) {
+        // Don't move the earlier stop on a guess: ask when it really happened.
+        const prev = ahead.reduce((m, e) => (minutes(e.time) > minutes(m.time) ? e : m));
+        const first = `${String(Math.floor(times[0] / 60)).padStart(2, "0")}:${String(times[0] % 60).padStart(2, "0")}`;
+        questions.push(
+          `말씀한 순서의 첫 시각(${first})이 그 앞 일정 "${prev.name}"(${prev.time})보다 일러요. ${prev.name}은 실제로 몇 시였어요? 알려 주시면 그 시각으로 당기고 말한 순서를 그대로 맞출게요.`,
+        );
+        continue;
+      }
       for (let i = 1; i < times.length; i++) if (times[i] <= times[i - 1]) times[i] = times[i - 1] + 1;
       const clockOf = (n: number) =>
         `${String(Math.floor(Math.min(n, 1439) / 60)).padStart(2, "0")}:${String(Math.min(n, 1439) % 60).padStart(2, "0")}`;
@@ -358,29 +376,9 @@ export function applyItineraryChat(
     }
     skipped.push(action);
   }
-  // A hotel check-in that opened the day stays first when visits are re-timed around it.
-  days = days.map((d) => {
-    const before = trip.days.find((x) => x.date === d.date);
-    if (!before || !open.has(d.date)) return d;
-    const sorted = [...before.items].sort((a, b) => a.time.localeCompare(b.time));
-    const firstVisit = sorted.findIndex((e) => !e.anchorKey);
-    const openers = sorted.slice(0, firstVisit < 0 ? 0 : firstVisit).filter(stayStep).map((e) => e.id);
-    if (!openers.length) return d;
-    const visits = d.items.filter((e) => !e.anchorKey).map((e) => minutes(e.time)).filter(Number.isFinite);
-    if (!visits.length) return d;
-    let limit = Math.min(...visits);
-    let moved = false;
-    const items = d.items.map((e) => {
-      if (!openers.includes(e.id) || minutes(e.time) < limit) return e;
-      moved = true;
-      limit = Math.max(0, limit - 5);
-      const time = `${String(Math.floor(limit / 60)).padStart(2, "0")}:${String(limit % 60).padStart(2, "0")}`;
-      changes.push(`${e.name} ${label(d.date, e.time)} → ${label(d.date, time)} (첫 방문 전으로 유지)`);
-      return { ...e, time };
-    });
-    return moved ? { ...d, items: items.sort((a, b) => a.time.localeCompare(b.time)) } : d;
-  });
-  reply = finalReply(reply, notes, changes, skipped);
+  reply = questions.length
+    ? [...(changes.length ? [reply || "일부는 바꿨어요."] : []), ...questions].join(" ")
+    : finalReply(reply, notes, changes, skipped);
   return { days, reply, changes, skipped };
 }
 

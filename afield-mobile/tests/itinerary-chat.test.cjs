@@ -162,16 +162,24 @@ test("a prose-only answer says nothing changed", () => {
   assert.ok(r.reply.includes("아무것도 바뀌지 않았어요"));
 });
 
-test("hotel check-in that opened the day stays first after re-timing", () => {
+test("stops the traveler did not mention keep their order and time", () => {
   const t = trip();
   t.days[0].items = [
     { id: "in", time: "12:15", name: "체크인 · Hotel", anchorKey: "in-s1-2027-02-01", durationMinutes: 30 },
+    { id: "x", time: "12:20", name: "Coffee" },
     { id: "a", time: "12:25", name: "Single O", visitedOn: "2027-02-01" },
     { id: "b", time: "13:00", name: "Two Good Eggs", visitedOn: "2027-02-01" },
   ];
   const r = chat.applyItineraryChat(t, { suggestions: [{ action: "ORDER|2027-02-01|b,a|12:10|13:00" }] }, "2027-02-01");
-  assert.equal(r.days[0].items.map((e) => e.id).join(","), "in,b,a");
-  assert.equal(r.days[0].items[0].time, "12:05");
+  assert.equal(r.days[0].items.map((e) => `${e.id}@${e.time}`).join(","), "in@12:15,x@12:20,a@12:25,b@13:00", "nothing moved");
+  assert.ok(r.reply.includes("몇 시였어요"));
+  // The traveler answers: Coffee was at 12:00 -> moved earlier, then the order fits.
+  const fixed = chat.applyItineraryChat(t, { suggestions: [
+    { action: "SET|in|2027-02-01|11:30|30" },
+    { action: "SET|x|2027-02-01|12:00|20" },
+    { action: "ORDER|2027-02-01|b,a|12:10|13:00" },
+  ] }, "2027-02-01");
+  assert.equal(fixed.days[0].items.map((e) => `${e.id}@${e.time}`).join(","), "in@11:30,x@12:00,b@12:10,a@13:00");
   const s = chat.applyItineraryChat(t, { suggestions: [{ action: "SET|in|2027-02-01|11:30|30" }] }, "2027-02-01");
   assert.equal(s.days[0].items[0].time, "11:30");
 });
