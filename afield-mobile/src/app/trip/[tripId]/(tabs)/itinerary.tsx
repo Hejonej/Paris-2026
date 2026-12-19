@@ -1,10 +1,15 @@
 import { dayVisits, visitEligible } from "../../../../visits";
 import { cityLabel } from "../../../../segments";
 import { Sheet } from "../../../../sheet";
+import { ChatBox } from "../../../../planChatUI";
+import { askItineraryChat } from "../../../../itineraryChat";
+import { editSnapshot } from "../../../../manualEditing";
 import { lockReason } from "../../../../manualEditing";
 import { RouteTime } from "../../../../routeTimeUI";
 import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
+import { rememberVisit } from "../../../../footprints";
+import { localToday } from "../../../../planner";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
 import { routeMode, timedFlights } from "../../../../planner";
@@ -35,6 +40,8 @@ import { useTripParams } from "../../../../route";
 import {
   entryLocation,
   entryDescription,
+  currentRouteNote,
+  entryNote,
   navigationUrl,
   directionsUrl,
   legKey,
@@ -52,6 +59,7 @@ export default function Itinerary() {
     undoManualEdit,
     canUndoManualEdit,
     setVisit,
+    applyChatDays,
   } = useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const japanTransit =
@@ -60,11 +68,13 @@ export default function Itinerary() {
     );
   const { pendingPosts } = inspirationProgress(trip);
   const [selection, setSelection] = useState(date || "");
+  const [openNotes, setOpenNotes] = useState<Set<string>>(() => new Set());
   const [expandedReasons, setExpandedReasons] = useState<Set<string>>(
     new Set(),
   );
   const [editNotice, setEditNotice] = useState("");
   const [reviewDay, setReviewDay] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -82,11 +92,21 @@ export default function Itinerary() {
   }, [selection]);
   const day = trip?.days.find((d) => d.date === selection) || trip?.days[0];
   const visits = trip && day ? dayVisits(trip, day) : null;
+  const footprintTitle =
+    day?.date === localToday() ? "오늘의 발자취" : "이날의 발자취";
+  function openFootprints() {
+    if (!day) return;
+    router.push({
+      pathname: "/trip/[tripId]/footprints",
+      params: { tripId, date: day.date },
+    });
+  }
   function toggleVisit(item: Entry) {
     if (!day) return;
     const r = setVisit(tripId, day.date, item.id, !item.visitedOn);
     if (r.ok) {
       editHaptic();
+      void rememberVisit(tripId, day.date, item.id, !item.visitedOn);
     } else setError(r.message);
   }
   const base =
@@ -588,6 +608,7 @@ export default function Itinerary() {
               !!nextStop?.suggestion &&
               nextStop.suggestion.basis === "previous" &&
               nextStop.suggestion.linkedEntryId === item.id;
+            const note = entryNote(item, trip);
             const route =
               nextStop &&
               !sameStart &&
@@ -599,10 +620,10 @@ export default function Itinerary() {
                     <Text style={[styles.time, { width: undefined }]}>
                       {item.time}
                     </Text>
-                    {trip && visitEligible(item, trip) && (
+                    {!!trip && (
                       <Pressable
                         accessibilityRole="checkbox"
-                        accessibilityLabel={`${placeText(item.name)} 방문 완료`}
+                        accessibilityLabel={`${placeText(item.name)} ${visitEligible(item, trip) ? "방문 완료" : "완료"}`}
                         accessibilityState={{
                           checked: item.visitedOn === day.date,
                         }}
@@ -650,7 +671,7 @@ export default function Itinerary() {
                             color: ui.blue,
                           }}
                         >
-                          방문 완료!
+                          {trip && visitEligible(item, trip) ? "방문 완료!" : "완료"}
                         </Text>
                       </View>
                     )}
@@ -765,11 +786,60 @@ export default function Itinerary() {
                         대중교통 시간 확인 필요 · 임시 배치
                       </Text>
                     )}
+                    {!!note && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${placeText(item.name)} 내 메모: ${note}`}
+                        accessibilityState={{ expanded: openNotes.has(item.id) }}
+                        onPress={() =>
+                          setOpenNotes((old) => {
+                            const next = new Set(old);
+                            next.has(item.id)
+                              ? next.delete(item.id)
+                              : next.add(item.id);
+                            return next;
+                          })
+                        }
+                        style={{
+                          flexDirection: "row",
+                          gap: 6,
+                          alignItems: "flex-start",
+                          paddingVertical: 4,
+                          marginTop: 2,
+                        }}
+                      >
+                        <Ionicons
+                          name="create-outline"
+                          size={15}
+                          color={ui.accent}
+                          style={{ marginTop: 2 }}
+                        />
+                        <Text
+                          style={{
+                            flex: 1,
+                            fontSize: 14,
+                            lineHeight: 20,
+                            color: ui.ink,
+                          }}
+                          numberOfLines={openNotes.has(item.id) ? undefined : 3}
+                        >
+                          {note}
+                        </Text>
+                      </Pressable>
+                    )}
                     {!!entryDescription(
                       stop.suggestion ? stop.entry : item,
                     )?.trim() && (
                       <Text style={styles.description} numberOfLines={2}>
-                        {entryDescription(stop.suggestion ? stop.entry : item)}
+                        {currentRouteNote(
+                          entryDescription(stop.suggestion ? stop.entry : item),
+                          [
+                            ...day.items
+                              .slice(0, index)
+                              .flatMap((e) => [e.name, entryLocation(e)?.label || ""]),
+                            ...(trip!.planning?.stays || []).map((s) => s.name),
+                          ],
+                        )}
                       </Text>
                     )}
                     {location &&
@@ -1110,6 +1180,12 @@ export default function Itinerary() {
           }
         />
       )}
+      {!!visits?.done.length && (
+        <Action
+          title={`${footprintTitle} · 하트 도장 ${visits.done.length}개`}
+          onPress={openFootprints}
+        />
+      )}
       {!!visits?.places.length && (
         <Action
           title="하루 정리 · 다녀온 곳과 남은 곳"
@@ -1226,10 +1302,55 @@ export default function Itinerary() {
                 });
               }}
             />
-            <Action title="정리 마치기" onPress={() => setReviewDay(false)} />
+            <Action
+              title={
+                visits.done.length
+                  ? `정리 마치고 ${footprintTitle} 보기`
+                  : "정리 마치기"
+              }
+              onPress={() => {
+                setReviewDay(false);
+                if (visits.done.length) openFootprints();
+              }}
+            />
           </View>
         )}
       </Sheet>
+      {!!trip?.days.length && (
+        <View style={{ marginTop: 20 }}>
+          <Action title="대화로 일정 고치기" onPress={() => setChatOpen(true)} />
+        </View>
+      )}
+      {!!trip && (
+        <Sheet
+          visible={chatOpen}
+          title="대화로 일정 고치기"
+          onClose={() => setChatOpen(false)}
+          fill
+        >
+          <ChatBox
+            title=""
+            framed={false}
+            pinned
+            hint="바꾸고 싶은 부분만 편하게 말해 주세요. 날짜를 안 말하면 지금 보고 있는 날로 알아들어요. 다녀온 곳·꼭 갈 곳·항공·숙소·예약은 그대로 지켜요."
+            examples={[
+              "오늘 점심은 근처 브런치 맛집으로 바꿔줘",
+              "오후 일정 하나 빼고 좀 쉬고 싶어",
+              "내일 저녁에 재즈바 하나 넣어줘",
+            ]}
+            ask={async (message, history, signal) => {
+              const latest = trip;
+              const snapshot = editSnapshot(latest);
+              const r = await askItineraryChat(latest, message, history, day?.date, signal);
+              const saved = r.changes.length
+                ? applyChatDays(trip.id, r.days, snapshot).ok
+                : true;
+              return { reply: r.reply, changes: r.changes, saved };
+            }}
+            onUndo={() => undoManualEdit(trip.id).ok}
+          />
+        </Sheet>
+      )}
       <View style={{ marginTop: 20 }}>
         <Action
           title={day ? "이 날짜에 갈 장소 찾기" : "예시 장소 둘러보기"}

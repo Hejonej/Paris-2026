@@ -1,0 +1,275 @@
+import React, { useEffect, useRef, useState } from "react";
+import { View, Text, Pressable, ActivityIndicator, ScrollView } from "react-native";
+import type { Trip } from "./data";
+import type { PlanDraft } from "./planner";
+import { askPlanChat, type ChatTurn } from "./planChat";
+import { Field, s } from "./ui";
+import { ui } from "./theme";
+
+const EXAMPLES = [
+  "19일엔 도착해서 호텔 체크인하고 맛있는 브런치 먹고 싶어",
+  "둘째 날 저녁은 바다 보이는 곳으로 바꿔줘",
+  "오후 일정을 좀 느긋하게 해줘",
+];
+
+export type ChatAnswer = { reply: string; changes: string[]; saved: boolean };
+
+/** Chat box: small requests change only the parts they mention. */
+export function ChatBox({
+  ask,
+  onUndo,
+  examples = EXAMPLES,
+  title = "대화로 고치기",
+  hint = "바꾸고 싶은 부분만 편하게 말해 주세요. 나머지 일정은 그대로 둬요.",
+  framed = true,
+  pinned = false,
+}: {
+  ask: (message: string, history: ChatTurn[], signal: AbortSignal) => Promise<ChatAnswer>;
+  onUndo?: () => boolean;
+  examples?: string[];
+  title?: string;
+  hint?: string;
+  framed?: boolean;
+  /** Fill the parent: messages scroll, the input stays at the bottom (above the keyboard). */
+  pinned?: boolean;
+}) {
+  const scroll = useRef<ScrollView>(null);
+  const [history, setHistory] = useState<ChatTurn[]>([]);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [undoCount, setUndoCount] = useState(0);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  const undo = undoCount > 0 && onUndo ? [1] : [];
+  async function send(message = text) {
+    const m = message.trim();
+    if (!m || busy) return;
+    setBusy(true);
+    setError("");
+    setText("");
+    setHistory((h) => [...h, { role: "user", text: m }]);
+    controller.current = new AbortController();
+    try {
+      const r = await ask(m, history, controller.current.signal);
+      if (r.changes.length && r.saved) setUndoCount((n) => n + 1);
+      setHistory((h) => [
+        ...h,
+        {
+          role: "assistant",
+          text: r.saved
+            ? r.reply
+            : "바꾼 내용을 저장하지 못했어요. 그 사이 일정이 바뀌었는지 확인하고 다시 말해 주세요.",
+          changes: r.saved ? r.changes : [],
+        },
+      ]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "AI와 연결하지 못했어요.");
+      setText(m);
+      setHistory((h) => h.slice(0, -1));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <View
+      style={
+        pinned
+          ? { flex: 1 }
+          : framed
+            ? { paddingVertical: 16, borderBottomWidth: 1, borderColor: ui.line, marginBottom: 20 }
+            : undefined
+      }
+    >
+      {pinned ? (
+        <ScrollView
+          ref={scroll}
+          style={{ flex: 1 }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          contentContainerStyle={{ paddingBottom: 8 }}
+          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+        >
+      {!!title && <Text style={s.title}>{title}</Text>}
+      <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginTop: 4 }}>{hint}</Text>
+      {!history.length && (
+        <View style={{ marginTop: 10, gap: 6 }}>
+          {examples.map((e) => (
+            <Pressable
+              key={e}
+              accessibilityRole="button"
+              onPress={() => setText(e)}
+              style={{ minHeight: 36, justifyContent: "center" }}
+            >
+              <Text style={{ fontSize: 14, color: ui.blue }}>“{e}”</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {history.map((t, i) => (
+        <View
+          key={i}
+          style={{
+            marginTop: 10,
+            alignSelf: t.role === "user" ? "flex-end" : "flex-start",
+            maxWidth: "88%",
+            backgroundColor: t.role === "user" ? ui.blueSoft : ui.subtle,
+            borderRadius: 10,
+            paddingVertical: 8,
+            paddingHorizontal: 12,
+          }}
+        >
+          <Text style={{ fontSize: 15, lineHeight: 22, color: ui.ink }}>{t.text}</Text>
+          {t.changes?.map((c, j) => (
+            <Text key={j} style={{ fontSize: 13, lineHeight: 20, color: ui.muted, marginTop: 4 }}>
+              · {c}
+            </Text>
+          ))}
+        </View>
+      ))}
+      {busy && (
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 10 }}>
+          <ActivityIndicator color={ui.blue} />
+          <Text style={{ fontSize: 14, color: ui.muted }}>
+            일정을 살펴보고 고치는 중이에요. 새 장소를 찾으면 조금 걸려요.
+          </Text>
+        </View>
+      )}
+      {!!error && (
+        <Text accessibilityRole="alert" style={{ fontSize: 14, color: ui.danger, marginTop: 10 }}>
+          {error}
+        </Text>
+      )}
+        </ScrollView>
+      ) : (
+        <>
+      {!!title && <Text style={s.title}>{title}</Text>}
+      <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginTop: 4 }}>{hint}</Text>
+      {!history.length && (
+        <View style={{ marginTop: 10, gap: 6 }}>
+          {examples.map((e) => (
+            <Pressable
+              key={e}
+              accessibilityRole="button"
+              onPress={() => setText(e)}
+              style={{ minHeight: 36, justifyContent: "center" }}
+            >
+              <Text style={{ fontSize: 14, color: ui.blue }}>“{e}”</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {history.map((t, i) => (
+        <View
+          key={i}
+          style={{
+            marginTop: 10,
+            alignSelf: t.role === "user" ? "flex-end" : "flex-start",
+            maxWidth: "88%",
+            backgroundColor: t.role === "user" ? ui.blueSoft : ui.subtle,
+            borderRadius: 10,
+            paddingVertical: 8,
+            paddingHorizontal: 12,
+          }}
+        >
+          <Text style={{ fontSize: 15, lineHeight: 22, color: ui.ink }}>{t.text}</Text>
+          {t.changes?.map((c, j) => (
+            <Text key={j} style={{ fontSize: 13, lineHeight: 20, color: ui.muted, marginTop: 4 }}>
+              · {c}
+            </Text>
+          ))}
+        </View>
+      ))}
+      {busy && (
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 10 }}>
+          <ActivityIndicator color={ui.blue} />
+          <Text style={{ fontSize: 14, color: ui.muted }}>
+            일정을 살펴보고 고치는 중이에요. 새 장소를 찾으면 조금 걸려요.
+          </Text>
+        </View>
+      )}
+      {!!error && (
+        <Text accessibilityRole="alert" style={{ fontSize: 14, color: ui.danger, marginTop: 10 }}>
+          {error}
+        </Text>
+      )}
+        </>
+      )}
+      <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", marginTop: 12 }}>
+        <Field
+          value={text}
+          onChangeText={setText}
+          placeholder="예: 19일 점심은 브런치 맛집으로"
+          multiline
+          editable={!busy}
+          accessibilityLabel="일정 고칠 내용 입력"
+          style={{ flex: 1, minHeight: 48, maxHeight: 120, marginBottom: 0 }}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="보내기"
+          accessibilityState={{ disabled: busy || !text.trim() }}
+          disabled={busy || !text.trim()}
+          onPress={() => send()}
+          style={{
+            minHeight: 48,
+            paddingHorizontal: 16,
+            borderRadius: 10,
+            justifyContent: "center",
+            backgroundColor: busy || !text.trim() ? ui.line : ui.ink,
+          }}
+        >
+          <Text style={{ color: "#FFFFFF", fontSize: 15, fontWeight: "600" }}>보내기</Text>
+        </Pressable>
+      </View>
+      {!!undo.length && !busy && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            if (onUndo?.()) {
+              setUndoCount((n) => n - 1);
+              setHistory((h) => [...h, { role: "assistant", text: "방금 바꾼 걸 되돌렸어요." }]);
+            }
+          }}
+          style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+        >
+          <Text style={{ fontSize: 14, color: ui.blue }}>방금 바꾼 것 되돌리기</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** Proposal review: edits the draft only. */
+export function PlanChat({
+  trip,
+  draft,
+  selected,
+  onChange,
+}: {
+  trip: Trip;
+  draft: PlanDraft;
+  selected: string[];
+  onChange: (draft: PlanDraft, selected: string[]) => boolean;
+}) {
+  const latest = useRef({ draft, selected });
+  latest.current = { draft, selected };
+  const stack = useRef<{ draft: PlanDraft; selected: string[] }[]>([]);
+  return (
+    <ChatBox
+      ask={async (message, history, signal) => {
+        const before = latest.current;
+        const r = await askPlanChat(trip, before.draft, before.selected, message, history, signal);
+        const saved = r.changes.length ? onChange(r.draft, r.selected) : true;
+        if (saved && r.changes.length) stack.current = [...stack.current.slice(-9), before];
+        return { reply: r.reply, changes: r.changes, saved };
+      }}
+      onUndo={() => {
+        const last = stack.current[stack.current.length - 1];
+        if (!last || !onChange(last.draft, last.selected)) return false;
+        stack.current = stack.current.slice(0, -1);
+        return true;
+      }}
+    />
+  );
+}

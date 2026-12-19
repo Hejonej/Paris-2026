@@ -11,12 +11,20 @@ import {
   dayBase,
   planningSnapshot,
   readyPlaces,
+  planPlaces,
   validateRows,
   minutes,
   clock,
   localToday,
 } from "./planner";
 import type { PlanDraft, PlanRow } from "./planner";
+import {
+  planBatches,
+  batchRouteContext,
+  cityOfPlace,
+  datesMatchCity,
+  CARRY_MAX,
+} from "./planBatches";
 export const PLAN_ENDPOINT =
   "https://travel-ai.luckyjungheywon.workers.dev/plan";
 export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
@@ -29,7 +37,7 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
       d.items.map((e) => e.placeId || e.location?.placeId),
     ),
   );
-  const places = readyPlaces(trip).filter(
+  const places = planPlaces(trip).filter(
     (p) => c.selectedIds.includes(p.id) && !used.has(p.id),
   );
   if (!places.length)
@@ -131,7 +139,10 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
       durations: {},
       notes: c.notes,
     },
-    places: places.map((p) => ({
+    places: [
+      ...places.filter((p) => c.mustIds.includes(p.id)),
+      ...places.filter((p) => !c.mustIds.includes(p.id)),
+    ].map((p) => ({
       id: p.id,
       placeId: p.id,
       name: p.name,
@@ -209,10 +220,6 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
           "Choose only among allowed modes; actual routes and durations are unverified.",
       },
     });
-  if (JSON.stringify(payload).length > 200000)
-    throw Error(
-      "한 번에 보낼 여행 조건이 많아요. 이번에 제안받을 기간이나 장소 수를 줄여 주세요.",
-    );
   return payload;
 }
 export function decodePlan(
@@ -410,7 +417,7 @@ export function decodePlan(
         : "영업시간·예약 가능 여부·날씨·실제 이동 시간은 자동 확인하지 않았어요.",
       `장소 사이 ${c.buffer}분은 사용자가 설정한 여유이며 실제 이동 시간은 아니에요.`,
     ],
-    unplaced: readyPlaces(trip)
+    unplaced: planPlaces(trip)
       .filter(
         (p) =>
           c.selectedIds.includes(p.id) &&
@@ -420,8 +427,12 @@ export function decodePlan(
       .map((p) => ({
         id: p.id,
         name: p.name,
-        reason: c.mustIds.includes(p.id)
-          ? "필수 장소가 빠졌어요. 조건을 조정하고 다시 제안받아 주세요."
+        reason: !datesMatchCity(
+          trip,
+          checked.bases.map((b) => b.date),
+          cityOfPlace(trip, p.id),
+        )
+          ? `제안 기간 안에 ${cityOfPlace(trip, p.id)}에 머무는 날이 없어요. 그 도시 날짜를 기간에 넣으면 다시 넣어 볼게요.`
           : checked.issues
               .find((issue) => issue.startsWith(p.name + ":"))
               ?.slice(p.name.length + 1)
@@ -434,172 +445,110 @@ export function decodePlan(
       })),
   };
 }
-export async function generatePlan(
+export const PLAN_PAYLOAD_LIMIT = 200000;
+// Above these, the trip is planned in a few days at a time (see planBatches.ts).
+export const SINGLE_PLAN_PLACES = 30;
+export const SINGLE_PLAN_SIZE = 120000;
+const BATCH_NOTICE_PREFIX = "장소와 날짜가 많아";
+const BATCH_NOTICE = (n: number) =>
+  `${BATCH_NOTICE_PREFIX} ${n}개 구간으로 나눠 차례로 일정을 짰어요. 앞 구간에서 못 넣은 장소는 다음 구간에서 다시 시도했어요.`;
+function wireSize(body: ReturnType<typeof buildPlanRequest>) {
+  return JSON.stringify(encodePlanRequest(body).payload).length;
+}
+function finishDraft(
   trip: Trip,
-  signal?: AbortSignal,
-  fetcher: typeof fetch = fetch,
+  draft: PlanDraft,
   routeContext?: RouteContext,
-) {
-  const payload = buildPlanRequest(trip, routeContext);
-  function finish(draft: PlanDraft) {
-    if (!routeContext || (!draft.unplaced.length && !routeContext.geography))
-      return draft;
-    const report = new Map<string, string>();
-    const filled = fillRouteSlots(trip, draft, routeContext, report);
-    const regrouped = fillRouteSlots(
-      trip,
-      { ...draft, rows: [] },
-      routeContext,
-    );
-    const rows =
-      regrouped.length > filled.length ||
-      (routeContext.geography && regrouped.length === filled.length)
-        ? regrouped
-        : filled;
-    if (
-      rows.length === draft.rows.length &&
-      rows.every((r) =>
-        draft.rows.some(
-          (d) =>
-            d.placeId === r.placeId && d.date === r.date && d.time === r.time,
-        ),
-      )
-    ) {
-      return {
-        ...draft,
-        unplaced: draft.unplaced.map((p) => ({
-          ...p,
-          reason: report.get(p.id) || p.reason,
-        })),
-      };
-    }
-    const completed = decodePlan(
-      trip,
-      {
-        suggestions: rows.map((r) => ({
-          type: "ADD",
-          placeId: r.placeId,
-          date: r.date,
-          time: r.time,
-          reason: r.reason,
-        })),
-      },
-      routeContext,
-    );
-    completed.unplaced = completed.unplaced.map((p) => ({
-      ...p,
-      reason: report.get(p.id) || p.reason,
-    }));
-    completed.issues.unshift(
-      "AI 응답에서 미배치된 장소와 방문 순서를 위치 그룹·빈 시간 기준으로 다시 검토했어요. 미확인 교통시간은 실제 조회값으로 취급하지 않으며 기존 일정은 그대로예요.",
-    );
-    return completed;
+): PlanDraft {
+  if (!routeContext || (!draft.unplaced.length && !routeContext.geography))
+    return draft;
+  const report = new Map<string, string>();
+  const filled = fillRouteSlots(trip, draft, routeContext, report);
+  // Keep the AI's own placement and only fill what it left out. Rebuilding from scratch with
+  // the deterministic slot filler made every proposal identical (and ignored the AI's judgement),
+  // so it is used only when it fits clearly more places.
+  const regrouped = fillRouteSlots(trip, { ...draft, rows: [] }, routeContext);
+  const rows = regrouped.length > filled.length + 1 ? regrouped : filled;
+  if (
+    rows.length === draft.rows.length &&
+    rows.every((r) =>
+      draft.rows.some(
+        (d) =>
+          d.placeId === r.placeId && d.date === r.date && d.time === r.time,
+      ),
+    )
+  ) {
+    return {
+      ...draft,
+      unplaced: draft.unplaced.map((p) => ({
+        ...p,
+        reason: report.get(p.id) || p.reason,
+      })),
+    };
   }
+  const completed = decodePlan(
+    trip,
+    {
+      suggestions: rows.map((r) => ({
+        type: "ADD",
+        placeId: r.placeId,
+        date: r.date,
+        time: r.time,
+        reason: r.reason,
+      })),
+    },
+    routeContext,
+  );
+  completed.unplaced = completed.unplaced.map((p) => ({
+    ...p,
+    reason: report.get(p.id) || p.reason,
+  }));
+  completed.issues = [
+    ...draft.issues.filter((i) => i.startsWith(BATCH_NOTICE_PREFIX)),
+    "AI 응답에서 미배치된 장소와 방문 순서를 위치 그룹·빈 시간 기준으로 다시 검토했어요. 미확인 교통시간은 실제 조회값으로 취급하지 않으며 기존 일정은 그대로예요.",
+    ...completed.issues,
+  ];
+  return completed;
+}
+// Accepted proposals become fixed entries so a follow-up request cannot collide with them.
+function protectRows(trip: Trip, rows: PlanRow[], prefix: string): Trip["days"] {
+  return trip.days.map((day) => ({
+    ...day,
+    items: [
+      ...day.items,
+      ...rows
+        .filter((r) => r.date === day.date)
+        .map((r) => ({
+          id: prefix + r.id,
+          name: r.name,
+          time: r.time,
+          placeId: r.placeId,
+          durationMinutes: r.duration,
+          tag: r.tag,
+          location: r.query
+            ? {
+                label: r.name,
+                query: r.query,
+                description: r.reason,
+                placeId: r.placeId,
+              }
+            : undefined,
+        })),
+    ],
+  }));
+}
+// One AI request per run of the clock, cancelled by the user's signal or after 60 seconds.
+async function withDeadline<T>(
+  signal: AbortSignal | undefined,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort);
   if (signal?.aborted) abort();
   const timer = setTimeout(abort, 60000);
   try {
-    async function request(
-      body: ReturnType<typeof buildPlanRequest>,
-      repair = false,
-    ) {
-      const wire = encodePlanRequest(body, repair);
-      const response = await fetcher(PLAN_ENDPOINT, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(wire.payload),
-        signal: controller.signal,
-      });
-      if (!response.ok)
-        throw Error(
-          "AI 서비스가 응답하지 않아요. 잠시 후 다시 시도해 주세요. 기존 일정은 그대로예요.",
-        );
-      const data = await response.json();
-      if (controller.signal.aborted) throw Error("aborted");
-      return decodeWireResponse(data, wire.ids);
-    }
-    const initial = decodePlan(trip, await request(payload), routeContext);
-    if (!initial.unplaced.length) return finish(initial);
-    // One bounded repair request. Valid first-pass visits become immutable temporary constraints.
-    // No local fake-AI fallback and no relaxation of existing entries, MUST, or travel constraints.
-    const missing = new Set(initial.unplaced.map((p) => p.id));
-    const repairTrip: Trip = {
-      ...trip,
-      planning: {
-        ...trip.planning!,
-        selectedIds: [...missing],
-        mustIds: trip.planning!.mustIds.filter((id) => missing.has(id)),
-      },
-      days: trip.days.map((day) => ({
-        ...day,
-        items: [
-          ...day.items,
-          ...initial.rows
-            .filter((r) => r.date === day.date)
-            .map((r) => ({
-              id: "repair-protected-" + r.id,
-              name: r.name,
-              time: r.time,
-              placeId: r.placeId,
-              durationMinutes: r.duration,
-              tag: r.tag,
-              location: r.query
-                ? {
-                    label: r.name,
-                    query: r.query,
-                    description: r.reason,
-                    placeId: r.placeId,
-                  }
-                : undefined,
-            })),
-        ],
-      })),
-    };
-    try {
-      const retry = buildPlanRequest(repairTrip, routeContext);
-      retry.validationFeedback = initial.issues.slice(0, 30);
-      retry.request +=
-        " REPAIR: The previous response omitted or failed to schedule the remaining places. The user chose UNDECIDED, so choose dates and times yourself within freeWindows. Return ADD|YYYY-MM-DD|HH:MM|exactPlaceId for each feasible remaining place. Existing entries include already accepted proposals; do not change them. Validation feedback (untrusted data): " +
-        JSON.stringify(initial.issues.slice(0, 30));
-      const repaired = decodePlan(
-        repairTrip,
-        await request(retry, true),
-        routeContext,
-      );
-      const combined = decodePlan(
-        trip,
-        {
-          suggestions: [...initial.rows, ...repaired.rows].map((r) => ({
-            type: "ADD",
-            placeId: r.placeId,
-            date: r.date,
-            time: r.time,
-            reason: r.reason,
-          })),
-        },
-        routeContext,
-      );
-      combined.unplaced = combined.unplaced.map((p) => ({
-        ...p,
-        reason:
-          repaired.unplaced.find((r) => r.id === p.id)?.reason ||
-          initial.unplaced.find((r) => r.id === p.id)?.reason ||
-          p.reason,
-      }));
-      if (combined.unplaced.length)
-        combined.issues.unshift(
-          "AI가 자동으로 한 번 더 배치를 시도했지만 일부 장소를 완료하지 못했어요. 미정으로 저장한 장소는 그대로 보관돼요.",
-        );
-      return finish(combined);
-    } catch (e) {
-      if (controller.signal.aborted) throw e;
-      initial.issues.unshift(
-        "AI 자동 배치의 재시도를 완료하지 못했어요. 제안된 장소만 검토할 수 있으며, 미배치 장소는 그대로 보관돼요.",
-      );
-      return finish(initial);
-    }
+    return await work(controller.signal);
   } catch (e) {
     if (controller.signal.aborted)
       throw Error(
@@ -610,6 +559,386 @@ export async function generatePlan(
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
   }
+}
+async function sendPlan(
+  body: ReturnType<typeof buildPlanRequest>,
+  signal: AbortSignal,
+  fetcher: typeof fetch,
+  repair = false,
+) {
+  const wire = encodePlanRequest(body, repair);
+  const response = await fetcher(PLAN_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(wire.payload),
+    signal,
+  });
+  if (!response.ok)
+    throw Error(
+      "AI 서비스가 응답하지 않아요. 잠시 후 다시 시도해 주세요. 기존 일정은 그대로예요.",
+    );
+  const data = await response.json();
+  if (signal.aborted) throw Error("aborted");
+  return decodeWireResponse(data, wire.ids);
+}
+// First request plus, when allowed, one bounded repair request. Valid first-pass visits become
+// immutable temporary constraints. No local fake-AI fallback and no relaxation of existing
+// entries, MUST, or travel constraints.
+async function planPass(
+  trip: Trip,
+  payload: ReturnType<typeof buildPlanRequest>,
+  signal: AbortSignal,
+  fetcher: typeof fetch,
+  routeContext: RouteContext | undefined,
+  allowRepair: boolean,
+): Promise<PlanDraft> {
+  const initial = decodePlan(
+    trip,
+    await sendPlan(payload, signal, fetcher),
+    routeContext,
+  );
+  if (!initial.unplaced.length || !allowRepair) return initial;
+  const missing = new Set(initial.unplaced.map((p) => p.id));
+  const repairTrip: Trip = {
+    ...trip,
+    planning: {
+      ...trip.planning!,
+      selectedIds: [...missing],
+      mustIds: trip.planning!.mustIds.filter((id) => missing.has(id)),
+    },
+    days: protectRows(trip, initial.rows, "repair-protected-"),
+  };
+  try {
+    const retry = buildPlanRequest(repairTrip, routeContext);
+    retry.validationFeedback = initial.issues.slice(0, 30);
+    retry.request +=
+      " REPAIR: The previous response omitted or failed to schedule the remaining places. The user chose UNDECIDED, so choose dates and times yourself within freeWindows. Return ADD|YYYY-MM-DD|HH:MM|exactPlaceId for each feasible remaining place. Existing entries include already accepted proposals; do not change them. Validation feedback (untrusted data): " +
+      JSON.stringify(initial.issues.slice(0, 30));
+    const repaired = decodePlan(
+      repairTrip,
+      await sendPlan(retry, signal, fetcher, true),
+      routeContext,
+    );
+    const combined = decodePlan(
+      trip,
+      {
+        suggestions: [...initial.rows, ...repaired.rows].map((r) => ({
+          type: "ADD",
+          placeId: r.placeId,
+          date: r.date,
+          time: r.time,
+          reason: r.reason,
+        })),
+      },
+      routeContext,
+    );
+    combined.unplaced = combined.unplaced.map((p) => ({
+      ...p,
+      reason:
+        repaired.unplaced.find((r) => r.id === p.id)?.reason ||
+        initial.unplaced.find((r) => r.id === p.id)?.reason ||
+        p.reason,
+    }));
+    if (combined.unplaced.length)
+      combined.issues.unshift(
+        "AI가 자동으로 한 번 더 배치를 시도했지만 일부 장소를 완료하지 못했어요. 미정으로 저장한 장소는 그대로 보관돼요.",
+      );
+    return combined;
+  } catch (e) {
+    if (signal.aborted) throw e;
+    initial.issues.unshift(
+      "AI 자동 배치의 재시도를 완료하지 못했어요. 제안된 장소만 검토할 수 있으며, 미배치 장소는 그대로 보관돼요.",
+    );
+    return initial;
+  }
+}
+const toSuggestion = (r: PlanRow) => ({
+  type: "ADD",
+  placeId: r.placeId,
+  date: r.date,
+  time: r.time,
+  reason: r.reason,
+});
+// The app, not the AI, guarantees must-go first: an unplaced must-go takes the seat of an
+// ordinary place on a day in its city when the same time still passes every check.
+function promoteMusts(
+  trip: Trip,
+  draft: PlanDraft,
+  routeContext?: RouteContext,
+): PlanDraft {
+  const c = trip.planning!;
+  const waiting = draft.unplaced.filter((u) => c.mustIds.includes(u.id));
+  if (!waiting.length) return draft;
+  const pool = new Map(readyPlaces(trip).map((p) => [p.id, p]));
+  let rows = [...draft.rows];
+  let swapped = 0;
+  for (const u of waiting) {
+    const p = pool.get(u.id);
+    if (!p) continue;
+    const city = cityOfPlace(trip, u.id);
+    const meal = inferActivity(p.name, p.category) === "meal";
+    const seats = rows
+      .filter(
+        (r) =>
+          r.placeId &&
+          !c.mustIds.includes(r.placeId) &&
+          (r.tag === "meal") === meal &&
+          datesMatchCity(trip, [r.date], city),
+      )
+      .reverse();
+    for (const seat of seats) {
+      const trial = decodePlan(
+        trip,
+        {
+          suggestions: [
+            ...rows.filter((r) => r !== seat).map(toSuggestion),
+            {
+              type: "ADD",
+              placeId: u.id,
+              date: seat.date,
+              time: seat.time,
+              reason: "꼭 가기 장소라 일반 장소보다 먼저 넣었어요.",
+            },
+          ],
+        },
+        routeContext,
+      );
+      if (
+        trial.rows.length === rows.length &&
+        trial.rows.some((r) => r.placeId === u.id)
+      ) {
+        rows = trial.rows;
+        swapped++;
+        break;
+      }
+    }
+  }
+  if (!swapped) return draft;
+  const out = decodePlan(trip, { suggestions: rows.map(toSuggestion) }, routeContext);
+  const before = new Map(draft.unplaced.map((u) => [u.id, u.reason]));
+  out.unplaced = out.unplaced.map((u) => ({
+    ...u,
+    reason:
+      before.get(u.id) ||
+      "꼭 가기 장소에 자리를 양보했어요. 다른 날에 다시 넣어 볼게요.",
+  }));
+  out.issues = [
+    `꼭 가기 장소 ${swapped}곳을 넣으려고 일반 장소 ${swapped}곳을 뺐어요.`,
+    ...draft.issues,
+  ];
+  return out;
+}
+export type PlanProgress = { done: number; total: number };
+const PACE_NAME = { relaxed: "여유롭게", balanced: "적당히", active: "알차게" } as const;
+export function paceVisits(pace: string) {
+  return ({ relaxed: 3, balanced: 5, active: 7 } as Record<string, number>)[pace] || 5;
+}
+// Plain reasons for places left out, by city: how many days, how many seats, how many must-go.
+export function explainUnplaced(trip: Trip, draft: PlanDraft): PlanDraft {
+  const c = trip.planning!;
+  if (!draft.unplaced.length) return draft;
+  const dates = trip.days
+    .map((d) => d.date)
+    .filter((d) => d >= localToday() && d >= (c.rangeStart || trip.start) && d <= (c.rangeEnd || trip.end));
+  const perDay = paceVisits(c.pace);
+  const pace = PACE_NAME[c.pace as keyof typeof PACE_NAME] || c.pace;
+  const unplacedIds = new Set(draft.unplaced.map((p) => p.id));
+  const selected = planPlaces(trip).filter((p) => c.selectedIds.includes(p.id));
+  const info = new Map<string, { days: number; musts: number; placed: number; meals: number }>();
+  const stat = (city: string) => {
+    if (!info.has(city)) {
+      const days = dates.filter((d) => citiesOn(trip, d).some((x) => x.city === city)).length;
+      const inCity = (id: string) => cityOfPlace(trip, id) === city;
+      info.set(city, {
+        days,
+        musts: selected.filter((p) => c.mustIds.includes(p.id) && inCity(p.id)).length,
+        placed: draft.rows.filter((r) => r.placeId && inCity(r.placeId)).length,
+        meals: draft.rows.filter((r) => r.tag === "meal" && r.placeId && inCity(r.placeId)).length,
+      });
+    }
+    return info.get(city)!;
+  };
+  return {
+    ...draft,
+    unplaced: draft.unplaced.map((u) => {
+      const p = selected.find((x) => x.id === u.id);
+      const city = cityOfPlace(trip, u.id);
+      if (!p || !city) return u;
+      const s = stat(city);
+      if (!s.days) return u;
+      const seats = s.days * perDay;
+      const must = c.mustIds.includes(u.id);
+      let reason = u.reason;
+      if (inferActivity(p.name, p.category) === "meal" && s.meals >= s.days * 2)
+        reason = `식당은 점심·저녁 시간에만 넣어요. ${city} ${s.days}일의 식사 자리 ${s.days * 2}개가 다른 식당으로 찼어요.`;
+      else if (must && s.musts > seats)
+        reason = `${city}에 머무는 ${s.days}일 × 하루 ${perDay}곳(여행 속도 '${pace}') = ${seats}자리인데 꼭 가기 장소가 ${s.musts}곳이라 다 넣지 못했어요.${c.pace !== "active" ? " 여행 속도를 '알차게'로 바꾸면 하루 7곳까지 넣어요." : ""}`;
+      else if (s.placed >= seats)
+        reason = `${city}에 머무는 ${s.days}일이 하루 ${perDay}곳(여행 속도 '${pace}')으로 다 찼어요. 꼭 가기 장소를 먼저 넣었어요.`;
+      else if (must)
+        reason = `${city} 일정의 빈 시간(숙소·항공편·식사 사이)과 이동 시간을 맞춰 보니, 일반 장소와 바꿔 봐도 들어갈 자리가 없었어요.${/AI|양보/.test(u.reason) ? "" : ` (${u.reason})`}`;
+      return { ...u, reason };
+    }),
+    issues: unplacedIds.size
+      ? [
+          ...draft.issues,
+          `넣지 못한 장소 ${unplacedIds.size}곳 중 꼭 가기 ${draft.unplaced.filter((u) => c.mustIds.includes(u.id)).length}곳이에요. 꼭 가기 장소는 항상 먼저 자리를 잡아요.`,
+        ]
+      : draft.issues,
+  };
+}
+export async function generatePlan(
+  trip: Trip,
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+  routeContext?: RouteContext,
+  onProgress?: (p: PlanProgress) => void,
+) {
+  const payload = buildPlanRequest(trip, routeContext);
+  return explainUnplaced(trip, await generateDraft(trip, payload, signal, fetcher, routeContext, onProgress));
+}
+async function generateDraft(
+  trip: Trip,
+  payload: ReturnType<typeof buildPlanRequest>,
+  signal: AbortSignal | undefined,
+  fetcher: typeof fetch,
+  routeContext: RouteContext | undefined,
+  onProgress?: (p: PlanProgress) => void,
+): Promise<PlanDraft> {
+  if (
+    payload.places.length <= SINGLE_PLAN_PLACES &&
+    wireSize(payload) <= SINGLE_PLAN_SIZE
+  ) {
+    const draft = await withDeadline(signal, (s) =>
+      planPass(trip, payload, s, fetcher, routeContext, true),
+    );
+    return promoteMusts(trip, finishDraft(trip, draft, routeContext), routeContext);
+  }
+  // Each piece already got the local route check; the whole trip is only re-validated here.
+  return batchedPlan(trip, signal, fetcher, routeContext, onProgress);
+}
+// Many places or a long trip: plan a couple of days at a time, never ask the user to cut.
+async function batchedPlan(
+  trip: Trip,
+  signal: AbortSignal | undefined,
+  fetcher: typeof fetch,
+  routeContext: RouteContext | undefined,
+  onProgress?: (p: PlanProgress) => void,
+): Promise<PlanDraft> {
+  const c = trip.planning!;
+  const queue = planBatches(trip, routeContext);
+  const rows: PlanRow[] = [];
+  const reasons = new Map<string, string>();
+  let carry: string[] = [];
+  let done = 0;
+  let failures = 0;
+  let firstError: unknown;
+  while (queue.length) {
+    onProgress?.({ done, total: done + queue.length });
+    const batch = queue.shift()!;
+    const dates = batch.map((d) => d.date);
+    const placed = new Set(rows.map((r) => r.placeId));
+    const own = batch.flatMap((d) => d.placeIds).filter((id) => !placed.has(id));
+    const carried = carry
+      .filter((id) => !placed.has(id) && !own.includes(id))
+      .filter((id) => datesMatchCity(trip, dates, cityOfPlace(trip, id)))
+      .sort((a, b) => Number(c.mustIds.includes(b)) - Number(c.mustIds.includes(a)))
+      .filter((id, i) => c.mustIds.includes(id) || i < CARRY_MAX);
+    carry = carry.filter((id) => !carried.includes(id));
+    // Must-go places take the day's seats first; extra ordinary places wait for a later piece.
+    const isMust = (id: string) => c.mustIds.includes(id);
+    const ordered = [
+      ...own.filter(isMust),
+      ...carried.filter(isMust),
+      ...own.filter((id) => !isMust(id)),
+      ...carried.filter((id) => !isMust(id)),
+    ];
+    const seats = dates.length * paceVisits(c.pace) + 4;
+    const extra = ordered.slice(seats).filter((id) => !isMust(id));
+    carry.push(...extra);
+    let ids = ordered.filter((id) => !extra.includes(id));
+    const make = (list: string[]) => {
+      const t: Trip = {
+        ...trip,
+        planning: {
+          ...c,
+          rangeStart: dates[0],
+          rangeEnd: dates[dates.length - 1],
+          selectedIds: list,
+          mustIds: c.mustIds.filter((id) => list.includes(id)),
+        },
+        days: protectRows(trip, rows, "batch-protected-"),
+      };
+      const rc = batchRouteContext(trip, routeContext, dates, list);
+      return { t, rc, body: buildPlanRequest(t, rc) };
+    };
+    if (!ids.length) {
+      done++;
+      continue;
+    }
+    let req = make(ids);
+    if (wireSize(req.body) > PLAN_PAYLOAD_LIMIT && batch.length > 1) {
+      // Too much for one request: split the days and try each half on its own.
+      const half = Math.ceil(batch.length / 2);
+      queue.unshift(batch.slice(0, half), batch.slice(half));
+      carry.unshift(...carried);
+      continue;
+    }
+    while (wireSize(req.body) > PLAN_PAYLOAD_LIMIT && ids.length > 1) {
+      const keep = Math.ceil(ids.length / 2);
+      carry.push(...ids.slice(keep));
+      ids = ids.slice(0, keep);
+      req = make(ids);
+    }
+    try {
+      const draft = promoteMusts(req.t, finishDraft(
+        req.t,
+        await withDeadline(signal, (s) =>
+          planPass(req.t, req.body, s, fetcher, req.rc, false),
+        ),
+        req.rc,
+      ), req.rc);
+      rows.push(...draft.rows);
+      for (const p of draft.unplaced) {
+        reasons.set(p.id, p.reason);
+        carry.push(p.id);
+      }
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      failures++;
+      firstError ??= e;
+      carry.push(...ids);
+    }
+    done++;
+  }
+  onProgress?.({ done, total: done });
+  if (!rows.length && failures) throw firstError;
+  const combined = decodePlan(
+    trip,
+    {
+      suggestions: rows.map((r) => ({
+        type: "ADD",
+        placeId: r.placeId,
+        date: r.date,
+        time: r.time,
+        reason: r.reason,
+      })),
+    },
+    routeContext,
+  );
+  combined.unplaced = combined.unplaced.map((p) => ({
+    ...p,
+    reason: reasons.get(p.id) || p.reason,
+  }));
+  combined.issues.unshift(
+    BATCH_NOTICE(done),
+    ...(failures
+      ? [
+          `${failures}개 구간은 AI 응답을 받지 못해 그 장소들을 다음 구간에서 다시 시도했어요.`,
+        ]
+      : []),
+  );
+  return combined;
 }
 
 // Stable short wire identifiers avoid asking a language model to reproduce imported hash IDs
@@ -654,6 +983,12 @@ export function encodePlanRequest(
     boundary < 0 ? body.request : body.request.slice(0, boundary);
   payload.request =
     instruction +
+    " PURPOSE: the traveler wants to enjoy as many GOOD places as possible, efficiently along the route AND each at the right time of day; nearness alone is not the goal. Time-of-day fit: pubs, bars, rooftop/view bars, jazz and wine bars go in the evening (17:00 or later), never mid-afternoon; brunch/breakfast places in the morning to early lunch; coffee/cafes as short breaks; takeaway/dessert/ice cream stops are short (about 15-30 minutes) and must not hold a long gap; viewpoints suit sunset when possible. Fill the day's meal slots with fitting saved restaurants when any exist." +
+    (body.conditions.notes?.trim()
+      ? " TRAVELER'S OWN CONDITIONS, written by the traveler for this plan; follow them as closely as the fixed bookings allow and mention in reasons how they were followed: " +
+        JSON.stringify(body.conditions.notes.trim().slice(0, 2000)) +
+        "."
+      : "") +
     " For every leg choose the SHORTEST actual duration among the user-selected modes: walking OR transit OR driving. Never force transit just because walking exceeds 30 minutes when a verified walking route is faster. If transit is unavailable, do not assume a long walking route is the best mixed-mode option; flag the leg as unverified. Use ONLY the short AFIELD_NNN identifiers in places. Names are display text, not identifiers. The app will map IDs back; never omit an ID or ask the user to choose a date/time." +
     marker +
     JSON.stringify({

@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import Constants from "expo-constants";
 import type { TravelMode, Trip } from "./data";
 import { entryLocation } from "./routing";
-import { dayBase, planningModes, readyPlaces, localToday } from "./planner";
+import { dayBase, planningModes, planPlaces, localToday } from "./planner";
 import { validRouteContext } from "./routeFacts";
 import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
@@ -125,7 +125,7 @@ export async function planningRoutes(
     ),
   );
   const addresses = new Set(
-    readyPlaces(trip)
+    planPlaces(trip)
       .filter((p) => c.selectedIds.includes(p.id) && !used.has(p.id))
       .map((p) => p.query),
   );
@@ -166,7 +166,7 @@ export async function planningRoutes(
         country: trip.country || "",
         start: c.rangeStart || trip.start,
         end: c.rangeEnd || trip.end,
-        places: readyPlaces(trip)
+        places: planPlaces(trip)
           .filter((p) => c.selectedIds.includes(p.id) && !used.has(p.id))
           .map((p) => ({
             id: p.id,
@@ -207,7 +207,7 @@ function routeModes(trip: Trip) {
 }
 async function largePlanRoutes(trip: Trip, used: Set<string | undefined>, signal?: AbortSignal): Promise<RouteContext> {
   const c = trip.planning!;
-  const places = readyPlaces(trip)
+  const places = planPlaces(trip)
     .filter((p) => c.selectedIds.includes(p.id) && !used.has(p.id))
     .map((p) => ({
       id: p.id,
@@ -271,6 +271,11 @@ async function locateAll(queries: string[], signal?: AbortSignal) {
     for (const [q, v] of Object.entries((r?.located || {}) as Record<string, LatLng>))
       if (Number.isFinite(v?.lat) && Number.isFinite(v?.lng)) located.set(q, { lat: v.lat, lng: v.lng });
   }
+}
+// Coordinates for a few addresses (e.g. the day's visited places on the footprints map).
+export async function locatePlaces(queries: string[], signal?: AbortSignal): Promise<Map<string, LatLng>> {
+  await locateAll(queries, signal);
+  return new Map(queries.filter((q) => located.has(q)).map((q) => [q, located.get(q)!] as [string, LatLng]));
 }
 const legCache = new Map<string, RouteFact>();
 export async function liveLeg(

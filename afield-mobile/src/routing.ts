@@ -29,6 +29,22 @@ export function entryDescription(entry: Entry): string {
     return "마음에 드는 책과 독립출판물을 찾아보는 시간";
   return "방문할 장소와 짧은 메모를 정해 보세요.";
 }
+// The traveler's own memo on the saved place behind a schedule entry ("브런치는 주말만").
+// Matches by place id first; a hand-typed entry with the same name as a saved place also counts.
+export function entryNote(entry: Entry, trip?: Trip): string {
+  const saved = trip?.importedPlaces || [];
+  if (!saved.length) return "";
+  const id = entry.placeId || entry.location?.placeId;
+  const key = (v?: string) =>
+    (v || "").toLowerCase().replace(/[\s·.,'’"()\-]/g, "");
+  const byId = id ? saved.find((p) => p.id === id) : undefined;
+  const place =
+    byId ||
+    (key(entry.name)
+      ? saved.find((p) => !!p.note?.trim() && key(p.name) === key(entry.name))
+      : undefined);
+  return place?.note?.trim() || "";
+}
 export function locationUrl(location: EntryLocation): string {
   return (
     "https://www.google.com/maps/search/?api=1&query=" +
@@ -165,4 +181,20 @@ export function setLegMode(
         : t,
     ),
   };
+}
+// A suggested stop's note names the stop it was timed from ("X에서 도보 3분…"). When that
+// stop is no longer before it on the day (deleted or moved), the note would mislead.
+const noteKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9가-힣]/g, "");
+export function currentRouteNote(note: string, earlierNames: string[]): string {
+  const m = note.match(/^(.+?)(?:에서 (?:도보|대중교통|차) |에서 대중교통으로 이동할|와 같은 주소에서)/);
+  if (!m) return note;
+  const from = noteKey(m[1].replace(/^(체크인|체크아웃|도착|출발)\s*·\s*/, ""));
+  if (!from) return note;
+  const still = earlierNames.some((n) => {
+    const k = noteKey(n);
+    return !!k && (k === from || k.includes(from) || from.includes(k));
+  });
+  return still
+    ? note
+    : "앞 일정이 바뀌어서, 처음 배치할 때 기준이던 출발지가 지금 일정에 없어요. 실제 이동 시간은 바로 앞 일정의 '다음 장소까지'에서 확인해 주세요.";
 }

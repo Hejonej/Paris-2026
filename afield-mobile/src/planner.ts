@@ -6,7 +6,7 @@ import type { RouteContext, PendingTransfer } from "./routeFacts";
 import { legKey, entryLocation } from "./routing";
 import { tripPlaces } from "./data";
 import type { Trip, Entry, ActivityTag } from "./data";
-import { inferActivity } from "./activities";
+import { inferActivity, visitWindow } from "./activities";
 import { validDate } from "./tripEditing";
 export type Stay = {
   arrivalPreference?: "auto" | "later";
@@ -82,8 +82,12 @@ export type PlanRow = {
   placeId?: string;
   reason: string;
   tag: ActivityTag;
+  // Changed by the traveler in the review chat: kept as asked, without the generator's checks.
+  edited?: boolean;
 };
 export type PlanDraft = {
+  // Meal/rest slots the traveler removed or replaced in the review chat.
+  hiddenAnchors?: string[];
   visitTiming?: "flexible";
   pendingTransfers?: PendingTransfer[];
   routeContext?: RouteContext;
@@ -127,6 +131,34 @@ export function timedFlights(flights: Flight[]): TimedFlight[] {
       return out;
     });
 }
+// A saved place that is one of the trip's own lodgings is never planned as a visit
+// (e.g. the hotel of a later Sydney stay saved from Instagram and marked must-go).
+const lodgingKey = (v?: string) =>
+  (v || "")
+    .toLowerCase()
+    .replace(/^(the|더)\s+/, "")
+    .replace(/[^a-z0-9가-힣]/g, "");
+export function isStayPlace(
+  trip: Pick<Trip, "planning">,
+  p: { name: string; query?: string },
+) {
+  const stays = trip.planning?.stays || [];
+  if (!stays.length) return false;
+  const name = lodgingKey(p.name);
+  const query = lodgingKey(p.query);
+  return stays.some((s) => {
+    const sn = lodgingKey(s.name);
+    const sq = lodgingKey(s.query);
+    return (
+      (!!query && !!sq && query === sq) ||
+      (!!name && !!sn && (name === sn || (sn.length >= 5 && name.includes(sn)) || (name.length >= 5 && sn.includes(name))))
+    );
+  });
+}
+// Places the planner may schedule: confirmed saved places that are not the trip's lodging.
+export function planPlaces(trip: Trip) {
+  return readyPlaces(trip).filter((p) => !isStayPlace(trip, p));
+}
 export function readyPlaces(trip: Trip) {
   return tripPlaces(trip).filter(
     (p) =>
@@ -137,7 +169,7 @@ export function readyPlaces(trip: Trip) {
   );
 }
 export function defaultConditions(trip: Trip): PlanningConditions {
-  const available = readyPlaces(trip).filter(
+  const available = planPlaces(trip).filter(
     (p) =>
       !trip.days.some((d) =>
         d.items.some((e) => (e.placeId || e.location?.placeId) === p.id),
@@ -866,7 +898,13 @@ export function validateRows(
               !e.anchorKey &&
               !["stay", "transport"].includes(e.tag || inferActivity(e.name)),
           ).length || 0) + accepted.filter((a) => a.date === row.date).length;
-      if (tag === "meal" && !replaceable)
+      const window = visitWindow(p.name, p.category);
+      if (window && (t < window[0] || t >= window[1]))
+        reason =
+          window[0] >= 17 * 60
+            ? "펍·바는 저녁 시간(17시 이후)에 배치해 주세요"
+            : "브런치·아침 장소는 오전~점심(13:30 전)에 배치해 주세요";
+      else if (tag === "meal" && !replaceable)
         reason = "식사 장소는 확보한 점심/저녁 시간에 배치해 주세요";
       else if (count >= { relaxed: 3, balanced: 5, active: 7 }[c.pace])
         reason = "선택한 여행 속도의 하루 방문 수 초과";
@@ -958,6 +996,15 @@ export function applyDraft(
   )
     return fail("적용할 장소를 다시 선택해 주세요.");
   let rows = draft.rows.filter((r) => selected.includes(r.id));
+  const tripDates = new Set(trip.days.map((d) => d.date));
+  const edited = rows.filter((r) => r.edited);
+  if (
+    edited.some(
+      (r) => !tripDates.has(r.date) || !Number.isFinite(minutes(r.time)),
+    )
+  )
+    return fail("대화로 바꾼 일정의 날짜·시간을 확인해 주세요.");
+  rows = rows.filter((r) => !r.edited);
   const checked = validateRows(trip, c, rows, draft.routeContext);
   if (
     checked.accepted.length !== rows.length ||
@@ -980,24 +1027,14 @@ export function applyDraft(
       "대중교통 시간이 미확인인 구간을 확인하고 임시 일정 적용에 동의해 주세요.",
     );
   const pendingIds = new Set(pending.flatMap((p) => p.rowIds));
-  rows = checked.accepted;
-  const plannedIds = new Set(
-    trip.days.flatMap((d) =>
-      d.items.map((e) => e.placeId || e.location?.placeId),
-    ),
-  );
-  if (
-    c.mustIds.some(
-      (id) => !plannedIds.has(id) && !rows.some((r) => r.placeId === id),
-    )
-  )
-    return fail(
-      "꼭 가고 싶은 장소가 제안에 빠져 있어요. 조건을 조정해 다시 제안받아 주세요.",
-    );
+  rows = [...checked.accepted, ...edited];
+  const hiddenAnchors = new Set(draft.hiddenAnchors || []);
+  // Must-go places the plan could not fit stay saved as candidates; the rest can still be applied.
   const anchors = checked.bases
     .flatMap((b) => b.anchors)
     .filter(
       (a) =>
+        !hiddenAnchors.has(a.id) &&
         !rows.some(
           (r) =>
             r.date === a.date &&
@@ -1021,7 +1058,7 @@ export function applyDraft(
               id: `ai-${draft.id}-${r.id}`,
               name: r.name,
               time: r.time,
-              ...(r.kind !== "place" && r.duration > 0
+              ...((r.kind !== "place" || r.edited) && r.duration > 0
                 ? { durationMinutes: r.duration }
                 : {}),
               origin: "ai",
@@ -1139,6 +1176,9 @@ export function validDraft(x: unknown): x is PlanDraft {
             p.rowIds.every((id) => typeof id === "string"),
         ))) &&
     (d.routeContext === undefined || validRouteContext(d.routeContext)) &&
+    (d.hiddenAnchors === undefined ||
+      (Array.isArray(d.hiddenAnchors) &&
+        d.hiddenAnchors.every((v) => typeof v === "string"))) &&
     [d.id, d.generatedAt, d.baseSnapshot].every((v) => typeof v === "string") &&
     Array.isArray(d.rows) &&
     d.rows.length <= 100 &&
@@ -1203,7 +1243,7 @@ export function syncPlanningPlaces(
       d.items.map((e) => e.placeId || e.location?.placeId),
     ),
   );
-  const available = readyPlaces(trip)
+  const available = planPlaces(trip)
     .filter((p) => !used.has(p.id))
     .map((p) => p.id);
   // Legacy settings did not record previously offered places: expose a select-all action instead of guessing user intent.

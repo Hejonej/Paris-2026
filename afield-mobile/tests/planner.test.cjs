@@ -260,15 +260,15 @@ test("restaurant replaces a meal slot only after explicit apply and source trips
   assert.equal(t.planDraft, d);
   assert.equal(planner.applyDraft(r.trips, "test", [d.rows[0].id]).ok, false);
 });
-test("missing MUST, stale snapshots and selecting unknown rows reject the entire apply", () => {
+test("a missing MUST no longer blocks applying the rest; stale snapshots and unknown rows still reject", () => {
   const t = trip();
   t.planning.mustIds = ["p2"];
   const d = ai.decodePlan(t, { suggestions: [suggestion("p1")] });
+  assert.ok(d.unplaced.some((p) => p.id === "p2"));
   t.planDraft = d;
   let r = planner.applyDraft([t], "test", [d.rows[0].id]);
-  assert.equal(r.ok, false);
-  assert.match(r.message, /꼭/);
-  assert.equal(r.trips[0], t);
+  assert.equal(r.ok, true);
+  assert.ok(r.trips[0].days.some((day) => day.items.some((e) => e.placeId === "p1")));
   t.planning.mustIds = [];
   r = planner.applyDraft([t], "test", [d.rows[0].id]);
   assert.match(r.message, /바뀌/);
@@ -1002,4 +1002,49 @@ test("a transfer flight blocks preparation and landing but not the days after it
   assert.equal(planner.dayBase(t, t.planning, t.days[3].date).start, 9 * 60);
   t.planning.flights[0].arriveTime = "08:30";
   assert.equal(planner.dayBase(t, t.planning, t.days[3].date).start, 10 * 60 + 30);
+});
+
+test("many places are planned in date batches: each request stays small, no place is used twice, leftovers move on", async () => {
+  const t = trip();
+  const dates = Array.from({ length: 8 }, (_, i) => `2027-02-0${i + 1}`);
+  t.end = dates[dates.length - 1];
+  t.days = dates.map((date) => ({ date, items: [] }));
+  t.importedPlaces = Array.from({ length: 90 }, (_, i) => ({
+    ...t.importedPlaces[0],
+    id: `v${i}`,
+    name: `Venue ${i}`,
+    query: `${i} George Street, Sydney`,
+  }));
+  t.candidates = t.importedPlaces.map((p) => p.id);
+  t.planning = planner.defaultConditions(t);
+  t.planning.mustIds = ["v89"];
+  const sizes = [];
+  const progress = [];
+  const draft = await ai.generatePlan(
+    t,
+    undefined,
+    async (_url, init) => {
+      const body = JSON.parse(init.body);
+      sizes.push(body.places.length);
+      const days = body.dayConstraints.map((d) => d.date);
+      const ids = [...body.places.filter((p) => p.must), ...body.places.filter((p) => !p.must)].map((p) => p.id);
+      // Two visits per day; everything else is left for later batches.
+      const suggestions = days.flatMap((date, i) =>
+        ["10:00", "14:00"].map((time, j) => ids[i * 2 + j] && { type: "ADD", placeId: ids[i * 2 + j], date, time, reason: "test" }).filter(Boolean),
+      );
+      return { ok: true, json: async () => ({ suggestions }) };
+    },
+    undefined,
+    (p) => progress.push(p),
+  );
+  assert.ok(sizes.length >= 2, `expected batches, got ${sizes.length}`);
+  if (process.env.SHOW) console.log(sizes, draft.rows.length, progress);
+  assert.ok(sizes.every((n) => n <= 40), `sizes ${sizes}`);
+  const placed = draft.rows.filter((r) => r.kind === "place" || r.placeId).map((r) => r.placeId);
+  assert.equal(new Set(placed).size, placed.length);
+  assert.ok(placed.length >= 8, `placed ${placed.length}`);
+  assert.ok(placed.includes("v89"), "must-go is in the first batch");
+  assert.equal(draft.unplaced.length, 90 - placed.length);
+  assert.ok(progress[0].total > 1 && progress.at(-1).done === progress.at(-1).total);
+  assert.match(draft.issues[0], /나눠/);
 });

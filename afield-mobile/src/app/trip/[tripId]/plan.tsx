@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { collectPendingTransfers } from "../../../routeChecks";
 import { planningRoutes } from "../../../liveRoutes";
 import { placeText } from "../../../placeText";
+import { entryNote } from "../../../routing";
 import { Sheet } from "../../../sheet";
 import { AirportField } from "../../../airportField";
 import { FlightImport } from "../../../flightImportUI";
@@ -17,6 +18,8 @@ import { toggleSkip } from "../../../overview";
 import { segmentRanges, segmentSelection } from "../../../segmentPick";
 import { placeCity } from "../../../tripCity";
 import { StaysByCity } from "../../../staysUI";
+import { PlanChat } from "../../../planChatUI";
+import { visibleAnchors } from "../../../planChat";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   View,
@@ -33,6 +36,7 @@ import { useTrips } from "../../../store";
 import {
   defaultConditions,
   readyPlaces,
+  planPlaces,
   planningSnapshot,
   planningModes,
   syncPlanningPlaces,
@@ -134,6 +138,7 @@ export default function Plan() {
     return () => navigation.setOptions({ headerLeft: undefined });
   }, [step, review, navigation]);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [feedbackKey, setFeedbackKey] = useState(0);
   const [error, setError] = useState("");
   const [reasonRow, setReasonRow] = useState<PlanRow | null>(null);
@@ -184,7 +189,7 @@ export default function Plan() {
       d.items.map((e) => e.placeId || e.location?.placeId),
     ),
   );
-  const eligible = readyPlaces(trip).filter((p) => !used.has(p.id));
+  const eligible = planPlaces(trip).filter((p) => !used.has(p.id));
   const active = c.selectedIds.filter((id) =>
     eligible.some((p) => p.id === id),
   );
@@ -219,6 +224,7 @@ export default function Plan() {
         controller.current.signal,
         fetch,
         routes,
+        setProgress,
       );
       const saved = store.saveDraft(tripId, proposal);
       if (!saved.ok) setError(saved.message);
@@ -235,6 +241,7 @@ export default function Plan() {
     } finally {
       running.current = false;
       setBusy(false);
+      setProgress(null);
       setFeedbackKey((v) => v + 1);
     }
   }
@@ -289,7 +296,7 @@ export default function Plan() {
   if (review && draft) {
     const stale = planningSnapshot(trip) !== draft.baseSnapshot;
     const chosen = draft.rows.filter((r) => selected.has(r.id));
-    const anchors = draft.anchors.filter(
+    const anchors = visibleAnchors(draft).filter(
       (a) =>
         !chosen.some(
           (r) =>
@@ -304,13 +311,18 @@ export default function Plan() {
         ? collectPendingTransfers(
             trip,
             trip.planning,
-            chosen,
-            validateRows(trip, trip.planning, chosen, draft.routeContext).bases,
+            chosen.filter((r) => !r.edited),
+            validateRows(
+              trip,
+              trip.planning,
+              chosen.filter((r) => !r.edited),
+              draft.routeContext,
+            ).bases,
             draft.routeContext,
           )
         : [];
     const mustIds = trip.planning?.mustIds || [];
-    const missingMust = draft.unplaced.some((p) => mustIds.includes(p.id));
+    const missingMust = draft.unplaced.filter((p) => mustIds.includes(p.id)).length;
     const legacyRouting =
       draft.visitTiming !== "flexible" ||
       (!!draft.routeContext && draft.routeContext.policyVersion !== 3);
@@ -486,19 +498,23 @@ export default function Plan() {
           일정만 추가합니다.
         </P>
         {context}
-        {missingMust && (
-          <Text
-            accessibilityRole="alert"
-            style={{
-              fontSize: 14,
-              lineHeight: 22,
-              color: ui.danger,
-              marginBottom: 16,
-            }}
-          >
-            꼭 가기로 선택한 장소가 일부 빠졌어요. 조건을 확인해 다시 제안받아야
-            적용할 수 있어요.
-          </Text>
+        <PlanChat
+          trip={trip}
+          draft={draft}
+          selected={[...selected]}
+          onChange={(next, picked) => {
+            const r = store.saveDraft(tripId, next);
+            if (!r.ok) return false;
+            setSelected(new Set(picked));
+            return true;
+          }}
+        />
+        {missingMust > 0 && (
+          <P>
+            꼭 가기 장소 중 {missingMust}곳은 이번 일정에 빈자리가 없어 빠졌어요. 이유는 아래
+            "이번에 넣지 못한 장소"에 있어요. 지금 제안은 그대로 적용할 수 있고, 적용한 뒤
+            다시 제안받으면 남은 곳만 빈 시간에 넣어 볼게요.
+          </P>
         )}
         {stale && (
           <P>
@@ -568,8 +584,29 @@ export default function Plan() {
                           }}
                         >
                           {mustIds.includes(row.placeId!) ? "꼭 가기 · " : ""}
+                          {row.edited ? "대화로 바꿈 · " : ""}
                           {row.reason}
                         </Text>
+                        {!!entryNote(
+                          { id: row.id, name: row.name, time: row.time, placeId: row.placeId },
+                          trip,
+                        ) && (
+                          <Text
+                            style={{
+                              fontSize: 14,
+                              lineHeight: 21,
+                              color: ui.ink,
+                              marginTop: 4,
+                            }}
+                            numberOfLines={3}
+                          >
+                            내 메모 ·{" "}
+                            {entryNote(
+                              { id: row.id, name: row.name, time: row.time, placeId: row.placeId },
+                              trip,
+                            )}
+                          </Text>
+                        )}
                       </Pressable>
                       <Pressable
                         style={{
@@ -751,7 +788,6 @@ export default function Plan() {
           disabled={
             stale ||
             !chosen.length ||
-            missingMust ||
             (!!chosenPending.length && !pendingConsent)
           }
           onPress={() => {
@@ -882,6 +918,11 @@ export default function Plan() {
             Google에서 이동 시간을 조회하고 {active.length}곳의 방문 날짜와
             시간을 정하고 있어요. 기존 일정은 그대로 유지해요.
           </P>
+          {progress && progress.total > 1 && (
+            <P>
+              장소가 많아 며칠씩 나눠 짜고 있어요 ({Math.min(progress.done + 1, progress.total)}/{progress.total} 구간). 구간마다 30초 정도 걸릴 수 있어요.
+            </P>
+          )}
           <Action
             title="제안 생성 취소"
             tone="link"

@@ -65,6 +65,7 @@ function Shell() {
         <Stack.Screen name="inbox/[itemId]" options={{ title: "장소 확인" }} />
         <Stack.Screen name="share" options={{ title: "Afield에 저장" }} />
         <Stack.Screen name="backup" options={{ title: "백업·옮기기" }} />
+        <Stack.Screen name="places" options={{ title: "저장한 곳" }} />
         <Stack.Screen
           name="trip/[tripId]/(tabs)"
           options={{ headerShown: false }}
@@ -76,6 +77,10 @@ function Shell() {
         <Stack.Screen
           name="trip/[tripId]/replan"
           options={{ title: "남은 일정 다시 계획" }}
+        />
+        <Stack.Screen
+          name="trip/[tripId]/footprints"
+          options={{ title: "발자취" }}
         />
         <Stack.Screen
           name="trip/[tripId]/edit-itinerary"

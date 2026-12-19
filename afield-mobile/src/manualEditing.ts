@@ -224,3 +224,43 @@ export function applyManualEdit(
     ),
   };
 }
+// Saves days changed in the itinerary chat. The chat already kept protected stops; this only
+// checks that the trip did not change meanwhile and keeps travel modes of legs that still exist.
+export function applyChatDays(
+  trips: Trip[],
+  tripId: string,
+  days: Day[],
+  snapshot: string,
+) {
+  const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
+  const fail = (message: string) => ({ trips, ok: false, message });
+  if (!trip || editSnapshot(trip) !== snapshot)
+    return fail("대화하는 동안 일정이 바뀌었어요. 다시 말해 주세요.");
+  if (
+    days.length !== trip.days.length ||
+    days.some((d, i) => d.date !== trip.days[i].date)
+  )
+    return fail("날짜 구성이 달라 저장하지 못했어요.");
+  const knownModes = new Map(
+    trip.days.flatMap((d) => Object.entries(d.travelModes || {})),
+  );
+  const next = days.map((d) => {
+    const modes: NonNullable<Day["travelModes"]> = {};
+    Object.entries(d.travelModes || {}).forEach(([key, mode]) => {
+      if (key.includes("origin") || key.includes("destination")) modes[key] = mode;
+    });
+    d.items.slice(0, -1).forEach((e, i) => {
+      const key = legKey(e.id, d.items[i + 1].id);
+      const mode = knownModes.get(key);
+      if (mode) modes[key] = mode;
+    });
+    return { ...d, travelModes: Object.keys(modes).length ? modes : undefined };
+  });
+  return {
+    ok: true,
+    message: "대화로 일정을 고쳤어요.",
+    trips: trips.map((t) =>
+      t.id === tripId ? { ...t, days: next, planDraft: undefined } : t,
+    ),
+  };
+}
