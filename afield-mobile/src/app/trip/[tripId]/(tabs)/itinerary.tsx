@@ -616,10 +616,10 @@ export default function Itinerary() {
                     <Text style={[styles.time, { width: undefined }]}>
                       {item.time}
                     </Text>
-                    {trip && visitEligible(item, trip) && (
+                    {!!trip && (
                       <Pressable
                         accessibilityRole="checkbox"
-                        accessibilityLabel={`${placeText(item.name)} 방문 완료`}
+                        accessibilityLabel={`${placeText(item.name)} ${visitEligible(item, trip) ? "방문 완료" : "완료"}`}
                         accessibilityState={{
                           checked: item.visitedOn === day.date,
                         }}
@@ -667,7 +667,7 @@ export default function Itinerary() {
                             color: ui.blue,
                           }}
                         >
-                          방문 완료!
+                          {trip && visitEligible(item, trip) ? "방문 완료!" : "완료"}
                         </Text>
                       </View>
                     )}
@@ -1273,10 +1273,12 @@ export default function Itinerary() {
           visible={chatOpen}
           title="대화로 일정 고치기"
           onClose={() => setChatOpen(false)}
+          fill
         >
           <ChatBox
             title=""
             framed={false}
+            pinned
             hint="바꾸고 싶은 부분만 편하게 말해 주세요. 날짜를 안 말하면 지금 보고 있는 날로 알아들어요. 다녀온 곳·꼭 갈 곳·항공·숙소·예약은 그대로 지켜요."
             examples={[
               "오늘 점심은 근처 브런치 맛집으로 바꿔줘",

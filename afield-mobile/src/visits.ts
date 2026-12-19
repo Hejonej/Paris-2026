@@ -11,6 +11,8 @@ export function visitEligible(entry: Entry, trip: Trip) {
     !!(entryLocation(entry) || entry.placeId)
   );
 }
+// Any entry can be ticked off as done (check-in, flight, meal...);
+// only visitEligible places count as visited places, hearts and replanning.
 export function dayVisits(trip: Trip, day: Day) {
   const places = day.items.filter((e) => visitEligible(e, trip));
   return {
@@ -32,12 +34,17 @@ export function setVisit(
     day = trip?.days.find((d) => d.date === date),
     entry = day?.items.find((e) => e.id === entryId);
   if (!trip || !day || !entry)
-    return fail("방문할 일정의 장소를 찾지 못했어요.");
-  if (!visitEligible(entry, trip))
-    return fail("주소가 정해진 방문 장소만 체크할 수 있어요.");
+    return fail("완료할 일정을 찾지 못했어요.");
+  const place = visitEligible(entry, trip);
   return {
     ok: true,
-    message: visited ? "다녀온 곳으로 표시했어요." : "방문 표시를 취소했어요.",
+    message: visited
+      ? place
+        ? "다녀온 곳으로 표시했어요."
+        : "완료로 표시했어요."
+      : place
+        ? "방문 표시를 취소했어요."
+        : "완료 표시를 취소했어요.",
     trips: trips.map((t) =>
       t.id !== tripId
         ? t

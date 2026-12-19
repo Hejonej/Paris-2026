@@ -2508,7 +2508,7 @@ test("visit check persists, can undo, protects completed manual edits and day re
   await act(async () => resumed.tree.unmount());
 });
 
-test("visit checks allow future dates, remain reversible and reject nonvisit anchors", async () => {
+test("visit checks allow future dates, remain reversible and also tick off nonvisit anchors", async () => {
   const h = harness({ tripId: "paris" }),
     v = await mount(h);
   const original = JSON.stringify(v.store.trips);
@@ -2533,7 +2533,7 @@ test("visit checks allow future dates, remain reversible and reject nonvisit anc
       true,
       "2026-11-18",
     ).ok,
-    false,
+    true,
   );
   assert.equal(JSON.stringify(v.store.trips), original);
   await act(async () => v.tree.unmount());
