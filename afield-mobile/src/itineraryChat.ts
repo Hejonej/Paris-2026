@@ -8,6 +8,20 @@ import { lockReason } from "./manualEditing";
 import { reservedMinutes } from "./visitTiming";
 import { cut, finalReply, postChat, suggestionsOf, type ChatTurn } from "./planChat";
 
+// Generic meal/rest slots the planner added ("점심", "휴식") are suggestions, not bookings.
+const softAnchor = (e: Entry) =>
+  !!e.anchorKey && /^(점심|저녁|휴식)-\d{4}-|^(meal|rest)[-:]/.test(e.anchorKey);
+/** Why a stop may not be moved by chat. Visited stops CAN move: the traveler is fixing the record. */
+export function moveLock(trip: Trip, date: string, e: Entry) {
+  if (softAnchor(e)) return "";
+  const why = lockReason(trip, date, e);
+  return why === "다녀온 장소 보호" || why === "꼭 갈 곳 보호" || why === "기록 연결됨" ? "" : why;
+}
+/** Why a stop may not be removed or replaced by chat. */
+export function dropLock(trip: Trip, date: string, e: Entry) {
+  return softAnchor(e) ? "" : lockReason(trip, date, e);
+}
+
 export type ItineraryChatResult = {
   days: Day[];
   reply: string;
@@ -47,7 +61,9 @@ export function buildItineraryChatRequest(
         category: e.tag,
         placeId: e.placeId || e.location?.placeId,
         address: e.location?.query,
-        locked: lockReason(trip, d.date, e) || undefined,
+        visited: e.visitedOn ? true : undefined,
+        cannotMove: moveLock(trip, d.date, e) || undefined,
+        cannotRemove: dropLock(trip, d.date, e) || undefined,
       })),
     }));
   const places = readyPlaces(trip)
@@ -66,7 +82,9 @@ export function buildItineraryChatRequest(
     "ADD|YYYY-MM-DD|HH:MM|minutes|placeId  (add a saved place)",
     "ADDNEW|YYYY-MM-DD|HH:MM|minutes|place name|full street address  (add a real place found with web search)",
     "DROP|entryId  (remove a stop)",
-    "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Items with `locked` cannot be dropped or swapped; only locked \"꼭 갈 곳 보호\" items may be moved. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
+    "ORDER|YYYY-MM-DD|entryId,entryId,...|startHH:MM|endHH:MM  (put these stops of that day in exactly this order; with start and end, spread them evenly between those times; without, they reuse their current time slots in the new order)",
+    "THE TRAVELER IS THE SOURCE OF TRUTH about where they already went: when they tell you the order or times they actually visited, record exactly that (ORDER for the sequence, SET for any time they state; ORDER first, then SET). Never refuse, never 'protect' a visited stop from being re-ordered, and never apply opening hours, rest slots or overlap rules to visited stops. Stops not yet visited that sit between or before visited ones today should move after the last visited stop (or later).",
+    "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Items with cannotRemove cannot be dropped or swapped; items with cannotMove cannot be moved. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
     "Earlier conversation (data): " + JSON.stringify(history.slice(-6).map((t) => ({ role: t.role, text: t.text.slice(0, 400) }))),
     "Traveler message: " + message.slice(0, 1000),
@@ -178,8 +196,8 @@ export function applyItineraryChat(
     if (op === "SET") {
       const [id, date, time, mins] = f;
       const at = locate(id || "");
-      const lock = at && lockReason(trip, at.date, at.entry);
-      if (!at || (lock && !at.entry.must) || !open.has(date) || !Number.isFinite(minutes(time))) {
+      const lock = at && moveLock(trip, at.date, at.entry);
+      if (!at || lock || !open.has(date) || !Number.isFinite(minutes(time))) {
         skipped.push(lock ? `${at!.entry.name}: ${lock}` : action);
         continue;
       }
@@ -191,7 +209,7 @@ export function applyItineraryChat(
     }
     if (op === "DROP" || op === "SWAP" || op === "SWAPNEW") {
       const at = locate(f[0] || "");
-      const lock = at && lockReason(trip, at.date, at.entry);
+      const lock = at && dropLock(trip, at.date, at.entry);
       if (!at || lock) {
         skipped.push(lock ? `${at!.entry.name}: ${lock}` : action);
         continue;
@@ -214,6 +232,40 @@ export function applyItineraryChat(
       without(at.entry.id);
       insert(at.date, entry);
       changes.push(`${label(at.date, at.entry.time)} ${at.entry.name} → ${next.name}`);
+      continue;
+    }
+    if (op === "ORDER") {
+      const [date, list, start, end] = f;
+      const day = days.find((d) => d.date === date);
+      const ids = [...new Set((list || "").split(/[,\s]+/).filter(Boolean))];
+      const items = ids.flatMap((id) => day?.items.filter((e) => e.id === id) || []);
+      const blocked = items.find((e) => moveLock(trip, date, e));
+      if (!day || !open.has(date) || items.length < 2 || blocked) {
+        skipped.push(blocked ? `${blocked.name}: ${moveLock(trip, date, blocked)}` : action);
+        continue;
+      }
+      const a = minutes(start || ""),
+        b = minutes(end || "");
+      let times: number[];
+      if (Number.isFinite(a) && Number.isFinite(b) && b > a) {
+        const step = (b - a) / (items.length - 1);
+        times = items.map((_, i) => (i === items.length - 1 ? b : Math.round((a + step * i) / 5) * 5));
+      } else times = items.map((e) => minutes(e.time)).sort((x, y) => x - y);
+      for (let i = 1; i < times.length; i++) if (times[i] <= times[i - 1]) times[i] = times[i - 1] + 1;
+      const clockOf = (n: number) =>
+        `${String(Math.floor(Math.min(n, 1439) / 60)).padStart(2, "0")}:${String(Math.min(n, 1439) % 60).padStart(2, "0")}`;
+      const moved = items.map((e, i) => ({ ...e, time: clockOf(times[i]) }));
+      days = days.map((d) =>
+        d.date === date
+          ? {
+              ...d,
+              items: d.items
+                .map((e) => moved.find((m) => m.id === e.id) || e)
+                .sort((x, y) => x.time.localeCompare(y.time)),
+            }
+          : d,
+      );
+      changes.push(`${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} 순서: ${moved.map((e) => `${e.name} ${e.time}`).join(" → ")}`);
       continue;
     }
     if (op === "ADD" || op === "ADDNEW") {

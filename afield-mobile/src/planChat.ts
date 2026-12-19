@@ -141,7 +141,7 @@ export function buildChatRequest(
 export function suggestionsOf(data: unknown): { action: string; reason: string }[] {
   const list = (data as { suggestions?: unknown })?.suggestions;
   if (!Array.isArray(list)) throw Error("AI 응답을 이해하지 못했어요. 다시 말해 주세요.");
-  const ops = /(REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP)\s*\|/i;
+  const ops = /(REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER)\s*\|/i;
   return list.slice(0, 40).flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const s = item as Record<string, unknown>;
@@ -407,11 +407,20 @@ export async function postChat(
   signal?.addEventListener("abort", abort);
   const timer = setTimeout(abort, 120000);
   try {
-    const response = await fetcher(PLAN_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: controller.signal,
+    const send = () =>
+      fetcher(PLAN_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    // Phone networks drop now and then (cafés, moving between cells): try once more before giving up.
+    const response = await send().catch(async (e) => {
+      if (controller.signal.aborted) throw e;
+      await new Promise((r) => setTimeout(r, 1500));
+      return send().catch(() => {
+        throw Error("인터넷 연결이 잠깐 끊겼어요. 연결을 확인하고 다시 보내 주세요. 일정은 그대로예요.");
+      });
     });
     if (!response.ok)
       throw Error("AI가 지금 응답하지 않아요. 잠시 후 다시 말해 주세요. 일정은 그대로예요.");
