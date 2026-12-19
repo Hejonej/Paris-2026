@@ -2,6 +2,7 @@
 // trip): "내일 점심은 브런치 맛집으로", "오늘 남은 일정 느긋하게". Any trip day can change (past days too:
 // the traveler is recording what really happened), and protected stops (visited, must, flights/stays/reservations, journal) are never removed.
 import type { Trip, Day, Entry } from "./data";
+import { partOfDay } from "./timeOfDay";
 import { minutes, localToday } from "./planner";
 import { tripPlaces } from "./data";
 import { inferActivity } from "./activities";
@@ -315,8 +316,9 @@ export function applyItineraryChat(
   const notes: string[] = [];
   const questions: string[] = [];
   let seq = 0;
+  // Summaries say the part of the day (점심, 저녁…), not a clock time.
   const label = (date: string, time: string) =>
-    `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${time}`;
+    `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${partOfDay(time)}`;
   const dur = (v: string | undefined, fallback?: number) => {
     const n = Number(v);
     return Number.isInteger(n) && n >= 15 && n <= 600 ? n : fallback;
@@ -512,7 +514,7 @@ export function applyItineraryChat(
             }
           : d,
       );
-      changes.push(`${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} 순서: ${moved.map((e) => `${e.name} ${e.time}`).join(" → ")}`);
+      changes.push(`${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} 순서: ${moved.map((e) => e.name).join(" → ")}`);
       continue;
     }
     if (op === "ADD" || op === "ADDNEW") {

@@ -13,6 +13,7 @@ import { editHaptic } from "../../../../haptics";
 import { rememberVisit } from "../../../../footprints";
 import { localToday } from "../../../../planner";
 import { pinnedTime } from "../../../../dayReorder";
+import { whenLabel, whenLabels } from "../../../../timeOfDay";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
 import { routeMode, timedFlights } from "../../../../planner";
@@ -203,6 +204,8 @@ export default function Itinerary() {
   }
   const isToday = day?.date === localToday();
   const nextUp = isToday ? visibleItems.find((e) => !e.visitedOn) : undefined;
+  // Clock time only for bookings, flights and check-in/out; otherwise 아침 · 점심 · 오후 · 저녁.
+  const whens = day ? whenLabels(trip, day.date, day.items) : [];
   const nextLocation = nextUp ? entryLocation(nextUp) : undefined;
   const firstStop = locatedStops[0]?.location;
   const lastStop = locatedStops[locatedStops.length - 1]?.location;
@@ -451,9 +454,9 @@ export default function Itinerary() {
             )}
           </View>
           {!!nextUp && (
-            <View style={styles.next} accessibilityLabel={`다음 일정 ${nextUp.time} ${placeText(nextUp.name)}`}>
+            <View style={styles.next} accessibilityLabel={`다음 일정 ${whenLabel(trip, day.date, nextUp)} ${placeText(nextUp.name)}`}>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.nextLabel}>다음 · {nextUp.time}</Text>
+                <Text style={styles.nextLabel}>다음 · {whenLabel(trip, day.date, nextUp)}</Text>
                 <Text style={styles.nextName} numberOfLines={1}>
                   {placeText(nextUp.name)}
                 </Text>
@@ -722,7 +725,7 @@ export default function Itinerary() {
                 <View style={styles.entry}>
                   <View style={{ width: 44, alignItems: "center" }}>
                     <Text style={[styles.time, { width: undefined }]}>
-                      {item.time}
+                      {whens[index]}
                     </Text>
                     {!!trip && (
                       <Pressable

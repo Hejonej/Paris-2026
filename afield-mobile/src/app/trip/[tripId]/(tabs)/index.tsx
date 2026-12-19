@@ -1,4 +1,5 @@
 import React from "react";
+import { whenLabel } from "../../../../timeOfDay";
 import { cityLabel } from "../../../../segments";
 import { TripOverview } from "../../../../overviewUI";
 import { nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
@@ -75,7 +76,7 @@ export default function Home() {
     {!!next && !past && <View style={styles.section}>
       <View style={styles.sectionHeading}><Text style={s.title}>{dateLabel(next.date)}</Text><Pressable accessibilityRole="button" onPress={() => go("itinerary")} style={styles.edit}><Text style={styles.textLink}>전체 일정 ↗</Text></Pressable></View>
       {!next.items.length && <P>이 날짜에는 아직 일정이 없어요. AI 계획이나 장소 추가로 채울 수 있어요.</P>}
-      {next.items.slice(0,3).map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${item.time} ${item.name} 일정 열기`} onPress={() => go("itinerary")} style={styles.scheduleRow}><Text style={styles.time}>{item.time}</Text><View style={styles.dot} /><Text style={styles.itemName} numberOfLines={2}>{item.name}</Text><Ionicons name="chevron-forward" size={16} color={ui.muted} /></Pressable>)}
+      {next.items.slice(0,3).map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${whenLabel(trip, next.date, item)} ${item.name} 일정 열기`} onPress={() => go("itinerary")} style={styles.scheduleRow}><Text style={styles.time}>{whenLabel(trip, next.date, item)}</Text><View style={styles.dot} /><Text style={styles.itemName} numberOfLines={2}>{item.name}</Text><Ionicons name="chevron-forward" size={16} color={ui.muted} /></Pressable>)}
     </View>}
     {!past && !needsPlan && !trip.planDraft && <Pressable accessibilityRole="button" accessibilityLabel="여행 조건 입력하고 AI로 계획" onPress={plan} style={styles.utility}>
       <Ionicons name="options-outline" size={22} color={ui.ink} /><View style={{ flex: 1 }}><Text style={styles.utilityTitle}>여행 조건 · AI 계획</Text><Text style={styles.meta}>숙소, 항공편, 식사와 이동 방식</Text></View><Ionicons name="arrow-forward" size={20} color={ui.ink} />

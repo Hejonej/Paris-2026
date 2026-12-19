@@ -4,6 +4,7 @@
 // rows they touch are marked `edited` (the traveler asked for them, so the strict generator
 // checks such as "meals only in the lunch slot" do not apply to them).
 import type { Trip } from "./data";
+import { partOfDay } from "./timeOfDay";
 import type { PlanDraft, PlanRow } from "./planner";
 import { readyPlaces, minutes } from "./planner";
 import { inferActivity } from "./activities";
@@ -188,7 +189,7 @@ export function applyChatEdits(
   let seq = 0;
   const newId = () => `chat-${now.toString(36)}-${seq++}`;
   const label = (r: { date: string; time: string }) =>
-    `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${r.time}`;
+    `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${partOfDay(r.time)}`;
   const validTime = (t: string) => Number.isFinite(minutes(t));
   const dur = (v: string | undefined, fallback: number) => {
     const n = Number(v);

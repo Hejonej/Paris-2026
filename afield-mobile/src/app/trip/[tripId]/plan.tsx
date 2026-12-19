@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { rowWhen } from "../../../timeOfDay";
 import { collectPendingTransfers } from "../../../routeChecks";
 import { planningRoutes } from "../../../liveRoutes";
 import { placeText } from "../../../placeText";
@@ -572,7 +573,7 @@ export default function Plan() {
                             color: ui.ink,
                           }}
                         >
-                          {selected.has(row.id) ? "☑" : "□"} {row.time} ·{" "}
+                          {selected.has(row.id) ? "☑" : "□"} {rowWhen(row)} ·{" "}
                           {placeText(row.name)}
                         </Text>
                         <Text
@@ -626,7 +627,7 @@ export default function Plan() {
                   ) : (
                     <View key={row.id} style={{ paddingVertical: 10 }}>
                       <Text style={{ fontSize: 16, color: ui.accent }}>
-                        {row.time} · {placeText(row.name)}
+                        {rowWhen(row)} · {placeText(row.name)}
                       </Text>
                       <Text
                         style={{
