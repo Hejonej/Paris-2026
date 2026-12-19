@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { rowWhen } from "../../../timeOfDay";
 import { collectPendingTransfers } from "../../../routeChecks";
 import { planningRoutes } from "../../../liveRoutes";
 import { placeText } from "../../../placeText";
@@ -99,7 +100,19 @@ export default function Plan() {
       ),
   );
   const [section, setSection] = useState("stays");
-  const [step, setStep] = useState<0 | 1 | 2>(focus ? 0 : trip?.planning?.wizardStep || 0);
+  // Decided 12-19: show only 속도 (and 꼭 갈 곳 in step 2); the rest waits behind 자세히.
+  const [more, setMore] = useState(false);
+  const [step, setStep] = useState<0 | 1 | 2>(
+    focus
+      ? 0
+      : setup
+        ? trip?.planning?.wizardStep || 0
+        : // Stays/flights already entered (여행 준비): start at 꼭 갈 곳; 이전 단계 still reaches them.
+          (Math.max(trip?.planning?.wizardStep || 0, trip?.planning?.stays?.length ? 1 : 0) as 0 | 1 | 2),
+  );
+  // Where this visit began: '뒤로' never walks into a step the traveler skipped past (12-19 bug:
+  // back from 하루 리듬 opened an unseen '가고 싶은 곳을 모아보세요').
+  const [firstStep] = useState(step);
   const [review, setReview] = useState(!focus && !!trip?.planDraft);
   const [selected, setSelected] = useState<Set<string>>(
     new Set(trip?.planDraft?.rows.map((r) => r.id) || []),
@@ -107,7 +120,7 @@ export default function Plan() {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerLeft:
-        step > 0 || review
+        step > firstStep || review
           ? () => (
               <Pressable
                 accessibilityRole="button"
@@ -572,7 +585,7 @@ export default function Plan() {
                             color: ui.ink,
                           }}
                         >
-                          {selected.has(row.id) ? "☑" : "□"} {row.time} ·{" "}
+                          {selected.has(row.id) ? "☑" : "□"} {rowWhen(row)} ·{" "}
                           {placeText(row.name)}
                         </Text>
                         <Text
@@ -626,7 +639,7 @@ export default function Plan() {
                   ) : (
                     <View key={row.id} style={{ paddingVertical: 10 }}>
                       <Text style={{ fontSize: 16, color: ui.accent }}>
-                        {row.time} · {placeText(row.name)}
+                        {rowWhen(row)} · {placeText(row.name)}
                       </Text>
                       <Text
                         style={{
@@ -1085,6 +1098,7 @@ export default function Plan() {
           "rhythm",
           "하루의 속도와 식사",
           <>
+            {more && (<>
             {tripSegments(trip).length > 1 && (() => {
               const segs = segmentRanges(trip);
               const count = (city: string) => eligible.filter((p) => placeCity(trip, p as { area?: string; address?: string }) === city).length;
@@ -1148,6 +1162,7 @@ export default function Plan() {
                 onChange={(v) => update("rangeEnd", v)}
               />
             </View>
+            </>)}
             <Label>여행 속도</Label>
             <View
               style={{
@@ -1185,6 +1200,17 @@ export default function Plan() {
                 </Pressable>
               ))}
             </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: more }}
+              onPress={() => setMore((v) => !v)}
+              style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, marginBottom: more ? 12 : 0 }}
+            >
+              <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue }}>
+                {more ? "간단히 보기" : "자세히 · 기간, 하루 시간, 식사, 이동 방식, 쉬는 간격"}
+              </Text>
+            </Pressable>
+            {more && (<>
             <View style={{ flexDirection: "row", gap: 12 }}>
               <TimeInput
                 label="하루 시작"
@@ -1298,6 +1324,7 @@ export default function Plan() {
               장소를 옮기고 잠깐 쉬도록 비워두는 간격이에요. 실제 이동 시간은
               경로 찾기에서 확인해 주세요.
             </P>
+            </>)}
           </>,
         )}
         {panel(
@@ -1706,7 +1733,7 @@ export default function Plan() {
             />
           </>,
         )}
-        {step === 2 && (
+        {step === 2 && more && (
           <View style={{ marginTop: 18 }}>
             <Label>여행 취향·짐 보관·추가 요청 · 선택</Label>
             <Field

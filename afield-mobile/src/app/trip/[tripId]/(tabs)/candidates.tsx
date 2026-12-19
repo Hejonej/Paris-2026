@@ -4,7 +4,12 @@ import { findDuplicates } from "../../../../duplicates";
 import { PostStatus, postState } from "../../../../postStatus";
 import type { RemovedCandidate } from "../../../../candidateEditing";
 import { multiCity, placeCity } from "../../../../tripCity";
-import { cityLabel, tripCities } from "../../../../segments";
+import { cityName, citiesOn, tripCities } from "../../../../segments";
+import { localToday } from "../../../../planner";
+import { CHAPTERS, chapterLabel, guessChapters, placeKey } from "../../../../placeBook";
+import type { ChapterId } from "../../../../placeBook";
+import { usePlaceBookOverrides } from "../../../../placeBookStore";
+import { TaskRow } from "../../../../taskRow";
 import { placeText } from "../../../../placeText";
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -45,10 +50,25 @@ export default function Candidates() {
   );
   const [placeFilter, setPlaceFilter] = useState("all");
   // Multi-city chapters: places by city ("" = city not known yet).
-  const [cityFilter, setCityFilter] = useState("all");
   const cityTabs = trip && multiCity(trip) ? tripCities(trip).map((c) => c.city) : [];
-  const cityOf = (p: (typeof list)[number]) => (trip ? placeCity(trip, p as { area?: string; address?: string }) : "");
+  // While travelling, the city the traveler is in today comes first (decided 12-19).
+  const today = localToday();
+  const todayCity =
+    trip && cityTabs.length && trip.start <= today && today <= trip.end
+      ? cityTabs.find((c) => c.toLowerCase() === citiesOn(trip, today).at(-1)?.city.toLowerCase()) || ""
+      : "";
+  const [cityFilter, setCityFilter] = useState(todayCity || "all");
+  const cityOf = (p: (typeof list)[number]) => (trip ? placeCity(trip, p as { area?: string; address?: string; note?: string; description?: string }) : "");
   const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [filtering, setFiltering] = useState(false);
+  const [kind, setKind] = useState("all");
+  const { overrides } = usePlaceBookOverrides();
+  const kindsOf = (p: (typeof list)[number]) =>
+    overrides.chapters[placeKey(placeText(p.name))] ||
+    guessChapters({ name: placeText(p.name), category: p.category, note: "note" in p ? p.note : undefined, description: p.description });
+  const kindChoices = CHAPTERS.filter((c) => list.some((p) => kindsOf(p).includes(c.id)));
+  const filterCount = (kind !== "all" ? 1 : 0) + (placeFilter !== "all" ? 1 : 0);
   useFocusEffect(
     useCallback(() => {
       const pending = takePendingUndo();
@@ -70,6 +90,7 @@ export default function Candidates() {
   const confirmed = (p: (typeof list)[number]) =>
     !("matchStatus" in p) || p.matchStatus === "confirmed";
   const ready = list.filter(confirmed).filter((p) => !scheduled(p.id).length);
+  const needsAddress = list.filter((p) => !confirmed(p)).length;
   const openPost = (postId: string) =>
     router.push({
       pathname: "/trip/[tripId]/inspiration/[postId]",
@@ -91,10 +112,11 @@ export default function Candidates() {
       : list
           .filter(
             (p) =>
-              `${placeText(p.name)} ${p.query}`
+              `${placeText(p.name)} ${p.query} ${"note" in p ? p.note || "" : ""} ${"address" in p ? p.address || "" : ""}`
                 .toLocaleLowerCase()
                 .includes(q) &&
               (cityFilter === "all" || cityOf(p) === cityFilter) &&
+              (kind === "all" || kindsOf(p).includes(kind as ChapterId)) &&
               (placeFilter === "all" ||
                 (placeFilter === "verify"
                   ? !confirmed(p)
@@ -144,162 +166,28 @@ export default function Candidates() {
       data={rows}
       keyExtractor={(r) => r.kind + r.id}
       ListHeaderComponent={
+        tab === "posts" ? (
         <View>
-          <Label>{trip ? cityLabel(trip) : "여행"} · 저장과 계획</Label>
-          <H>
-            {tab === "posts"
-              ? startPost
-                ? "게시물을 가져왔어요"
-                : "게시물에서 장소 고르기"
-              : "가고 싶은 곳"}
-          </H>
-          <P>
-            {tab === "posts"
-              ? "게시물은 발견의 출처예요. 방문할 장소를 따로 골라 주세요."
-              : "주소가 확인된 장소는 AI가 날짜와 시간을 제안할 수 있어요. 잘못 고른 장소는 왼쪽으로 밀거나 꾹 눌러서 뺄 수 있어요."}
-          </P>
-          <View
-            style={{
-              flexDirection: "row",
-              borderBottomWidth: 1,
-              borderColor: ui.line,
-              marginBottom: 16,
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="가고 싶은 곳으로 돌아가기"
+            onPress={() => {
+              setTab("places");
+              setQuery("");
             }}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44, alignSelf: "flex-start" }}
           >
-            {[
-              { id: "places", label: `장소 ${list.length}` },
-              { id: "posts", label: `가져온 게시물 ${posts.length}` },
-            ].map((t) => (
-              <Pressable
-                key={t.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: tab === t.id }}
-                onPress={() => {
-                  setTab(t.id);
-                  setQuery("");
-                }}
-                style={{
-                  flex: 1,
-                  minHeight: 48,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderBottomWidth: 2,
-                  borderColor: tab === t.id ? ui.ink : "transparent",
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 16,
-                    color: tab === t.id ? ui.ink : ui.muted,
-                    fontWeight: tab === t.id ? "700" : "500",
-                  }}
-                >
-                  {t.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          {tab === "places" && cityTabs.length > 0 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }} contentContainerStyle={{ gap: 16 }}>
-              {[
-                { id: "all", label: `전체 ${list.length}` },
-                ...cityTabs.map((c) => ({ id: c, label: `${c} ${list.filter((p) => cityOf(p) === c).length}` })),
-                ...(list.some((p) => !cityOf(p)) ? [{ id: "", label: `도시 미정 ${list.filter((p) => !cityOf(p)).length}` }] : []),
-              ].map((c) => (
-                <Pressable
-                  key={c.id || "none"}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: cityFilter === c.id }}
-                  onPress={() => setCityFilter(c.id)}
-                  style={{ minHeight: 40, justifyContent: "center", borderBottomWidth: 2, borderColor: cityFilter === c.id ? ui.ink : "transparent" }}
-                >
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: cityFilter === c.id ? ui.ink : ui.muted }}>{c.label}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
+            <Ionicons name="chevron-back" size={18} color={ui.blue} />
+            <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue }}>가고 싶은 곳</Text>
+          </Pressable>
+          <H>{startPost ? "게시물을 가져왔어요" : `가져온 게시물 ${posts.length}`}</H>
           <Field
-            accessibilityLabel={
-              tab === "posts" ? "게시물 검색" : "저장 장소 검색"
-            }
-            placeholder={
-              tab === "posts" ? "게시물·컬렉션 검색" : "장소·주소 검색"
-            }
+            accessibilityLabel="게시물 검색"
+            placeholder="게시물·컬렉션 검색"
             value={query}
             onChangeText={setQuery}
             clearButtonMode="while-editing"
           />
-          {tab === "places" && list.length > 0 && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="저장한 곳 챕터별로 보기"
-              onPress={() => router.push({ pathname: "/places", params: { trip: tripId } })}
-              style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, marginBottom: 8 }}
-            >
-              <Ionicons name="book-outline" size={18} color={ui.ink} />
-              <Text style={{ flex: 1, fontSize: 15, color: ui.ink }}>챕터별로 보기 · 식사 · 빵 · 카페 · 관광</Text>
-              <Ionicons name="chevron-forward" size={16} color={ui.muted} />
-            </Pressable>
-          )}
-          {tab === "places" && findDuplicates(trip).length > 0 && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push({ pathname: "/trip/[tripId]/duplicates", params: { tripId } })}
-              style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: 10, backgroundColor: ui.surface, borderWidth: 1, borderColor: ui.line, marginBottom: 12 }}
-            >
-              <Ionicons name="copy-outline" size={18} color={ui.ink} />
-              <Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: ui.ink }}>{`겹치는 장소 ${findDuplicates(trip).length}쌍`}</Text>
-              <Text style={{ fontSize: 14, fontWeight: "600", color: ui.blue }}>정리하기 ›</Text>
-            </Pressable>
-          )}
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: 8,
-              marginBottom: 16,
-            }}
-          >
-            {(tab === "posts"
-              ? [
-                  {
-                    id: "pending",
-                    label: `안 본 게시물 ${reviewProgress(trip).left.length}`,
-                  },
-                  { id: "done", label: `본 게시물 ${reviewProgress(trip).seen}` },
-                  { id: "all", label: `전체 ${posts.length}` },
-                ]
-              : [
-                  { id: "all", label: "전체" },
-                  { id: "verify", label: "주소 확인 필요" },
-                  { id: "ready", label: "AI 배치 준비" },
-                  { id: "scheduled", label: "일정에 배치" },
-                ]
-            ).map((f) => (
-              <Pressable
-                key={f.id}
-                accessibilityRole="button"
-                accessibilityState={{
-                  selected: (tab === "posts" ? filter : placeFilter) === f.id,
-                }}
-                onPress={() =>
-                  tab === "posts" ? setFilter(f.id) : setPlaceFilter(f.id)
-                }
-                style={{
-                  minHeight: 44,
-                  paddingHorizontal: 10,
-                  justifyContent: "center",
-                  backgroundColor:
-                    (tab === "posts" ? filter : placeFilter) === f.id
-                      ? ui.subtle
-                      : "transparent",
-                  borderRadius: 6,
-                }}
-              >
-                <Text style={{ fontSize: 13, color: ui.ink }}>{f.label}</Text>
-              </Pressable>
-            ))}
-          </View>
           {nextUnseen && !q && (
             <Pressable
               accessibilityRole="button"
@@ -310,13 +198,7 @@ export default function Candidates() {
                   params: { tripId, postId: nextUnseen.id, review: "1", returnTo, date },
                 })
               }
-              style={{
-                borderLeftWidth: 2,
-                borderColor: ui.ink,
-                paddingLeft: 14,
-                paddingVertical: 4,
-                marginBottom: 16,
-              }}
+              style={{ borderLeftWidth: 2, borderColor: ui.ink, paddingLeft: 14, paddingVertical: 4, marginBottom: 16 }}
             >
               <Label>안 본 게시물 {unseen.left.length}개 · {unseen.seen}/{unseen.total} 봤어요</Label>
               <Text style={s.title} numberOfLines={2}>
@@ -325,28 +207,203 @@ export default function Candidates() {
               <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue, marginTop: 6 }}>이어서 보기 →</Text>
             </Pressable>
           )}
-          {tab === "places" && ready.length > 0 && (
-            <View
-              style={{
-                backgroundColor: ui.subtle,
-                padding: 14,
-                marginBottom: 12,
-                borderRadius: 8,
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+            {[
+              { id: "pending", label: `안 본 게시물 ${unseen.left.length}` },
+              { id: "done", label: `본 게시물 ${unseen.seen}` },
+              { id: "all", label: `전체 ${posts.length}` },
+            ].map((f) => (
+              <Pressable
+                key={f.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: filter === f.id }}
+                onPress={() => setFilter(f.id)}
+                style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: "center", backgroundColor: filter === f.id ? ui.subtle : "transparent", borderRadius: 6 }}
+              >
+                <Text style={{ fontSize: 13, color: ui.ink }}>{f.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {!trip ? (
+            <P>여행 정보를 불러올 수 없어요.</P>
+          ) : (
+            !rows.length && (
+              <P>
+                {q
+                  ? "조건에 맞는 게시물이 없어요."
+                  : posts.length
+                    ? "모든 게시물의 장소를 일정에 연결했어요. 전체 목록에서 다시 볼 수 있어요."
+                    : "가져온 게시물이 없어요. Instagram JSON이나 스크린샷·화면 녹화를 올려 주세요."}
+              </P>
+            )
+          )}
+        </View>
+        ) : (
+        <View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 8 }}>
+            <Text style={{ flex: 1, fontSize: 28, lineHeight: 36, fontWeight: "700", color: ui.ink }}>가고 싶은 곳</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="장소 검색"
+              accessibilityState={{ expanded: searching }}
+              onPress={() => {
+                if (searching) setQuery("");
+                setSearching(!searching);
               }}
+              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
             >
-              <Text style={{ fontSize: 15, color: ui.ink }}>
-                미배치 장소 {ready.length}곳 · 방문 날짜는 AI가 정해요
-              </Text>
-              <Action
-                title="이 장소들로 AI 계획하기 →"
-                tone="link"
-                onPress={() =>
-                  router.push({
-                    pathname: "/trip/[tripId]/plan",
-                    params: { tripId },
-                  })
-                }
-              />
+              <Ionicons name={searching ? "close" : "search"} size={22} color={ui.ink} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={filterCount ? `필터 ${filterCount}개 적용됨` : "필터"}
+              accessibilityState={{ expanded: filtering }}
+              onPress={() => setFiltering(!filtering)}
+              style={{ minWidth: 44, height: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}
+            >
+              <Ionicons name="options-outline" size={22} color={ui.ink} />
+              {filterCount > 0 && (
+                <View style={{ minWidth: 18, height: 18, borderRadius: 9, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
+                  <Text style={{ color: "#fff", fontSize: 11, fontWeight: "700" }}>{filterCount}</Text>
+                </View>
+              )}
+            </Pressable>
+          </View>
+          {cityTabs.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} contentContainerStyle={{ gap: 16 }}>
+              {[
+                { id: "all", label: `전체 ${list.length}` },
+                ...cityTabs
+                  .map((c) => ({ id: c, n: list.filter((p) => cityOf(p) === c).length }))
+                  .filter((c) => c.n > 0 || c.id === cityFilter || c.id === todayCity)
+                  .map((c) => ({ id: c.id, label: `${cityName(c.id)} ${c.n}` })),
+                ...(list.some((p) => !cityOf(p)) ? [{ id: "", label: `도시 미정 ${list.filter((p) => !cityOf(p)).length}` }] : []),
+              ].map((c) => (
+                <Pressable
+                  key={c.id || "none"}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: cityFilter === c.id }}
+                  onPress={() => setCityFilter(c.id)}
+                  style={{ minHeight: 40, justifyContent: "center", borderBottomWidth: 2, borderColor: cityFilter === c.id ? ui.ink : "transparent" }}
+                >
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: cityFilter === c.id ? ui.ink : ui.muted }}>{c.label}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+          {searching && (
+            <Field
+              accessibilityLabel="저장 장소 검색"
+              placeholder="장소·주소·메모 검색"
+              value={query}
+              onChangeText={setQuery}
+              autoFocus
+              clearButtonMode="while-editing"
+            />
+          )}
+          {filtering && (
+            <View style={{ paddingVertical: 8, marginBottom: 8, borderBottomWidth: 1, borderColor: ui.line }}>
+              <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 6 }}>종류</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                {[{ id: "all", label: "전체" }, ...kindChoices].map((k) => (
+                  <Pressable
+                    key={k.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: kind === k.id }}
+                    onPress={() => setKind(k.id)}
+                    style={{ minHeight: 40, paddingHorizontal: 12, justifyContent: "center", borderRadius: 20, borderWidth: 1, borderColor: kind === k.id ? ui.ink : ui.line, backgroundColor: kind === k.id ? ui.ink : "transparent" }}
+                  >
+                    <Text style={{ fontSize: 14, color: kind === k.id ? "#fff" : ui.ink }}>{k.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 6 }}>상태</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {[
+                  { id: "all", label: "전체" },
+                  { id: "verify", label: "주소 확인 필요" },
+                  { id: "ready", label: "일정에 없음" },
+                  { id: "scheduled", label: "일정에 있음" },
+                ].map((f) => (
+                  <Pressable
+                    key={f.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: placeFilter === f.id }}
+                    onPress={() => setPlaceFilter(f.id)}
+                    style={{ minHeight: 40, paddingHorizontal: 12, justifyContent: "center", borderRadius: 20, borderWidth: 1, borderColor: placeFilter === f.id ? ui.ink : ui.line, backgroundColor: placeFilter === f.id ? ui.ink : "transparent" }}
+                  >
+                    <Text style={{ fontSize: 14, color: placeFilter === f.id ? "#fff" : ui.ink }}>{f.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="저장한 곳 책처럼 보기"
+                onPress={() => router.push({ pathname: "/places", params: { trip: tripId } })}
+                style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, marginTop: 8 }}
+              >
+                <Ionicons name="book-outline" size={16} color={ui.blue} />
+                <Text style={{ fontSize: 14, fontWeight: "600", color: ui.blue }}>종류별로 책처럼 보기 ›</Text>
+              </Pressable>
+            </View>
+          )}
+          {!q && !filterCount && (
+            <View style={{ marginBottom: 4 }}>
+              {nextUnseen && (
+                <TaskRow
+                  icon="albums-outline"
+                  text={`안 본 게시물 ${unseen.left.length}`}
+                  action="이어서 보기"
+                  label={`안 본 게시물 ${unseen.left.length}개 이어서 보기`}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/trip/[tripId]/inspiration/[postId]",
+                      params: { tripId, postId: nextUnseen.id, review: "1", returnTo, date },
+                    })
+                  }
+                  onMore={() => {
+                    setTab("posts");
+                    setQuery("");
+                  }}
+                />
+              )}
+              {!nextUnseen && posts.length > 0 && (
+                <TaskRow
+                  icon="albums-outline"
+                  text={`가져온 게시물 ${posts.length}`}
+                  action="보기"
+                  onPress={() => {
+                    setTab("posts");
+                    setFilter("all");
+                    setQuery("");
+                  }}
+                />
+              )}
+              {needsAddress > 0 && (
+                <TaskRow
+                  icon="location-outline"
+                  text={`주소 확인 필요 ${needsAddress}`}
+                  action="골라 보기"
+                  onPress={() => setPlaceFilter("verify")}
+                />
+              )}
+              {findDuplicates(trip).length > 0 && (
+                <TaskRow
+                  icon="copy-outline"
+                  text={`겹치는 장소 ${findDuplicates(trip).length}쌍`}
+                  action="정리하기"
+                  onPress={() => router.push({ pathname: "/trip/[tripId]/duplicates", params: { tripId } })}
+                />
+              )}
+              {ready.length > 0 && (
+                <TaskRow
+                  icon="sparkles-outline"
+                  text={`일정에 없는 곳 ${ready.length}`}
+                  action="AI로 계획하기"
+                  label={`일정에 없는 곳 ${ready.length}곳으로 AI 계획하기`}
+                  onPress={() => router.push({ pathname: "/trip/[tripId]/plan", params: { tripId } })}
+                />
+              )}
             </View>
           )}
           {!trip ? (
@@ -354,17 +411,14 @@ export default function Candidates() {
           ) : (
             !rows.length && (
               <P>
-                {q || (tab === "places" && placeFilter !== "all")
-                  ? "조건에 맞는 장소가 없어요. 검색어나 필터를 바꿔 보세요."
-                  : tab === "posts"
-                    ? posts.length
-                      ? "모든 게시물의 장소를 일정에 연결했어요. 전체 목록에서 다시 볼 수 있어요."
-                      : "가져온 게시물이 없어요. Instagram JSON이나 스크린샷·화면 녹화를 올려 주세요."
-                    : "아직 저장한 장소가 없어요. Instagram 저장 목록을 가져오거나 장소를 직접 추가하세요."}
+                {q || filterCount || cityFilter !== "all"
+                  ? "조건에 맞는 장소가 없어요. 도시나 필터를 바꿔 보세요."
+                  : "아직 저장한 장소가 없어요. Instagram 저장 목록을 가져오거나 장소를 직접 추가하세요."}
               </P>
             )
           )}
         </View>
+        )
       }
       ListFooterComponent={
         <View style={{ marginTop: 20 }}>
@@ -491,8 +545,8 @@ export default function Candidates() {
               <Image
                 source={imageSource(r.place.image)}
                 style={{
-                  width: 64,
-                  height: 80,
+                  width: 56,
+                  height: 56,
                   borderRadius: 8,
                   backgroundColor: ui.line,
                 }}
@@ -512,43 +566,39 @@ export default function Candidates() {
               </Text>
               {"note" in r.place && !!r.place.note && (
                 <Text
-                  numberOfLines={2}
+                  numberOfLines={1}
                   style={{ fontSize: 14, lineHeight: 20, color: ui.ink, marginTop: 2 }}
                 >
                   {r.place.note}
                 </Text>
               )}
-              <Text
-                style={{
-                  fontSize: 13,
-                  lineHeight: 20,
-                  color: ui.muted,
-                  marginTop: 4,
-                }}
-              >
-                {r.place.category} ·{" "}
-                {"sourcePostIds" in r.place && r.place.sourcePostIds.length
-                  ? `출처 ${r.place.sourcePostIds.length}개`
-                  : "직접 저장"}
+              <View style={{ flexDirection: "row", marginTop: 4 }}>
+              <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 20, color: ui.muted }}>
+                {[
+                  kindsOf(r.place).filter((k) => k !== "etc").map(chapterLabel)[0] || r.place.category,
+                  cityFilter === "all" && cityOf(r.place) ? cityName(cityOf(r.place)) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                {" · "}
               </Text>
-              <StatusLine
-                label={confirmed(r.place) ? "주소 확인됨" : "주소 확인 필요"}
-                verified={confirmed(r.place)}
-              />
-              <Text
-                style={{
-                  color: ui.muted,
-                  fontSize: 13,
-                  lineHeight: 20,
-                  marginTop: 4,
-                }}
-              >
-                {scheduled(r.place.id).length
-                  ? `일정에 배치 · ${scheduled(r.place.id)
-                      .map((d) => dateLabel(d.date))
-                      .join(", ")}`
-                  : "일정 미배치 · 날짜 미정"}
-              </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    flexShrink: 1,
+                    fontSize: 13,
+                    lineHeight: 20,
+                    color: !confirmed(r.place) ? "#B54708" : scheduled(r.place.id).length ? ui.blue : ui.muted,
+                    fontWeight: !confirmed(r.place) || scheduled(r.place.id).length ? "600" : "400",
+                  }}
+                >
+                  {!confirmed(r.place)
+                    ? "주소 확인 필요"
+                    : scheduled(r.place.id).length
+                      ? `일정에 있음 · ${scheduled(r.place.id).map((d) => dateLabel(d.date)).join(", ")}`
+                      : "일정에 없음"}
+                </Text>
+              </View>
             </View>
             <Text
               style={{ alignSelf: "center", color: ui.muted, fontSize: 22 }}

@@ -41,9 +41,12 @@ export function tripCities(trip: Pick<Trip, "city" | "country" | "start" | "end"
       return true;
     });
 }
+// How a city is shown: its proper name when known ("uluru" → "Uluru"), else as typed with a capital.
+export const cityName = (city: string) =>
+  findCity(city)?.name || (city ? city[0].toLocaleUpperCase() + city.slice(1) : city);
 export const cityLabel = (trip: Pick<Trip, "city" | "country" | "start" | "end" | "segments">) =>
   tripCities(trip)
-    .map((c) => c.city)
+    .map((c) => cityName(c.city))
     .join(" · ");
 // On a travel day both cities apply (morning in one, evening in the other).
 export function citiesOn(trip: Pick<Trip, "city" | "country" | "start" | "end" | "segments">, date: string): CityRef[] {

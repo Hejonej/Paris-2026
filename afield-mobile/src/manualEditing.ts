@@ -1,5 +1,6 @@
 import { reservedMinutes } from "./visitTiming";
-import type { Trip, Day, Entry } from "./data";
+import type { Trip, Day, Entry, ImportedPlace } from "./data";
+import { tripPlaces } from "./data";
 import { minutes, clock } from "./planner";
 import { legKey } from "./routing";
 export const editSnapshot = (trip: Trip) =>
@@ -9,6 +10,14 @@ export const editSnapshot = (trip: Trip) =>
     conditions: trip.planning,
     records: trip.journal?.map((r) => [r.entryId, r.date]),
   });
+/**
+ * Why a stop can't be picked to move to another day. 꼭 갈 곳 is not a reason: the traveler
+ * choosing to move it is their call (it stays 꼭 갈 곳 on the new day).
+ */
+export function pickLock(trip: Trip, date: string, entry: Entry): string {
+  const r = lockReason(trip, date, entry);
+  return r === "꼭 갈 곳 보호" ? "" : r;
+}
 export function lockReason(trip: Trip, date: string, entry: Entry): string {
   if (entry.visitedOn) return "다녀온 장소 보호";
   if (entry.must) return "꼭 갈 곳 보호";
@@ -34,10 +43,11 @@ export function reorderSlots(
   date: string,
   fromId: string,
   toId: string,
+  free = false,
 ) {
   const day = days.find((d) => d.date === date);
   if (!day) return { ok: false, days, message: "날짜를 찾을 수 없어요." };
-  const movable = day.items.filter((e) => !lockReason(trip, date, e));
+  const movable = day.items.filter((e) => free || !lockReason(trip, date, e));
   const from = movable.findIndex((e) => e.id === fromId),
     to = movable.findIndex((e) => e.id === toId);
   if (from < 0 || to < 0)
@@ -74,12 +84,13 @@ export function moveToDate(
   entryId: string,
   targetDate: string,
   time?: string,
+  free = false,
 ) {
   const source = locate(days, entryId),
     target = days.find((d) => d.date === targetDate);
   if (!source || !target)
     return { ok: false, days, message: "이동할 장소와 날짜를 확인해 주세요." };
-  if (lockReason(trip, source.date, source.entry))
+  if (!free && lockReason(trip, source.date, source.entry))
     return {
       ok: false,
       days,
@@ -129,7 +140,16 @@ export function moveToDate(
     })),
   };
 }
-export function validateEdit(trip: Trip, days: Day[]): string {
+// Manual edits by the traveler (`free`): nothing is locked, any entry can move, be deleted
+// (`removed`) or lose its 꼭 가기 mark. Replanning calls this without options and keeps the locks.
+export type EditOptions = {
+  /** Stops the traveler picked to move themselves (e.g. "못 간 곳"): no lock applies to them. */
+  picked?: Set<string>; removed?: ReadonlySet<string>; free?: boolean };
+export function validateEdit(
+  trip: Trip,
+  days: Day[],
+  { removed = new Set(), free = false, picked = new Set() }: EditOptions = {},
+): string {
   if (
     days.length !== trip.days.length ||
     new Set(days.map((d) => d.date)).size !== days.length ||
@@ -137,7 +157,9 @@ export function validateEdit(trip: Trip, days: Day[]): string {
   )
     return "여행 날짜는 정보 수정에서 변경해 주세요.";
   const old = trip.days.flatMap((d) =>
-    d.items.map((entry) => ({ date: d.date, entry })),
+    d.items
+      .filter((entry) => !removed.has(entry.id))
+      .map((entry) => ({ date: d.date, entry })),
   );
   const all = days.flatMap((d) =>
     d.items.map((entry) => ({ date: d.date, entry })),
@@ -153,6 +175,7 @@ export function validateEdit(trip: Trip, days: Day[]): string {
     const original = old.find((o) => o.entry.id === r.entry.id)!;
     const { time: _, ...a } = original.entry,
       { time: __, ...b } = r.entry;
+    if (free && !b.must) delete a.must, delete b.must;
     if (JSON.stringify(a) !== JSON.stringify(b))
       return "장소 정보와 태그는 그대로 보존해야 해요.";
     if (
@@ -161,7 +184,7 @@ export function validateEdit(trip: Trip, days: Day[]): string {
     )
       return "방문 시간을 확인해 주세요.";
     if (original.date !== r.date || original.entry.time !== r.entry.time) {
-      if (lockReason(trip, original.date, original.entry))
+      if (!free && !picked.has(r.entry.id) && lockReason(trip, original.date, original.entry))
         return `${original.entry.name}: 잠긴 일정은 이동할 수 없어요.`;
       changed.add(r.entry.id);
     }
@@ -195,6 +218,7 @@ export function applyManualEdit(
   tripId: string,
   days: Day[],
   snapshot: string,
+  options: EditOptions = {},
 ) {
   const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
   const fail = (message: string) => ({ trips, ok: false, message });
@@ -202,7 +226,7 @@ export function applyManualEdit(
     return fail(
       "편집 중 일정이나 조건이 바뀌었어요. 최신 일정에서 다시 시작해 주세요.",
     );
-  const error = validateEdit(trip, days);
+  const error = validateEdit(trip, days, options);
   if (error) return fail(error);
   const knownModes = new Map(
     trip.days.flatMap((d) => Object.entries(d.travelModes || {})),
@@ -216,21 +240,87 @@ export function applyManualEdit(
     });
     return { ...d, travelModes: Object.keys(modes).length ? modes : undefined };
   });
+  // 꼭 가기 taken off by hand: also take it out of the plan conditions so the next AI plan
+  // doesn't put the mark back.
+  const stillMust = new Set(
+    next.flatMap((d) => d.items.filter((e) => e.must).map((e) => e.placeId || e.location?.placeId)),
+  );
+  const unmarked = new Set(
+    trip.days
+      .flatMap((d) => d.items)
+      .filter((e) => e.must && !stillMust.has(e.placeId || e.location?.placeId))
+      .filter((e) => !options.removed?.has(e.id))
+      .map((e) => e.placeId || e.location?.placeId)
+      .filter((id): id is string => !!id),
+  );
+  const planning =
+    trip.planning && unmarked.size
+      ? { ...trip.planning, mustIds: trip.planning.mustIds.filter((id) => !unmarked.has(id)) }
+      : trip.planning;
   return {
     ok: true,
-    message: "수동 편집을 저장했어요.",
+    message: options.removed?.size
+      ? `${options.removed.size}개 일정을 지우고 저장했어요.`
+      : "수동 편집을 저장했어요.",
     trips: trips.map((t) =>
-      t.id === tripId ? { ...t, days: next, planDraft: undefined } : t,
+      t.id === tripId ? { ...t, days: next, planning, planDraft: undefined } : t,
     ),
   };
 }
 // Saves days changed in the itinerary chat. The chat already kept protected stops; this only
 // checks that the trip did not change meanwhile and keeps travel modes of legs that still exist.
+/**
+ * A stop taken off the itinerary goes back to the trip's "가고 싶은 곳" instead of disappearing.
+ * Flights, hotels and meal/rest slots are not places to keep, so they are just removed.
+ */
+export function returnToCandidates(
+  trip: Trip,
+  removed: Entry[],
+): Pick<Trip, "candidates" | "importedPlaces"> {
+  const candidates = [...trip.candidates];
+  const imported: ImportedPlace[] = [...(trip.importedPlaces || [])];
+  const norm = (x: string) => x.trim().toLowerCase().replace(/\s+/g, " ");
+  for (const e of removed) {
+    if (e.anchorKey) continue;
+    const known = tripPlaces({ ...trip, importedPlaces: imported });
+    const id = e.placeId || e.location?.placeId;
+    if (id && known.some((p) => p.id === id)) {
+      if (!candidates.includes(id)) candidates.push(id);
+      continue;
+    }
+    const twin = known.find((p) => norm(p.name) === norm(e.name));
+    if (twin) {
+      if (!candidates.includes(twin.id)) candidates.push(twin.id);
+      continue;
+    }
+    if (!e.name.trim()) continue;
+    const query = e.location?.query?.trim() || "";
+    const pid = `returned-${e.id}`;
+    imported.push({
+      id: pid,
+      name: e.name.trim().slice(0, 80),
+      query: query || e.name.trim(),
+      ...(query ? { address: query } : {}),
+      ...(e.location?.placeId ? { googlePlaceId: e.location.placeId } : {}),
+      category: e.customTag || "",
+      area: trip.city,
+      description: "일정에서 뺀 장소",
+      image: "",
+      sourcePostIds: [],
+      matchStatus: query ? "confirmed" : "needs_confirmation",
+    });
+    candidates.push(pid);
+  }
+  return { candidates, importedPlaces: imported };
+}
+
 export function applyChatDays(
   trips: Trip[],
   tripId: string,
   days: Day[],
   snapshot: string,
+  /** Stops taken off the itinerary that should go back to "가고 싶은 곳". */
+  returned: Entry[] = [],
 ) {
   const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
   const fail = (message: string) => ({ trips, ok: false, message });
@@ -260,7 +350,14 @@ export function applyChatDays(
     ok: true,
     message: "대화로 일정을 고쳤어요.",
     trips: trips.map((t) =>
-      t.id === tripId ? { ...t, days: next, planDraft: undefined } : t,
+      t.id === tripId
+        ? {
+            ...t,
+            ...(returned.length ? returnToCandidates(t, returned) : {}),
+            days: next,
+            planDraft: undefined,
+          }
+        : t,
     ),
   };
 }

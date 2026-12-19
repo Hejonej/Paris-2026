@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
@@ -19,7 +20,6 @@ import type { Day, Entry } from "../../../data";
 import { dateLabel } from "../../../data";
 import {
   editSnapshot,
-  lockReason,
   reorderSlots,
   moveToDate,
   validateEdit,
@@ -44,6 +44,8 @@ function DragRow({
   onMoveDate,
   onUp,
   onDown,
+  onDelete,
+  onUnmust,
 }: {
   entry: Entry;
   index: number;
@@ -59,6 +61,8 @@ function DragRow({
   onMoveDate: () => void;
   onUp: () => void;
   onDown: () => void;
+  onDelete: () => void;
+  onUnmust: () => void;
 }) {
   const live = useRef({ start, move, end, cancel, locked });
   live.current = { start, move, end, cancel, locked };
@@ -118,10 +122,16 @@ function DragRow({
         >
           {placeText(entry.name)}
         </Text>
-        {!!locked && (
-          <Text style={{ fontSize: 13, color: ui.muted, marginTop: 3 }}>
-            잠금 · {locked}
-          </Text>
+        {!!entry.must && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${entry.name} 꼭 가기 표시 빼기`}
+            onPress={onUnmust}
+            hitSlop={8}
+            style={{ alignSelf: "flex-start", marginTop: 4 }}
+          >
+            <Text style={{ fontSize: 13, color: ui.blue }}>꼭 가기 ✕</Text>
+          </Pressable>
         )}
       </View>
       <View
@@ -167,6 +177,19 @@ function DragRow({
           <Text style={{ fontSize: 20, color: ui.muted }}>↗</Text>
         </Pressable>
       )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${entry.name} 삭제`}
+        onPress={onDelete}
+        style={{
+          width: 40,
+          minHeight: 44,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Ionicons name="trash-outline" size={20} color={ui.danger} />
+      </Pressable>
     </Animated.View>
   );
 }
@@ -188,6 +211,7 @@ export default function EditItinerary() {
     time: string;
   } | null>(null);
   const [review, setReview] = useState(false);
+  const [removed, setRemoved] = useState<{ date: string; entry: Entry }[]>([]);
   const snapshot = useRef(trip ? editSnapshot(trip) : "");
   const initialized = useRef("");
   const focused = useRef(false);
@@ -231,16 +255,46 @@ export default function EditItinerary() {
   );
   const day = days.find((d) => d.date === date);
   const activeIndex = day?.items.findIndex((e) => e.id === active) || 0;
-  const original = (entry: Entry) => {
-    const d = trip?.days.find((d) => d.items.some((e) => e.id === entry.id));
-    return d
-      ? lockReason(
-          trip!,
-          d.date,
-          d.items.find((e) => e.id === entry.id)!,
-        )
-      : "";
-  };
+  // The traveler's own edit: nothing is locked here. Anything can move, be deleted or lose 꼭 가기.
+  const original = (_entry: Entry) => "";
+  function removeEntry(entry: Entry) {
+    const from = days.find((d) => d.items.some((e) => e.id === entry.id));
+    if (!from) return;
+    const next = days.map((d) => ({ ...d, items: d.items.filter((e) => e.id !== entry.id) }));
+    setDays(next);
+    model.current.days = next;
+    setRemoved((r) => [...r, { date: from.date, entry }]);
+    setNotice(`${placeText(entry.name)}을(를) 지울 예정이에요. 저장해야 반영돼요.`);
+    setError("");
+    editHaptic();
+  }
+  function restoreRemoved() {
+    const last = removed[removed.length - 1];
+    if (!last) return;
+    const next = days.map((d) =>
+      d.date === last.date
+        ? { ...d, items: [...d.items, last.entry].sort((a, b) => a.time.localeCompare(b.time)) }
+        : d,
+    );
+    setDays(next);
+    model.current.days = next;
+    setRemoved((r) => r.slice(0, -1));
+    setNotice(`${placeText(last.entry.name)}을(를) 다시 넣었어요.`);
+  }
+  function unmarkMust(entry: Entry) {
+    const next = days.map((d) => ({
+      ...d,
+      items: d.items.map((e) => {
+        if (e.id !== entry.id) return e;
+        const { must: _, ...rest } = e;
+        return rest;
+      }),
+    }));
+    setDays(next);
+    model.current.days = next;
+    setNotice(`${placeText(entry.name)}의 꼭 가기 표시를 뺄 예정이에요.`);
+    editHaptic();
+  }
   function feedback(r: { ok: boolean; days: Day[]; message: string }) {
     if (r.ok) {
       setDays(r.days);
@@ -278,7 +332,7 @@ export default function EditItinerary() {
     );
     const to = list[index];
     if (!to || to.id === d.id) return;
-    const r = reorderSlots(m.trip, m.days, m.date, d.id, to.id);
+    const r = reorderSlots(m.trip, m.days, m.date, d.id, to.id, true);
     if (r.ok) {
       setDays(r.days);
       model.current.days = r.days;
@@ -339,7 +393,7 @@ export default function EditItinerary() {
       } else if (g) {
         const to = hit(g);
         if (to && to !== m.date && m.trip) {
-          const r = moveToDate(m.trip, d.before, d.id, to);
+          const r = moveToDate(m.trip, d.before, d.id, to, undefined, true);
           feedback(r);
           if (r.ok) {
             setDate(to);
@@ -369,19 +423,30 @@ export default function EditItinerary() {
           .filter((o) => o.id === e.id)
           .map((entry) => ({ date: day.date, entry })),
       )[0];
-      return old && (old.date !== d.date || old.entry.time !== e.time)
+      const moved = old && (old.date !== d.date || old.entry.time !== e.time);
+      const unmarked = old && old.entry.must && !e.must;
+      return moved || unmarked
         ? [
             {
               entry: e,
               from: old.date + " " + old.entry.time,
-              to: d.date + " " + e.time,
+              to: moved
+                ? d.date + " " + e.time + (unmarked ? " · 꼭 가기 해제" : "")
+                : "꼭 가기 해제",
             },
           ]
         : [];
     }),
+  ).concat(
+    removed.map((r) => ({
+      entry: r.entry,
+      from: r.date + " " + r.entry.time,
+      to: "삭제",
+    })),
   );
+  const removedIds = new Set(removed.map((r) => r.entry.id));
   const validation = trip
-    ? validateEdit(trip, days)
+    ? validateEdit(trip, days, { removed: removedIds, free: true })
     : "여행을 불러오는 중이에요.";
   if (!trip || !store.ready)
     return (
@@ -401,8 +466,8 @@ export default function EditItinerary() {
       <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
         <Label>수동 편집 · 저장 전까지 원래 일정 유지</Label>
         <P>
-          ≡를 끌어 순서를 바꾸거나 위 날짜에 놓으세요. 시간을 눌러 직접 수정할
-          수도 있어요.
+          ≡를 끌어 순서를 바꾸거나 위 날짜에 놓으세요. 시간을 눌러 직접 수정하고,
+          휴지통으로 지울 수 있어요.
         </P>
         <ScrollView
           horizontal
@@ -467,6 +532,17 @@ export default function EditItinerary() {
             {notice}
           </Text>
         )}
+        {!!removed.length && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={restoreRemoved}
+            style={{ minHeight: 36, justifyContent: "center", marginBottom: 4 }}
+          >
+            <Text style={{ color: ui.blue, fontSize: 14, fontWeight: "600" }}>
+              지울 예정 {removed.length}개 · 마지막 삭제 되돌리기
+            </Text>
+          </Pressable>
+        )}
       </View>
       <View
         ref={viewport}
@@ -510,6 +586,8 @@ export default function EditItinerary() {
               end={(g) => finish(g)}
               cancel={() => finish(undefined, true)}
               onTime={() => setTarget({ id: entry.id, date, time: entry.time })}
+              onDelete={() => removeEntry(entry)}
+              onUnmust={() => unmarkMust(entry)}
               onMoveDate={() =>
                 setTarget({ id: entry.id, date, time: entry.time })
               }
@@ -519,14 +597,14 @@ export default function EditItinerary() {
                   .reverse()
                   .find((e) => !original(e));
                 if (prev)
-                  feedback(reorderSlots(trip, days, date, entry.id, prev.id));
+                  feedback(reorderSlots(trip, days, date, entry.id, prev.id, true));
               }}
               onDown={() => {
                 const next = day.items
                   .slice(index + 1)
                   .find((e) => !original(e));
                 if (next)
-                  feedback(reorderSlots(trip, days, date, entry.id, next.id));
+                  feedback(reorderSlots(trip, days, date, entry.id, next.id, true));
               }}
             />
           ))}
@@ -619,6 +697,7 @@ export default function EditItinerary() {
                   target.id,
                   target.date,
                   target.time || undefined,
+                  true,
                 );
                 feedback(r);
                 if (r.ok) {
@@ -635,7 +714,7 @@ export default function EditItinerary() {
         title="바뀌는 일정 확인"
         onClose={() => setReview(false)}
       >
-        <P>아래 날짜·시간만 변경해요. 장소 정보·태그·출처·기록은 그대로예요.</P>
+        <P>아래 일정만 바꾸거나 지워요. 저장 후에도 "방금 편집 되돌리기"로 되돌릴 수 있어요.</P>
         {changes.map((c) => (
           <View
             key={c.entry.id}
@@ -667,7 +746,10 @@ export default function EditItinerary() {
           disabled={saving.current || !!validation}
           onPress={() => {
             if (saving.current) return;
-            const r = store.applyManualEdit(tripId, days, snapshot.current);
+            const r = store.applyManualEdit(tripId, days, snapshot.current, {
+              removed: removedIds,
+              free: true,
+            });
             if (!r.ok) {
               setError(r.message);
               setReview(false);

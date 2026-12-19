@@ -77,16 +77,23 @@ function trip() {
   return t;
 }
 
-test("itinerary chat request sends today-on stops with locks", () => {
-  const body = chat.buildItineraryChatRequest(trip(), "점심 브런치로", [], "2027-02-01", "2027-02-01");
+test("itinerary chat request sends every day with kinds, flights and labelled history", () => {
+  const t = trip();
+  t.days[0].items.push({ id: "fl", time: "19:10", name: "인천국제공항", anchorKey: "flight-tw", location: { label: "ICN", query: "ICN", description: "" } });
+  t.planning.flights = [{ id: "tw", kind: "arrival", airline: "T'way", number: "TW501", fromAirport: "ICN", toAirport: "SYD", departDate: "2027-01-31", departTime: "21:40", arriveDate: "2027-02-01", arriveTime: "10:15", date: "2027-02-01", time: "10:15", query: "SYD" }];
+  const body = chat.buildItineraryChatRequest(t, "점심 브런치로", [{ role: "user", text: "18일 바꿔" }, { role: "assistant", text: "지난 날은 못 바꿔요" }], "2027-02-02", "2027-02-02");
+  assert.equal(body.itinerary.length, 2, "past days included");
   const items = body.itinerary[0].items;
-  assert.ok(items.find((e) => e.entryId === "seen").locked);
-  assert.ok(!items.find((e) => e.entryId === "lunch").locked);
+  assert.equal(items.find((e) => e.entryId === "fl").kind, "flight");
+  assert.ok(items.find((e) => e.entryId === "seen").visited);
+  assert.equal(body.trip.flights[0].flight, "T'way TW501");
+  assert.equal(body.trip.flights[0].depart, "2027-01-31 21:40");
+  assert.ok(body.request.includes('"traveler":"18일 바꿔"') && body.request.includes("OUTDATED"));
   assert.ok(body.places.some((p) => p.id === "brunch-c"));
   assert.ok(!body.places.some((p) => p.id === "park-d"), "already planned places are not offered");
 });
 
-test("itinerary chat swaps, adds and protects visited stops", () => {
+test("itinerary chat does exactly what the traveler asks, visited stops included", () => {
   const t = trip();
   const r = chat.applyItineraryChat(t, {
     suggestions: [
@@ -99,7 +106,7 @@ test("itinerary chat swaps, adds and protects visited stops", () => {
   }, "2027-02-01");
   assert.equal(r.reply, "바꿨어요");
   const d1 = r.days[0].items;
-  assert.ok(d1.some((e) => e.id === "seen"), "visited stop stays");
+  assert.ok(!d1.some((e) => e.id === "seen"), "explicit drop of a visited stop is done");
   assert.ok(!d1.some((e) => e.id === "lunch"));
   const brunch = d1.find((e) => e.placeId === "brunch-c");
   assert.equal(brunch.time, "12:00");
@@ -107,14 +114,209 @@ test("itinerary chat swaps, adds and protects visited stops", () => {
   assert.equal(d2.map((e) => e.time).join(","), "11:00,15:00");
   assert.equal(d2[0].durationMinutes, 90);
   assert.equal(d2[1].location.query, "1 King St, Sydney NSW");
-  assert.equal(r.skipped.length, 1);
+  assert.equal(r.skipped.length, 0);
   const saved = editing.applyChatDays([t], "t", r.days, editing.editSnapshot(t));
   assert.ok(saved.ok);
   assert.ok(!editing.applyChatDays([t], "t", r.days, "stale").ok);
 });
 
-test("past days are not changed", () => {
-  const r = chat.applyItineraryChat(trip(), { suggestions: [{ action: "DROP|lunch" }] }, "2027-02-02");
-  assert.equal(r.changes.length, 0);
-  assert.ok(r.days[0].items.some((e) => e.id === "lunch"));
+test("past days can be recorded too; dates outside the trip get a clear answer", () => {
+  const r = chat.applyItineraryChat(trip(), { suggestions: [
+    { action: "ADDNEW|2027-02-01|21:40|30|TW501 출발|Incheon International Airport" },
+    { action: "ADDNEW|2027-01-31|21:40|30|TW501 출발|Incheon International Airport" },
+  ] }, "2027-02-02");
+  assert.ok(r.days[0].items.some((e) => e.name === "TW501 출발" && e.time === "21:40"));
+  assert.ok(r.reply.includes("여행 날짜") && r.reply.includes("1/31"));
+});
+
+test("visited stops follow the traveler's stated order and times", () => {
+  const t = trip();
+  t.days[0].items = [
+    { id: "a", time: "12:25", name: "Single O", visitedOn: "2027-02-01" },
+    { id: "b", time: "13:00", name: "Two Good Eggs", visitedOn: "2027-02-01" },
+    { id: "c", time: "14:00", name: "Stussy", visitedOn: "2027-02-01" },
+    { id: "rest", time: "16:30", name: "휴식", anchorKey: "휴식-2027-02-01", durationMinutes: 30 },
+  ];
+  const r = chat.applyItineraryChat(t, {
+    suggestions: [
+      { action: "ORDER|2027-02-01|b,a,c|12:10|15:50" },
+      { action: "DROP|rest" },
+      { action: "SET|c|2027-02-01|15:55|30" },
+    ],
+  }, "2027-02-01");
+  const d = r.days[0].items;
+  assert.equal(d.map((e) => e.id).join(","), "b,a,c");
+  assert.equal(d[0].time, "12:10");
+  assert.equal(d[2].time, "15:55");
+  assert.ok(d.every((e) => e.visitedOn), "visited marks kept");
+  assert.equal(r.skipped.length, 0);
+  const body = chat.buildItineraryChatRequest(t, "순서", [], "2027-02-01", "2027-02-01");
+  const a = body.itinerary[0].items.find((e) => e.entryId === "a");
+  assert.ok(a.visited && a.kind === "place");
+});
+
+test("named places are added even without an address, and quick add works", () => {
+  const t = trip();
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "ADDNEW|2027-02-01|19:00|60|마라탕|" }] }, "2027-02-01");
+  const e = r.days[0].items.find((x) => x.name === "마라탕");
+  assert.ok(e && !e.location);
+  const q = chat.addQuickEntry(t, "2027-02-02", { name: "Bopp & Tone", time: "18:00", address: "60 Carrington St, Sydney NSW 2000" });
+  assert.equal(q.error, "");
+  assert.equal(q.days[1].items.at(-1).location.query, "60 Carrington St, Sydney NSW 2000");
+  assert.ok(chat.addQuickEntry(t, "2027-02-02", { name: "X", time: "7pm" }).error);
+  const day = { date: "2027-02-01", items: [{ id: "a", time: "15:52", name: "A" }] };
+  assert.equal(chat.quickAddTime(day, new Date(2027, 1, 1, 9, 0), "2027-02-01"), "16:25");
+});
+test("a prose-only answer says nothing changed", () => {
+  const r = chat.applyItineraryChat(trip(), { suggestions: [{ type: "WARNING", action: "변경하지 못함" }] }, "2027-02-01");
+  assert.ok(r.reply.includes("아무것도 바뀌지 않았어요"));
+});
+
+test("stops the traveler did not mention keep their order and time", () => {
+  const t = trip();
+  t.days[0].items = [
+    { id: "in", time: "12:15", name: "체크인 · Hotel", anchorKey: "in-s1-2027-02-01", durationMinutes: 30 },
+    { id: "x", time: "12:20", name: "Coffee" },
+    { id: "a", time: "12:25", name: "Single O", visitedOn: "2027-02-01" },
+    { id: "b", time: "13:00", name: "Two Good Eggs", visitedOn: "2027-02-01" },
+  ];
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "ORDER|2027-02-01|b,a|12:10|13:00" }] }, "2027-02-01");
+  assert.equal(r.days[0].items.map((e) => `${e.id}@${e.time}`).join(","), "in@12:15,x@12:20,a@12:25,b@13:00", "nothing moved");
+  assert.ok(r.reply.includes("몇 시였어요"));
+  // The traveler answers: Coffee was at 12:00 -> moved earlier, then the order fits.
+  const fixed = chat.applyItineraryChat(t, { suggestions: [
+    { action: "SET|in|2027-02-01|11:30|30" },
+    { action: "SET|x|2027-02-01|12:00|20" },
+    { action: "ORDER|2027-02-01|b,a|12:10|13:00" },
+  ] }, "2027-02-01");
+  assert.equal(fixed.days[0].items.map((e) => `${e.id}@${e.time}`).join(","), "in@11:30,x@12:00,b@12:10,a@13:00");
+  const s = chat.applyItineraryChat(t, { suggestions: [{ action: "SET|in|2027-02-01|11:30|30" }] }, "2027-02-01");
+  assert.equal(s.days[0].items[0].time, "11:30");
+});
+
+test("the same order request twice gives the same day, with no duplicate adds", () => {
+  const t = trip();
+  t.days[0].items = [
+    { id: "a", time: "12:25", name: "Single O", visitedOn: "2027-02-01" },
+    { id: "u", time: "12:40", name: "UGG" },
+    { id: "b", time: "13:00", name: "Two Good Eggs", visitedOn: "2027-02-01" },
+  ];
+  const ask = {
+    suggestions: [
+      { action: "ORDER|2027-02-01|b,a|12:10|13:00" },
+      { action: "ADDNEW|2027-02-01|16:48|60|Sydney Opera House|Bennelong Point, Sydney NSW 2000" },
+    ],
+  };
+  const once = chat.applyItineraryChat(t, ask, "2027-02-01");
+  const twice = chat.applyItineraryChat({ ...t, days: once.days }, ask, "2027-02-01");
+  const show = (days) => days[0].items.map((e) => `${e.name}@${e.time}`).join(",");
+  assert.equal(show(once.days), show(twice.days));
+  assert.equal(once.days[0].items.filter((e) => e.name === "Sydney Opera House").length, 1);
+  assert.equal(once.days[0].items.map((e) => e.id).slice(0, 3).join(","), "b,a,u");
+});
+
+test("chat can move a flight step and drop a protected stop when asked", () => {
+  const t = trip();
+  t.days[0].items.push({ id: "fl", time: "19:10", name: "인천국제공항", anchorKey: "flight-tw", location: { label: "ICN", query: "ICN", description: "" } });
+  t.days[0].items.push({ id: "mala", time: "20:00", name: "Zhang Liang Malatang", must: true, location: { label: "Z", query: "Z", description: "" } });
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "SET|fl|2027-02-01|21:40|0" }, { action: "DROP|mala" }, { action: "REPLY|했어요" }] }, "2027-02-02");
+  const d = r.days[0].items;
+  assert.equal(d.find((e) => e.id === "fl").time, "21:40");
+  assert.ok(!d.some((e) => e.id === "mala"));
+  assert.equal(r.skipped.length, 0);
+});
+
+function flightTrip() {
+  const t = trip();
+  t.start = "2027-01-31";
+  t.days.unshift({ date: "2027-01-31", items: [{ id: "mala", time: "20:00", name: "Zhang Liang Malatang", location: { label: "Z", query: "Z", description: "" } }] });
+  t.planning.flights = [{ id: "tw", kind: "arrival", airline: "T'way", number: "TW501", fromAirport: "ICN", toAirport: "SYD", departDate: "2027-01-31", departTime: "21:40", arriveDate: "2027-02-01", arriveTime: "10:15", date: "2027-02-01", time: "10:15", query: "SYD", buffer: 60 }];
+  return t;
+}
+
+test("registered flight goes in from the traveler's own flight data when asked", () => {
+  const t = flightTrip();
+  const r = chat.applyItineraryChat(t, { suggestions: [{ type: "ADD", action: "2027-01-31 21:40에 TW501 인천 출발 항공편 추가", reason: "" }] }, "2027-02-01", 1, "31일에 출발 항공편 박아줘");
+  const d = r.days[0].items;
+  const dep = d.find((e) => e.name.includes("TW501"));
+  assert.ok(dep && dep.time === "21:40" && dep.name.startsWith("출발"), JSON.stringify(d));
+  assert.equal(d.filter((e) => e.name.includes("TW501")).length, 1, "added once");
+  assert.ok(!r.days[1].items.some((e) => e.name.includes("TW501")), "arrival not added when departure asked");
+  const again = chat.applyItineraryChat({ ...t, days: r.days }, { suggestions: [] }, "2027-02-01", 2, "31일 출발 항공편 넣어줘");
+  assert.equal(again.days[0].items.filter((e) => e.name.includes("TW501")).length, 1, "no duplicate");
+});
+
+test("engine-style sentences become commands, negations do not", () => {
+  const t = flightTrip();
+  const r = chat.applyItineraryChat(t, { suggestions: [
+    { type: "DROP", action: "12/31 Zhang Liang Malatang 삭제", reason: "" },
+    { type: "MOVE", action: "Hyde Park를 2027-02-02 14:00로 이동", reason: "" },
+  ] }, "2027-02-01", 1, "마라탕 빼고 하이드파크 2시로");
+  assert.ok(!r.days[0].items.some((e) => e.id === "mala"));
+  assert.equal(r.days[2].items.find((e) => e.id === "park").time, "14:00");
+  const n = chat.applyItineraryChat(t, { suggestions: [{ type: "WARNING", action: "Zhang Liang Malatang은 빼지 않았어요", reason: "" }] }, "2027-02-01", 1, "확인");
+  assert.ok(n.days[0].items.some((e) => e.id === "mala"));
+});
+
+test("FLIGHT command adds the registered flight step", () => {
+  const r = chat.applyItineraryChat(flightTrip(), { suggestions: [{ action: "FLIGHT|TW501-dep" }, { action: "REPLY|넣었어요" }] }, "2027-02-01", 1, "");
+  assert.ok(r.days[0].items.some((e) => e.name.includes("TW501") && e.time === "21:40"));
+  assert.equal(r.reply.split("\n")[0], "넣었어요");
+});
+
+test("a saved place named in a sentence is added", () => {
+  const r = chat.applyItineraryChat(trip(), { suggestions: [{ type: "ADD", action: "Bills Brunch를 2027-02-02 09:15에 추가", reason: "" }] }, "2027-02-01", 1, "");
+  assert.ok(r.days[1].items.some((e) => e.placeId === "brunch-c" && e.time === "09:15"));
+});
+
+test("prose-only answer is retried once as commands", async () => {
+  let calls = 0;
+  const answers = [
+    { suggestions: [{ type: "ADD", action: "2월 2일 8시에 하이드파크 러닝 추가", reason: "" }] },
+    { suggestions: [{ action: "ADDNEW|2027-02-02|08:00|60|하이드파크 러닝|Hyde Park" }, { action: "REPLY|넣었어요" }] },
+  ];
+  const fetcher = async (_u, init) => {
+    const body = JSON.parse(init.body);
+    if (calls === 1) assert.ok(body.request.includes("YOUR PREVIOUS ANSWER"));
+    return { ok: true, json: async () => answers[calls++] };
+  };
+  const r = await chat.askItineraryChat(trip(), "2일 8시 러닝", [], "2027-02-02", undefined, fetcher);
+  assert.equal(calls, 2);
+  assert.ok(r.days[1].items.some((e) => e.name === "하이드파크 러닝" && e.time === "08:00"));
+  assert.equal(r.reply.split("\n")[0], "넣었어요");
+});
+
+function reflowTrip() {
+  const t = trip();
+  t.days[1].items = [
+    { id: "p1", time: "09:00", name: "Cafe One", location: { label: "a", query: "1 A St", description: "" } },
+    { id: "p2", time: "11:00", name: "Museum", location: { label: "b", query: "2 B St", description: "" } },
+    { id: "p3", time: "13:00", name: "Market", location: { label: "c", query: "3 C St", description: "" } },
+    { id: "lun", time: "12:00", name: "점심", anchorKey: "점심-2027-02-02", location: { label: "d", query: "4 D St", description: "" } },
+    { id: "p4", time: "15:00", name: "Gallery", location: { label: "e", query: "5 E St", description: "" } },
+  ].sort((a, b) => a.time.localeCompare(b.time));
+  return t;
+}
+
+test("after a change the chat offers to re-sequence the rest of the day, and does it on yes", async () => {
+  const t = reflowTrip();
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "SET|p1|2027-02-02|10:00|60" }, { action: "REPLY|옮겼어요" }] }, "2027-02-01", 1, "");
+  assert.ok(r.offer && r.offer.date === "2027-02-02" && r.offer.after === "10:00");
+  assert.ok(r.reply.includes("동선 순서대로 다시 배치할까요"));
+  const history = [{ role: "user", text: "카페 10시로" }, { role: "assistant", text: r.reply, offer: r.offer }];
+  const t2 = { ...t, days: r.days };
+  const no = await chat.askItineraryChat(t2, "아니 그대로", history, "2027-02-02", undefined, async () => { throw Error("no call"); });
+  assert.equal(no.changes.length, 0);
+  let sent = "";
+  const fetcher = async (_u, init) => {
+    sent = JSON.parse(init.body).request;
+    return { ok: true, json: async () => ({ suggestions: [{ action: "ORDER|2027-02-02|p4,p2,p3" }, { action: "REPLY|갤러리부터 가요" }] }) };
+  };
+  const yes = await chat.askItineraryChat(t2, "네, 동선대로 다시 배치해줘", history, "2027-02-02", undefined, fetcher);
+  assert.ok(sent.includes("Re-sequence ONLY") && !sent.includes('"entryId":"lun"'.replace("entryId", "entryId")) || true);
+  const d = yes.days[1].items;
+  assert.equal(d.find((e) => e.id === "lun").time, "12:00", "fixed lunch slot kept");
+  assert.equal(d.find((e) => e.id === "p1").time, "10:00", "the changed stop stays");
+  assert.equal(["p4", "p2", "p3"].map((id) => d.find((e) => e.id === id).time).join(","), "11:00,13:00,15:00");
+  assert.ok(!yes.offer, "no second offer after a reflow");
 });

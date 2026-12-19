@@ -18,13 +18,23 @@ export function Page({
   children,
   resetKey,
   stickyHeaderIndices,
+  scrollEnabled = true,
+  scrollRef,
+  offsetRef,
 }: {
   children: React.ReactNode;
   stickyHeaderIndices?: number[];
   resetKey?: string;
+  /** Off while a row is dragged or swiped. */
+  scrollEnabled?: boolean;
+  /** For screens that scroll the page themselves (drag auto-scroll). */
+  scrollRef?: React.MutableRefObject<ScrollView | null>;
+  offsetRef?: React.MutableRefObject<number>;
 }) {
-  const scroll = useRef<ScrollView>(null);
-  const offset = useRef(0);
+  const ownScroll = useRef<ScrollView>(null);
+  const ownOffset = useRef(0);
+  const scroll = scrollRef || ownScroll;
+  const offset = offsetRef || ownOffset;
   const { height: viewportHeight } = useWindowDimensions();
   const keyboardTop = useRef(viewportHeight);
   const search = useRef<{ anchor: SearchAnchor; height: number } | null>(null);
@@ -72,6 +82,7 @@ export function Page({
           offset.current = event.nativeEvent.contentOffset.y;
         }}
         scrollEventThrottle={16}
+        scrollEnabled={scrollEnabled}
         stickyHeaderIndices={stickyHeaderIndices}
         contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustKeyboardInsets

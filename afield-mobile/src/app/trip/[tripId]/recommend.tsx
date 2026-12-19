@@ -7,6 +7,8 @@ import { imageSource } from "../../../images";
 import { useTrips } from "../../../store";
 import { useTripParams } from "../../../route";
 import { ui } from "../../../theme";
+import { PlaceSearch } from "../../../placeSearch";
+import { searchCities } from "../../../segments";
 export default function Recommend() {
   const { tripId, date } = useTripParams();
   const router = useRouter();
@@ -144,32 +146,26 @@ export default function Recommend() {
       )}
       {tab === "manual" && (
         <>
-          <Label>장소 이름</Label>
-          <Field
-            accessibilityLabel="추가할 장소 이름"
-            value={name}
-            onChangeText={setName}
-            maxLength={80}
-            placeholder="호텔·가게·방문할 곳 이름"
-          />
-          <Action
-            title="Google Maps에서 주소 확인 ↗"
-            tone="link"
-            disabled={!name.trim()}
-            onPress={() =>
-              Linking.openURL(
-                "https://www.google.com/maps/search/?api=1&query=" +
-                  encodeURIComponent(`${name}, ${trip?.city || ""}`),
-              ).catch(() => setError("지도를 열지 못했어요."))
-            }
-          />
-          <Label>지도에서 확인한 주소</Label>
+          {!!trip && (
+            <PlaceSearch
+              city={trip.city}
+              country={trip.country}
+              choices={searchCities(trip)}
+              name={name}
+              onNameChange={setName}
+              onSelect={(r) => {
+                setName(r.name);
+                setAddress(r.address);
+              }}
+            />
+          )}
+          <Label>주소</Label>
           <Field
             accessibilityLabel="추가할 장소 주소"
             value={address}
             onChangeText={setAddress}
             maxLength={300}
-            placeholder="확인한 주소 붙여넣기"
+            placeholder="검색 결과를 누르면 채워져요 · 직접 입력도 돼요"
             multiline
           />
           <Label>분류</Label>
@@ -180,10 +176,6 @@ export default function Recommend() {
             maxLength={40}
             placeholder="쇼핑·관광·식사·카페/디저트"
           />
-          <P>
-            지점과 도시가 맞는지 직접 확인한 주소를 저장해요. Google Maps 주소
-            자동 가져오기는 아직 제공하지 않아요.
-          </P>
           {!!error && (
             <Text
               accessibilityRole="alert"
@@ -193,7 +185,7 @@ export default function Recommend() {
             </Text>
           )}
           <Action
-            title="확인한 주소로 저장하고 계속"
+            title="이 주소로 저장하고 계속"
             tone="primary"
             disabled={!name.trim() || !address.trim()}
             onPress={() => {

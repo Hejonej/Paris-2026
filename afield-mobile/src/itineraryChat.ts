@@ -1,19 +1,70 @@
 // Chat-style changes to the trip's actual itinerary (after a proposal was applied, or during the
-// trip): "내일 점심은 브런치 맛집으로", "오늘 남은 일정 느긋하게". Only today and later can change,
-// and protected stops (visited, must, flights/stays/reservations, journal) are never removed.
+// trip): "내일 점심은 브런치 맛집으로", "오늘 남은 일정 느긋하게". Any trip day can change (past days too:
+// the traveler is recording what really happened), and protected stops (visited, must, flights/stays/reservations, journal) are never removed.
 import type { Trip, Day, Entry } from "./data";
-import { readyPlaces, minutes, localToday } from "./planner";
+import { partOfDay } from "./timeOfDay";
+import { minutes, localToday } from "./planner";
+import { tripPlaces } from "./data";
 import { inferActivity } from "./activities";
 import { lockReason } from "./manualEditing";
 import { reservedMinutes } from "./visitTiming";
-import { cut, finalReply, postChat, suggestionsOf, type ChatTurn } from "./planChat";
+import { cut, finalReply, onlyProse, postChat, suggestionsOf, type ChatTurn } from "./planChat";
 
+// Generic meal/rest slots the planner added ("점심", "휴식") are suggestions, not bookings.
+const softAnchor = (e: Entry) =>
+  !!e.anchorKey && /^(점심|저녁|휴식)-\d{4}-|^(meal|rest)[-:]/.test(e.anchorKey);
+/** Why a stop may not be moved by chat. Visited stops CAN move: the traveler is fixing the record. */
+// Hotel check-in / luggage drop: the traveler knows when they actually did it.
+// A stop the traveler did NOT mention is never moved as a side effect of another change.
+function sideEffectLock(trip: Trip, date: string, e: Entry) {
+  return softAnchor(e) ? "" : lockReason(trip, date, e);
+}
+/** What kind of stop this is, so the AI can tell flights and hotels from visits. */
+function kindOf(trip: Trip, date: string, e: Entry) {
+  const k = e.anchorKey || "";
+  if (softAnchor(e)) return /휴식|rest/.test(k) ? "rest slot" : "meal slot";
+  if (/^flight-/.test(k)) return "flight";
+  if (/^(in|drop|out)-/.test(k)) return "hotel";
+  if (/^fixed-/.test(k) || lockReason(trip, date, e) === "예약 보호") return "reservation";
+  return "place";
+}
+
+/** Every place the traveler saved for this trip that has an address (confirmed or not). */
+function savedPlaces(trip: Trip) {
+  return tripPlaces(trip).filter((p) => trip.candidates.includes(p.id) && !!p.query);
+}
+const sameName = (a: string, b: string) =>
+  a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
+
+export type ReflowOffer = { date: string; after: string; keep: string[] };
 export type ItineraryChatResult = {
   days: Day[];
   reply: string;
   changes: string[];
   skipped: string[];
+  /** After a change, the later stops that day could be re-sequenced along the route: ask first. */
+  offer?: ReflowOffer;
 };
+
+/** Stops after `after` on `date` that a route re-sequence may move: not visited, not fixed, not reserved. */
+export function reflowCandidates(trip: Trip, days: Day[], offer: ReflowOffer) {
+  const day = days.find((d) => d.date === offer.date);
+  return (day?.items || []).filter(
+    (e) =>
+      e.time >= offer.after &&
+      !offer.keep.includes(e.id) &&
+      !e.visitedOn &&
+      !e.anchorKey &&
+      (!lockReason(trip, offer.date, e) || lockReason(trip, offer.date, e) === "꼭 갈 곳 보호"),
+  );
+}
+const YES = /^\s*(응|어|네|넹|넵|예|그래|좋아|ㅇㅇ|ㅇㅋ|오케이|ok|yes|해줘|부탁|당연)/i;
+const NO = /^\s*(아니|아뇨|ㄴㄴ|싫|괜찮|no\b|그대로)/i;
+/** The offer the app's last reply made, if the traveler is answering it. */
+export function pendingOffer(history: ChatTurn[]) {
+  const last = history[history.length - 1];
+  return last?.role === "assistant" ? last.offer : undefined;
+}
 
 function usedIds(days: Day[]) {
   return new Set(
@@ -36,7 +87,6 @@ export function buildItineraryChatRequest(
   const c = trip.planning;
   const used = usedIds(trip.days);
   const days = trip.days
-    .filter((d) => d.date >= today)
     .map((d) => ({
       date: d.date,
       items: d.items.map((e) => ({
@@ -47,29 +97,51 @@ export function buildItineraryChatRequest(
         category: e.tag,
         placeId: e.placeId || e.location?.placeId,
         address: e.location?.query,
-        locked: lockReason(trip, d.date, e) || undefined,
+        kind: kindOf(trip, d.date, e),
+        visited: e.visitedOn ? true : undefined,
+        must: e.must ? true : undefined,
       })),
     }));
-  const places = readyPlaces(trip)
+  const places = savedPlaces(trip)
     .filter((p) => !used.has(p.id))
-    .slice(0, 220)
-    .map((p) => ({ id: p.id, name: p.name, category: p.category, address: p.query }));
+    .slice(0, 260)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      address: p.query,
+      memo: ("note" in p && p.note ? String(p.note) : "").slice(0, 120) || undefined,
+    }));
   const request = [
+    "CHAT MODE. These chat instructions replace your default engine rules (Suggested Changes, preserving anchors, protecting MUST places, the type field): here the traveler edits their own itinerary by talking, and whatever they explicitly ask for is done, including changing or removing flights, hotel steps, reservations, MUST or visited stops, and any past date. The app keeps an undo, so never refuse an explicit request.",
+    "The `itinerary` JSON below is the complete, current data for EVERY day of the trip (past days included) and is the only source of truth. Items with kind \"flight\" are the flight steps (match them with trip.flights by date/time/airport; flight numbers are in trip.flights). If something the traveler mentions is in it, act on it. Never say an item is missing when it is in the JSON.",
     "You are Afield's travel planning chat. The traveler is on (or about to start) this trip and asks, in Korean, for small targeted changes to the CURRENT itinerary.",
-    `Today is ${today}${focusDate ? `; the traveler is looking at ${focusDate}, so a request without a date means that day` : ""}. Only dates from today on can change.`,
+    `Today is ${today}${focusDate ? `; the traveler is looking at ${focusDate}, so a request without a date means that day` : ""}. Every trip date can change, past ones included: the traveler is also keeping a record of what really happened (e.g. a flight they took yesterday). Never refuse because a date is in the past.`,
     "Change ONLY what the message asks for; everything else stays exactly as it is. Never rebuild the whole trip.",
+    "IMPORTANT: every `action` must be ONE pipe command exactly as below (e.g. \"DROP|e12\"), never a sentence; describe changes only inside REPLY. A sentence in `action` changes nothing.",
     "Return JSON {\"suggestions\":[...]} where every suggestion has a pipe-separated `action` string (one operation each) and a short Korean `reason`:",
-    "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do> (exactly one, always)",
+    "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do; name the part of the day (아침/점심/오후/저녁/밤), not clock times, except for bookings, flights and hotel check-in/out> (exactly one, always)",
     "SET|entryId|YYYY-MM-DD|HH:MM|minutes  (move/resize a stop)",
     "SWAP|entryId|placeId  (replace a stop with a SAVED place from `places`, same time)",
     "SWAPNEW|entryId|place name|full street address  (replace with a REAL place you found with web search; only when no saved place fits)",
     "ADD|YYYY-MM-DD|HH:MM|minutes|placeId  (add a saved place)",
     "ADDNEW|YYYY-MM-DD|HH:MM|minutes|place name|full street address  (add a real place found with web search)",
     "DROP|entryId  (remove a stop)",
-    "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Items with `locked` cannot be dropped or swapped; only locked \"꼭 갈 곳 보호\" items may be moved. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
+    "FLIGHT|<flight number>-dep or FLIGHT|<flight number>-arr  (put a REGISTERED flight from trip.flights on the itinerary: its departure or arrival step, at its own date and time)",
+    "ORDER|YYYY-MM-DD|entryId,entryId,...|startHH:MM|endHH:MM  (put these stops of that day in exactly this order; with start and end, spread them evenly between those times; without, they reuse their current time slots in the new order)",
+    "THE TRAVELER IS THE SOURCE OF TRUTH about where they already went: when they tell you the order or times they actually visited, record exactly that (ORDER for the sequence, SET for any time they state; ORDER first, then SET). Never refuse, never 'protect' a visited stop from being re-ordered, and never apply opening hours, rest slots or overlap rules to visited stops. Stops not yet visited that sit between or before visited ones today should move after the last visited stop (or later).",
+    "When the traveler names a place, add or move it as asked: ADDNEW with the name and the address they gave (or that you found). When they name only a kind of food or place (e.g. 마라탕, 재즈바), FIRST look through the saved `places` (name, category, memo) and use a matching one with ADD/SWAP; only if none matches, search the web for a well reviewed one near that day's stops and use it; if you cannot find one, still ADDNEW it with that name and an empty address. To move a stop to another day use SET with the new date. Never answer that you cannot do something without saying the concrete reason in REPLY.",
+    "Never add a place that is already in that day's items: move it with SET instead. An ORDER list should contain every stop the traveler named, in their order, and ONLY those: stops the traveler did not mention keep their order and time, even when they come earlier in the day (e.g. hotel check-in before the first named stop). Never re-time or re-order unmentioned stops to make room.",
+    "If the earlier conversation shows the app asked when an earlier stop really happened and the traveler now answers, SET that stop to the answered time and send the traveler's previous ORDER again.",
+    "Hotel check-in/luggage drop items can be moved with SET when the traveler says when they actually did it; keep them before the day's visits they came before.",
+    "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Do not touch flights, hotel steps, reservations, MUST or visited stops unless the traveler asks about them. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
-    "Earlier conversation (data): " + JSON.stringify(history.slice(-6).map((t) => ({ role: t.role, text: t.text.slice(0, 400) }))),
+    "Earlier conversation (context only). The app's earlier replies may be OUTDATED or WRONG (older app versions refused past dates and protected stops): never repeat a refusal or a claim from them; check the itinerary JSON instead. " +
+      JSON.stringify(
+        history.slice(-8).map((t) => (t.role === "user" ? { traveler: t.text.slice(0, 500) } : { app: t.text.slice(0, 200) })),
+      ),
     "Traveler message: " + message.slice(0, 1000),
+    "ANSWER FORMAT (strict): `action` holds ONLY a pipe command, never a sentence. A new activity that is not a saved place (a run, a walk, a market) is ADDNEW with a short name and the address or area. A saved place that is not on that day yet is ADD with its placeId; one already on the itinerary moves with SET. Always end with one REPLY. Example: {\"suggestions\":[{\"type\":\"ADD\",\"action\":\"ADDNEW|2026-12-20|08:00|60|하이드파크 러닝|Hyde Park, Elizabeth St, Sydney NSW\",\"reason\":\"아침 러닝\"},{\"type\":\"MOVE\",\"action\":\"SET|e7|2026-12-20|09:15|60\",\"reason\":\"러닝 후 빵집\"},{\"type\":\"WARNING\",\"action\":\"REPLY|20일 8시에 하이드파크 러닝을 넣고 A.P. Bakery를 9:15로 옮겼어요.\",\"reason\":\"\"}]}",
   ].join("\n");
   return {
     trip: {
@@ -86,7 +158,17 @@ export function buildItineraryChatRequest(
       })),
       flights: c?.flights
         .filter((f) => !f.pending)
-        .map((f) => ({ kind: f.kind, date: f.date, time: f.time, airport: f.query })),
+        .map((f) => ({
+          kind: f.kind,
+          flight: [f.airline, f.number].filter(Boolean).join(" ") || undefined,
+          from: f.fromAirport,
+          to: f.toAirport,
+          depart: f.departDate ? `${f.departDate} ${f.departTime || ""}`.trim() : undefined,
+          arrive: f.arriveDate ? `${f.arriveDate} ${f.arriveTime || ""}`.trim() : undefined,
+          date: f.date,
+          time: f.time,
+          airport: f.query,
+        })),
       notes: c?.notes,
     },
     itinerary: days,
@@ -97,23 +179,171 @@ export function buildItineraryChatRequest(
   };
 }
 
+type Leg = { date: string; time: string; name: string; query: string; key: string };
+/** The departure and arrival steps of every registered flight, as the traveler would write them. */
+function flightLegs(trip: Trip): Leg[] {
+  return (trip.planning?.flights || [])
+    .filter((f) => !f.pending)
+    .flatMap((f) => {
+      const code = [f.airline, f.number].filter(Boolean).join(" ") || "항공편";
+      const route = [f.fromAirport, f.toAirport].filter(Boolean).join(" → ");
+      const dep =
+        f.departDate && f.departTime
+          ? { date: f.departDate, time: f.departTime }
+          : f.kind !== "arrival"
+            ? { date: f.date, time: f.time }
+            : undefined;
+      const arr =
+        f.arriveDate && f.arriveTime
+          ? { date: f.arriveDate, time: f.arriveTime }
+          : f.kind === "arrival"
+            ? { date: f.date, time: f.time }
+            : undefined;
+      const legs: Leg[] = [];
+      if (dep)
+        legs.push({ ...dep, name: `출발 · ${code}${route ? ` ${route}` : ""}`, query: f.fromAirport || (f.kind !== "arrival" ? f.query : ""), key: `${f.number || f.id}-dep` });
+      if (arr)
+        legs.push({ ...arr, name: `도착 · ${code}${route ? ` ${route}` : ""}`, query: f.toAirport || (f.kind === "arrival" ? f.query : ""), key: `${f.number || f.id}-arr` });
+      return legs.filter((l) => /^\d{4}-\d{2}-\d{2}$/.test(l.date) && Number.isFinite(minutes(l.time)));
+    });
+}
+const squash = (v: string) => v.toLowerCase().replace(/[\s·・.,'"()\-]/g, "");
+/** "18일", "12/18" or "2026-12-18" in a sentence, as a trip date. */
+function dateIn(trip: Trip, text: string) {
+  const iso = text.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+  if (iso) return iso;
+  const md = text.match(/(\d{1,2})\s*[/월]\s*(\d{1,2})/);
+  const day = md ? Number(md[2]) : Number(text.match(/(\d{1,2})\s*일/)?.[1]);
+  if (!day) return "";
+  const hit = trip.days.find((d) => Number(d.date.slice(8, 10)) === day && (!md || Number(d.date.slice(5, 7)) === Number(md[1])));
+  return hit?.date || "";
+}
+const timeIn = (text: string) => {
+  const m = text.match(/(\d{1,2}):(\d{2})/);
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : "";
+};
+
+/**
+ * The AI service sometimes answers in its own proposal format ({type, action: Korean sentence})
+ * instead of the chat commands. Turn those sentences into commands by matching the stops they name,
+ * and add registered flights straight from the traveler's flight data when asked.
+ */
+export function rescueOps(trip: Trip, data: unknown, message = "") {
+  const list = (data as { suggestions?: unknown })?.suggestions;
+  const ops: { action: string; reason: string }[] = [];
+  const hasCommand = /(SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER)\s*\|/i;
+  const items = trip.days.flatMap((d) => d.items.map((e) => ({ date: d.date, e })));
+  const named = (text: string) => {
+    const t = squash(text);
+    return items
+      .filter(({ e }) => squash(e.name).length >= 2 && t.includes(squash(e.name)))
+      .sort((a, b) => b.e.name.length - a.e.name.length)[0];
+  };
+  const legs = flightLegs(trip);
+  const legsIn = (text: string) => {
+    const t = squash(text);
+    return legs.filter((l) => {
+      const num = l.key.split("-")[0];
+      return num && /\d/.test(num) && t.includes(squash(num));
+    });
+  };
+  const flightOps = new Set<string>();
+  const addLeg = (l: Leg) => {
+    if (flightOps.has(l.key)) return;
+    flightOps.add(l.key);
+    ops.push({ action: `FLIGHT|${l.key}`, reason: "" });
+  };
+  if (Array.isArray(list))
+    for (const raw of list) {
+      if (!raw || typeof raw !== "object") continue;
+      const r = raw as Record<string, unknown>;
+      const text = typeof r.action === "string" ? r.action : "";
+      const fl = text.match(/FLIGHT\s*\|\s*([^|\s]+)/i)?.[1];
+      if (fl) {
+        legs.filter((l) => squash(l.key) === squash(fl) || squash(l.key.split("-")[0]) === squash(fl)).forEach(addLeg);
+        continue;
+      }
+      if (!text || hasCommand.test(text) || /^\s*REPLY\s*\|/i.test(text)) continue;
+      // A sentence that says what was NOT done is not a command.
+      if (/(않|말고|없[어었]|못\s?[했하]|불가|could not|cannot)/i.test(text)) continue;
+      const type = String(r.type || "").toUpperCase();
+      const reason = typeof r.reason === "string" ? r.reason : "";
+      const drop = type === "DROP" || /(빼|삭제|제거|지워)/.test(text);
+      const add = type === "ADD" || /(추가|넣)/.test(text);
+      const move = type === "MOVE" || /(옮|이동|변경|바꿔|→)/.test(text);
+      const flights = legsIn(text);
+      if (add && flights.length) {
+        const date = dateIn(trip, text);
+        const pick = flights.filter((l) => !date || l.date === date);
+        (pick.length ? pick : flights).forEach(addLeg);
+        continue;
+      }
+      const hit = named(text);
+      if (!hit) {
+        const t = squash(text);
+        const place = (add || move) && !drop
+          ? savedPlaces(trip)
+              .filter((p) => squash(p.name).length >= 2 && t.includes(squash(p.name)))
+              .sort((a, b) => b.name.length - a.name.length)[0]
+          : undefined;
+        const date = dateIn(trip, text),
+          time = timeIn(text);
+        if (place && date && time) ops.push({ action: `ADD|${date}|${time}|60|${place.id}`, reason });
+        continue;
+      }
+      if (drop && !add) ops.push({ action: `DROP|${hit.e.id}`, reason });
+      else if (move) {
+        const date = dateIn(trip, text) || hit.date,
+          time = timeIn(text) || hit.e.time;
+        if (date !== hit.date || time !== hit.e.time) ops.push({ action: `SET|${hit.e.id}|${date}|${time}|`, reason });
+      }
+    }
+  // "항공편 박아줘 / 넣어줘": registered flights go in from the traveler's own flight data.
+  if (legs.length && /(항공|비행|flight|탑승|[a-z]{2}\s?\d{2,4})/i.test(message) && /(박|넣|추가|등록|표시|보이|반영)/.test(message)) {
+    const date = dateIn(trip, message);
+    const byNumber = legsIn(message);
+    const wantDep = /출발/.test(message) && !/도착/.test(message),
+      wantArr = /도착/.test(message) && !/출발/.test(message);
+    legs
+      .filter((l) => (byNumber.length ? byNumber.includes(l) : true))
+      .filter((l) => !date || l.date === date)
+      .filter((l) => (!wantDep || l.key.endsWith("-dep")) && (!wantArr || l.key.endsWith("-arr")))
+      .forEach(addLeg);
+  }
+  return { ops, legs };
+}
+
 export function applyItineraryChat(
   trip: Trip,
   data: unknown,
   today = localToday(),
   now = Date.now(),
+  message = "",
+  noOffer = false,
 ): ItineraryChatResult {
-  const ops = suggestionsOf(data);
+  const rescued = rescueOps(trip, data, message);
+  // FLIGHT commands are read by rescueOps; they are not words for the traveler.
+  const ops = [...suggestionsOf(data).filter((o) => !/^NOTE\|\s*FLIGHT\s*\|/i.test(o.action)), ...rescued.ops];
   let days: Day[] = trip.days.map((d) => ({ ...d, items: [...d.items] }));
-  const pool = new Map(readyPlaces(trip).map((p) => [p.id, p]));
-  const open = new Set(trip.days.filter((d) => d.date >= today).map((d) => d.date));
+  const pool = new Map(savedPlaces(trip).map((p) => [p.id, p]));
+  const open = new Set(trip.days.map((d) => d.date));
+  const outOfTrip = (date: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "") || open.has(date)) return false;
+    questions.push(
+      `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}은 이 여행 날짜(${trip.start} ~ ${trip.end}) 밖이라 넣을 칸이 없어요. 여행 정보에서 시작일이나 종료일을 그날까지 늘리면 바로 넣을 수 있어요.`,
+    );
+    return true;
+  };
   const changes: string[] = [];
   const skipped: string[] = [];
   let reply = "";
   const notes: string[] = [];
+  const questions: string[] = [];
   let seq = 0;
+  const touched: { date: string; time: string; id?: string }[] = [];
+  // Summaries say the part of the day (점심, 저녁…), not a clock time.
   const label = (date: string, time: string) =>
-    `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${time}`;
+    `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${partOfDay(time)}`;
   const dur = (v: string | undefined, fallback?: number) => {
     const n = Number(v);
     return Number.isInteger(n) && n >= 15 && n <= 600 ? n : fallback;
@@ -148,12 +378,16 @@ export function applyItineraryChat(
     ...(base.durationMinutes ? { durationMinutes: base.durationMinutes } : {}),
     ...(next.placeId ? { placeId: next.placeId } : {}),
     tag: inferActivity(next.name, next.category),
-    location: {
-      label: next.name,
-      query: next.query,
-      description: reason,
-      ...(next.placeId ? { placeId: next.placeId } : {}),
-    },
+    ...(next.query
+      ? {
+          location: {
+            label: next.name,
+            query: next.query,
+            description: reason,
+            ...(next.placeId ? { placeId: next.placeId } : {}),
+          },
+        }
+      : {}),
   });
   const target = (op: string, f: string[]) => {
     if (op === "SWAP") {
@@ -162,13 +396,36 @@ export function applyItineraryChat(
     }
     const name = cut(f[0], 80),
       query = cut(f[1], 300);
-    return name.length >= 2 && query.length >= 4 ? { name, query } : undefined;
+    // A name the traveler gave is enough; an address, when known, lets the map find it.
+    return name.length >= 1 ? { name, query: query.length >= 4 ? query : "" } : undefined;
   };
   for (const { action, reason } of ops) {
     const [kind, ...f] = action.split("|").map((v) => v.trim());
+    if (kind === "FLIGHT") {
+      const leg = rescued.legs.find((l) => l.key === f[0]);
+      if (!leg || outOfTrip(leg.date)) continue;
+      const day = days.find((d) => d.date === leg.date);
+      const code = leg.key.split("-")[0];
+      const twin = day?.items.find(
+        (e) => e.time === leg.time && (/항공|flight/i.test(e.name) || (code.length > 2 && squash(e.name).includes(squash(code)))),
+      );
+      if (!day || twin) {
+        if (twin) notes.push(`${label(leg.date, leg.time)} ${twin.name}은 이미 일정에 있어요.`);
+        continue;
+      }
+      insert(leg.date, {
+        id: `chat-flight-${leg.key}-${now.toString(36)}`,
+        time: leg.time,
+        name: leg.name,
+        tag: "transport",
+        ...(leg.query ? { location: { label: leg.name, query: leg.query, description: "등록한 항공권" } } : {}),
+      } as Entry);
+      changes.push(`${label(leg.date, leg.time)} ${leg.name} 넣음`);
+      continue;
+    }
     const op = kind.toUpperCase();
     if (op === "REPLY") {
-      reply = cut(f.join("|"), 600) || reason;
+      reply = cut(f.join("|").replace(/\|+\s*$/, ""), 600) || reason;
       continue;
     }
     if (op === "NOTE") {
@@ -177,27 +434,28 @@ export function applyItineraryChat(
     }
     if (op === "SET") {
       const [id, date, time, mins] = f;
+      if (outOfTrip(date)) continue;
       const at = locate(id || "");
-      const lock = at && lockReason(trip, at.date, at.entry);
-      if (!at || (lock && !at.entry.must) || !open.has(date) || !Number.isFinite(minutes(time))) {
-        skipped.push(lock ? `${at!.entry.name}: ${lock}` : action);
+      if (!at || !open.has(date) || !Number.isFinite(minutes(time))) {
+        skipped.push(action);
         continue;
       }
       const d = dur(mins);
       without(at.entry.id);
       insert(date, { ...at.entry, time, ...(d ? { durationMinutes: d } : {}) });
+      touched.push({ date, time, id: at.entry.id });
       changes.push(`${at.entry.name} ${label(at.date, at.entry.time)} → ${label(date, time)}`);
       continue;
     }
     if (op === "DROP" || op === "SWAP" || op === "SWAPNEW") {
       const at = locate(f[0] || "");
-      const lock = at && lockReason(trip, at.date, at.entry);
-      if (!at || lock) {
-        skipped.push(lock ? `${at!.entry.name}: ${lock}` : action);
+      if (!at) {
+        skipped.push(action);
         continue;
       }
       if (op === "DROP") {
         without(at.entry.id);
+        touched.push({ date: at.date, time: at.entry.time });
         changes.push(`${label(at.date, at.entry.time)} ${at.entry.name} 뺌`);
         continue;
       }
@@ -213,31 +471,148 @@ export function applyItineraryChat(
       );
       without(at.entry.id);
       insert(at.date, entry);
+      touched.push({ date: at.date, time: at.entry.time, id: entry.id });
       changes.push(`${label(at.date, at.entry.time)} ${at.entry.name} → ${next.name}`);
+      continue;
+    }
+    if (op === "ORDER") {
+      const [date, list, start, end] = f;
+      const day = days.find((d) => d.date === date);
+      const ids = [...new Set((list || "").split(/[,\s]+/).filter(Boolean))];
+      const items = ids.flatMap((id) => day?.items.filter((e) => e.id === id) || []);
+      if (!day || !open.has(date) || items.length < 2) {
+        skipped.push(action);
+        continue;
+      }
+      const a = minutes(start || ""),
+        b = minutes(end || "");
+      let times: number[];
+      if (Number.isFinite(a) && Number.isFinite(b) && b > a) {
+        const step = (b - a) / (items.length - 1);
+        times = items.map((_, i) => (i === items.length - 1 ? b : Math.round((a + step * i) / 5) * 5));
+      } else times = items.map((e) => minutes(e.time)).sort((x, y) => x - y);
+      // Stops the traveler did not mention keep their place and time. Whatever came before the
+      // named run stays before it: if a stated time would jump ahead of one, the run starts
+      // right after it instead (and we say so), never the other way round.
+      const sortedDay = [...day.items].sort((x, y) => x.time.localeCompare(y.time));
+      const firstPos = Math.min(...items.map((e) => sortedDay.findIndex((x) => x.id === e.id)));
+      const ahead = sortedDay.slice(0, firstPos).filter((e) => !ids.includes(e.id));
+      const floor = ahead.length ? Math.max(...ahead.map((e) => minutes(e.time)).filter(Number.isFinite)) + 5 : -1;
+      if (Number.isFinite(floor) && times[0] < floor) {
+        // Don't move the earlier stop on a guess: ask when it really happened.
+        const prev = ahead.reduce((m, e) => (minutes(e.time) > minutes(m.time) ? e : m));
+        const first = `${String(Math.floor(times[0] / 60)).padStart(2, "0")}:${String(times[0] % 60).padStart(2, "0")}`;
+        questions.push(
+          `말씀한 순서의 첫 시각(${first})이 그 앞 일정 "${prev.name}"(${prev.time})보다 일러요. ${prev.name}은 실제로 몇 시였어요? 알려 주시면 그 시각으로 당기고 말한 순서를 그대로 맞출게요.`,
+        );
+        continue;
+      }
+      for (let i = 1; i < times.length; i++) if (times[i] <= times[i - 1]) times[i] = times[i - 1] + 1;
+      const clockOf = (n: number) =>
+        `${String(Math.floor(Math.min(n, 1439) / 60)).padStart(2, "0")}:${String(Math.min(n, 1439) % 60).padStart(2, "0")}`;
+      const moved = items.map((e, i) => ({ ...e, time: clockOf(times[i]) }));
+      // The named stops become one run: unvisited stops caught inside it move after it.
+      const lo = times[0],
+        hi = times[times.length - 1];
+      let after = hi;
+      const outside = (day.items || [])
+        .filter(
+          (e) =>
+            !ids.includes(e.id) &&
+            !e.anchorKey &&
+            !e.visitedOn &&
+            !sideEffectLock(trip, date, e) &&
+            minutes(e.time) > lo &&
+            minutes(e.time) <= hi,
+        )
+        .sort((a, b) => a.time.localeCompare(b.time))
+        .map((e) => {
+          after = Math.min(23 * 60 + 55, after + 30);
+          changes.push(`${e.name} ${label(date, e.time)} → ${label(date, clockOf(after))} (말한 순서 뒤로)`);
+          return { ...e, time: clockOf(after) };
+        });
+      moved.push(...outside);
+      days = days.map((d) =>
+        d.date === date
+          ? {
+              ...d,
+              items: d.items
+                .map((e) => moved.find((m) => m.id === e.id) || e)
+                .sort((x, y) => x.time.localeCompare(y.time)),
+            }
+          : d,
+      );
+      changes.push(`${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} 순서: ${moved.map((e) => e.name).join(" → ")}`);
       continue;
     }
     if (op === "ADD" || op === "ADDNEW") {
       const [date, time, mins, ...rest] = f;
+      if (outOfTrip(date)) continue;
       const next = open.has(date) && Number.isFinite(minutes(time)) ? target(op === "ADD" ? "SWAP" : "SWAPNEW", rest) : undefined;
       if (!next) {
         skipped.push(action);
         continue;
       }
-      insert(
-        date,
-        placeEntry(
-          { id: `chat-${now.toString(36)}-${seq++}`, time, durationMinutes: dur(mins, 60) },
-          next,
-          reason || "대화에서 추가한 장소예요.",
-        ),
+      // Asked twice? The stop is already there: move it instead of adding a copy.
+      const twin = days
+        .find((d) => d.date === date)
+        ?.items.find(
+          (e) =>
+            (next.placeId && (e.placeId || e.location?.placeId) === next.placeId) ||
+            sameName(e.name, next.name),
+        );
+      if (twin) {
+        if (twin.time !== time) {
+          const before = twin.time;
+          days = days.map((d) =>
+            d.date === date
+              ? {
+                  ...d,
+                  items: d.items
+                    .map((e) => (e.id === twin.id ? { ...e, time } : e))
+                    .sort((a, b) => a.time.localeCompare(b.time)),
+                }
+              : d,
+          );
+          touched.push({ date, time, id: twin.id });
+          changes.push(`${twin.name} ${label(date, before)} → ${label(date, time)}`);
+        }
+        continue;
+      }
+      const added = placeEntry(
+        { id: `chat-${now.toString(36)}-${seq++}`, time, durationMinutes: dur(mins, 60) },
+        next,
+        reason || "대화에서 추가한 장소예요.",
       );
+      insert(date, added);
+      touched.push({ date, time, id: added.id });
       changes.push(`${label(date, time)} ${next.name} 추가`);
       continue;
     }
     skipped.push(action);
   }
-  reply = finalReply(reply, notes, changes, skipped);
-  return { days, reply, changes, skipped };
+  // No REPLY from the AI: its own reasons say what it did better than a stock sentence.
+  if (!reply && changes.length) {
+    const said = [...new Set((Array.isArray((data as { suggestions?: unknown })?.suggestions) ? ((data as { suggestions: { reason?: unknown }[] }).suggestions) : [])
+      .map((x) => (x && typeof x.reason === "string" ? x.reason.trim() : ""))
+      .filter(Boolean))];
+    reply = cut(said.slice(0, 3).join(" "), 400);
+  }
+  reply = questions.length
+    ? [...(changes.length ? [reply || "일부는 바꿨어요."] : []), ...questions].join(" ")
+    : finalReply(reply, notes, changes, skipped);
+  let offer: ReflowOffer | undefined;
+  if (!questions.length && touched.length && !noOffer) {
+    const first = [...touched].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+    const keep = touched.filter((t) => t.date === first.date && t.id).map((t) => t.id!);
+    const candidate = { date: first.date, after: first.time, keep };
+    const n = reflowCandidates(trip, days, candidate).length;
+    if (n >= 2) {
+      offer = candidate;
+      reply += `\n\n그다음 일정 ${n}곳도 동선 순서대로 다시 배치할까요? 예약이나 고정된 약속은 그대로 둬요.`;
+    }
+  }
+  return { days, reply, changes, skipped, ...(offer ? { offer } : {}) };
 }
 
 export async function askItineraryChat(
@@ -248,10 +623,103 @@ export async function askItineraryChat(
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
 ) {
-  const data = await postChat(
-    buildItineraryChatRequest(trip, message, history, focusDate),
-    signal,
-    fetcher,
-  );
-  return applyItineraryChat(trip, data);
+  const offer = pendingOffer(history);
+  if (offer && NO.test(message))
+    return { days: trip.days, reply: "알겠어요, 나머지 일정은 그대로 둘게요.", changes: [], skipped: [] };
+  if (offer && (YES.test(message) || /재배치|동선/.test(message))) return reflowDay(trip, offer, signal, fetcher);
+  const body = buildItineraryChatRequest(trip, message, history, focusDate);
+  let data = await postChat(body, signal, fetcher);
+  let result = applyItineraryChat(trip, data, localToday(), Date.now(), message);
+  // The AI sometimes writes the change as a sentence. Ask once more for exactly those changes as commands.
+  // (Sentences the app could act on itself still count: a retry usually gets the rest right too.)
+  const prose = onlyProse(data);
+  if (prose.length) {
+    const retry = await postChat(
+      {
+        ...body,
+        request:
+          body.request +
+          "\nYOUR PREVIOUS ANSWER wrote these changes as sentences, so nothing happened: " +
+          JSON.stringify(prose.slice(0, 6)) +
+          "\nReturn exactly those changes again, each as ONE pipe command in `action` (ADD/ADDNEW/SET/DROP/SWAP/ORDER/FLIGHT), plus one REPLY. No sentences in `action`.",
+      },
+      signal,
+      fetcher,
+    ).catch(() => undefined);
+    if (retry) {
+      const second = applyItineraryChat(trip, retry, localToday(), Date.now(), message);
+      if (second.changes.length && second.changes.length >= result.changes.length) {
+        data = retry;
+        result = second;
+      }
+    }
+  }
+  return result;
+}
+
+/** Re-sequence the later stops of one day along the route, keeping their time slots. */
+async function reflowDay(
+  trip: Trip,
+  offer: ReflowOffer,
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+): Promise<ItineraryChatResult> {
+  const stops = reflowCandidates(trip, trip.days, offer);
+  if (stops.length < 2)
+    return { days: trip.days, reply: "다시 배치할 일정이 없어요. 남은 곳은 예약이나 고정 일정이에요.", changes: [], skipped: [] };
+  const day = trip.days.find((d) => d.date === offer.date)!;
+  const before = day.items.filter((e) => e.time <= offer.after && !stops.includes(e)).pop();
+  const ask =
+    `Re-sequence ONLY these stops of ${offer.date} into the most efficient route (least walking/transit back and forth), ` +
+    `starting from ${before ? `"${before.name}" (${before.location?.query || ""}) at ${before.time}` : "the hotel"}: ` +
+    JSON.stringify(stops.map((e) => ({ entryId: e.id, name: e.name, address: e.location?.query, time: e.time }))) +
+    `. Also respect time of day and opening hours (cafés/brunch earlier, bars in the evening). Every other stop stays exactly as it is. ` +
+    `Answer with ONE command ORDER|${offer.date}|<all ${stops.length} entryIds in the new order> (no start/end: they reuse the same time slots) and one REPLY in Korean saying the new order briefly.`;
+  const data = await postChat(buildItineraryChatRequest(trip, ask, [], offer.date), signal, fetcher);
+  const r = applyItineraryChat(trip, data, localToday(), Date.now(), "", true);
+  if (!r.changes.length)
+    return { ...r, reply: r.reply || "동선 순서를 정하지 못했어요. 다시 말해 주시면 한 번 더 해 볼게요." };
+  return r;
+}
+
+/** Suggested time for a stop added on the spot: right after the day's last stop, or now on today. */
+export function quickAddTime(day: Day, now = new Date(), today = localToday()) {
+  const last = day.items.reduce((m, e) => Math.max(m, minutes(e.time) || 0), -1);
+  const current = day.date === today ? now.getHours() * 60 + now.getMinutes() : -1;
+  let t = Math.max(last >= 0 ? last + 30 : 10 * 60, current);
+  t = Math.min(23 * 60 + 55, Math.ceil(t / 5) * 5);
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
+/** A place found while travelling, added straight to a day (no AI, no rules). */
+export function addQuickEntry(
+  trip: Trip,
+  date: string,
+  input: { name: string; time: string; address?: string; note?: string },
+  now = Date.now(),
+): { days: Day[]; error: string } {
+  const name = input.name.trim().slice(0, 80);
+  const address = (input.address || "").trim().slice(0, 300);
+  if (name.length < 1) return { days: trip.days, error: "장소 이름을 적어 주세요." };
+  if (!Number.isFinite(minutes(input.time)))
+    return { days: trip.days, error: "시간을 09:30처럼 적어 주세요." };
+  if (!trip.days.some((d) => d.date === date))
+    return { days: trip.days, error: "여행 날짜를 다시 골라 주세요." };
+  const entry: Entry = {
+    id: `quick-${now.toString(36)}`,
+    time: input.time,
+    name,
+    tag: inferActivity(name),
+    ...(address
+      ? { location: { label: name, query: address, description: (input.note || "").trim().slice(0, 200) } }
+      : {}),
+  };
+  return {
+    days: trip.days.map((d) =>
+      d.date === date
+        ? { ...d, items: [...d.items, entry].sort((a, b) => a.time.localeCompare(b.time)) }
+        : d,
+    ),
+    error: "",
+  };
 }

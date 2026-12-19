@@ -5,7 +5,8 @@ import {
 } from "./replanning";
 import { setVisit } from "./visits";
 import { applyManualEdit, applyChatDays, editSnapshot } from "./manualEditing";
-import type { Day } from "./data";
+import type { EditOptions } from "./manualEditing";
+import type { Day, Entry } from "./data";
 import { saveJournal, deleteJournal, validJournalEntry } from "./journal";
 import {
   savePlanning,
@@ -61,9 +62,14 @@ type Result = {
   candidateId?: string;
 };
 type Store = {
-  applyManualEdit: (tripId: string, days: Day[], snapshot: string) => Result;
+  applyManualEdit: (
+    tripId: string,
+    days: Day[],
+    snapshot: string,
+    options?: EditOptions,
+  ) => Result;
   undoManualEdit: (tripId: string) => Result;
-  applyChatDays: (tripId: string, days: Day[], snapshot: string) => Result;
+  applyChatDays: (tripId: string, days: Day[], snapshot: string, returned?: Entry[]) => Result;
   canUndoManualEdit: (tripId: string) => boolean;
   saveJournal: (
     tripId: string,
@@ -334,7 +340,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const editUndo = useRef<
     Record<
       string,
-      { before: Day[]; beforeHistory?: Trip["replanHistory"]; after: string }
+      {
+        before: Day[];
+        beforeHistory?: Trip["replanHistory"];
+        beforePlanning?: Trip["planning"];
+        beforeCandidates?: Pick<Trip, "candidates" | "importedPlaces">;
+        after: string;
+      }
     >
   >({});
   const queue = useRef(Promise.resolve());
@@ -377,7 +389,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         (id) => !current.current.some((t) => t.id === id && !t.deletedAt),
       )
     )
-      return { ok: false, message: "삭제할 챕터를 다시 선택해 주세요." };
+      return { ok: false, message: "삭제할 여행을 다시 선택해 주세요." };
     const deletedAt = new Date().toISOString();
     update(
       current.current.map((t) =>
@@ -386,7 +398,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     );
     return {
       ok: true,
-      message: `${selected.size}개 챕터를 삭제했어요. ‘삭제한 챕터’에서 복원할 수 있어요.`,
+      message: `${selected.size}개 여행을 삭제했어요. ‘삭제한 여행’에서 복원할 수 있어요.`,
     };
   }
   const value: Store = {
@@ -410,26 +422,30 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       return { ok: r.ok, message: r.message };
     },
     canUndoManualEdit: (id) => !!editUndo.current[id],
-    applyManualEdit: (id, days, snapshot) => {
+    applyManualEdit: (id, days, snapshot, options) => {
       const before = current.current.find((t) => t.id === id);
-      const result = applyManualEdit(current.current, id, days, snapshot);
+      const result = applyManualEdit(current.current, id, days, snapshot, options);
       if (result.ok && before) {
         editUndo.current[id] = {
           before: before.days,
           beforeHistory: before.replanHistory,
+          beforePlanning: before.planning,
           after: editSnapshot(result.trips.find((t) => t.id === id)!),
         };
         update(result.trips);
       }
       return { ok: result.ok, message: result.message };
     },
-    applyChatDays: (id, days, snapshot) => {
+    applyChatDays: (id, days, snapshot, returned) => {
       const before = current.current.find((t) => t.id === id);
-      const result = applyChatDays(current.current, id, days, snapshot);
+      const result = applyChatDays(current.current, id, days, snapshot, returned);
       if (result.ok && before) {
         editUndo.current[id] = {
           before: before.days,
           beforeHistory: before.replanHistory,
+          ...(returned?.length
+            ? { beforeCandidates: { candidates: before.candidates, importedPlaces: before.importedPlaces } }
+            : {}),
           after: editSnapshot(result.trips.find((t) => t.id === id)!),
         };
         update(result.trips);
@@ -451,6 +467,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
                 ...t,
                 days: undo.before,
                 replanHistory: undo.beforeHistory,
+                ...(undo.beforePlanning ? { planning: undo.beforePlanning } : {}),
+                ...(undo.beforeCandidates || {}),
                 planDraft: undefined,
               }
             : t,
@@ -480,13 +498,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     deleteTrips: trash,
     restoreTrip: (id) => {
       if (!current.current.some((t) => t.id === id && t.deletedAt))
-        return { ok: false, message: "복원할 챕터를 찾을 수 없어요." };
+        return { ok: false, message: "복원할 여행을 찾을 수 없어요." };
       update(
         current.current.map((t) =>
           t.id === id ? { ...t, deletedAt: undefined } : t,
         ),
       );
-      return { ok: true, message: "챕터를 복원했어요." };
+      return { ok: true, message: "여행을 복원했어요." };
     },
     savePlanning: (id, c) => {
       const r = savePlanning(current.current, id, c);

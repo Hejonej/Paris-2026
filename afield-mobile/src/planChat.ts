@@ -4,6 +4,7 @@
 // rows they touch are marked `edited` (the traveler asked for them, so the strict generator
 // checks such as "meals only in the lunch slot" do not apply to them).
 import type { Trip } from "./data";
+import { partOfDay } from "./timeOfDay";
 import type { PlanDraft, PlanRow } from "./planner";
 import { readyPlaces, minutes } from "./planner";
 import { inferActivity } from "./activities";
@@ -13,6 +14,8 @@ export type ChatTurn = {
   role: "user" | "assistant";
   text: string;
   changes?: string[];
+  /** The app offered to re-sequence the rest of that day; the next yes/no answers it. */
+  offer?: { date: string; after: string; keep: string[] };
 };
 export type ChatResult = {
   draft: PlanDraft;
@@ -97,10 +100,11 @@ export function buildChatRequest(
       ].sort((a, b) => a.time.localeCompare(b.time)),
     }));
   const request = [
+    "CHAT MODE. These chat instructions replace your default engine rules (Suggested Changes, the type field): do what the traveler explicitly asks, using the operations below. The proposal JSON is the only source of truth.",
     "You are Afield's travel planning chat. The traveler is reviewing a PROPOSED itinerary and asks, in Korean, for small targeted changes.",
     "Change ONLY what the message asks for; everything else stays exactly as proposed. Never regenerate the whole plan.",
     "Return JSON {\"suggestions\":[...]} where every suggestion has a pipe-separated `action` string (one operation each) and a short Korean `reason`:",
-    "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do> (exactly one, always)",
+    "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do; name the part of the day (아침/점심/오후/저녁/밤), not clock times, except for bookings, flights and hotel check-in/out> (exactly one, always)",
     "SET|rowId|YYYY-MM-DD|HH:MM|minutes  (move/resize a proposal row or an editable meal/rest slot)",
     "SWAP|rowId|placeId  (replace a row or editable meal/rest slot with a SAVED place from `places`, same time)",
     "SWAPNEW|rowId|place name|full street address  (replace with a REAL place you found with web search; only when no saved place fits)",
@@ -109,8 +113,10 @@ export function buildChatRequest(
     "DROP|rowId  (remove a proposal row or an editable meal/rest slot)",
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones close to the day's hotel/previous stop, and give their real address in the trip's city. Never DROP or SWAP away a must place (you may move it). Flights, hotel check-in/out, fixed reservations and fixedExisting items cannot change; plan around them (e.g. a meal after hotel check-in starts after that time). Keep times in local time, avoid overlaps, leave travel time between stops. Use rowId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
-    "Earlier conversation (data): " + JSON.stringify(history.slice(-6).map((t) => ({ role: t.role, text: t.text.slice(0, 400) }))),
+    "Earlier conversation (context only; the app's earlier replies may be outdated, so check the JSON instead of repeating them): " +
+      JSON.stringify(history.slice(-6).map((t) => (t.role === "user" ? { traveler: t.text.slice(0, 400) } : { app: t.text.slice(0, 200) }))),
     "Traveler message: " + message.slice(0, 1000),
+    "ANSWER FORMAT (strict): `action` holds ONLY one pipe command from the list above, never a sentence (a sentence changes nothing). A new activity that is not a saved place (a run, a walk, a market) is ADDNEW with a short name and the address or area. Always end with one REPLY|<Korean answer>.",
   ].join("\n");
   return {
     trip: {
@@ -138,10 +144,18 @@ export function buildChatRequest(
   };
 }
 
+/** Prose the AI wrote where a command belonged (nothing but REPLY/sentences): worth one retry. */
+export function onlyProse(data: unknown) {
+  const ops = suggestionsOf(data);
+  const real = ops.filter((o) => !/^(REPLY|NOTE)\|/i.test(o.action));
+  const prose = ops.filter((o) => /^NOTE\|/i.test(o.action)).map((o) => o.action.slice(5));
+  return real.length ? [] : prose;
+}
+
 export function suggestionsOf(data: unknown): { action: string; reason: string }[] {
   const list = (data as { suggestions?: unknown })?.suggestions;
   if (!Array.isArray(list)) throw Error("AI 응답을 이해하지 못했어요. 다시 말해 주세요.");
-  const ops = /(REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP)\s*\|/i;
+  const ops = /(REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER)\s*\|/i;
   return list.slice(0, 40).flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const s = item as Record<string, unknown>;
@@ -177,7 +191,7 @@ export function applyChatEdits(
   let seq = 0;
   const newId = () => `chat-${now.toString(36)}-${seq++}`;
   const label = (r: { date: string; time: string }) =>
-    `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${r.time}`;
+    `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${partOfDay(r.time)}`;
   const validTime = (t: string) => Number.isFinite(minutes(t));
   const dur = (v: string | undefined, fallback: number) => {
     const n = Number(v);
@@ -393,6 +407,8 @@ export function finalReply(reply: string, notes: string[], changes: string[], sk
       : "바꿀 부분을 찾지 못했어요. 날짜와 원하는 걸 조금 더 알려 주세요.";
   if (!changes.length && skipped.length)
     text += ` (AI가 낸 수정 ${skipped.length}개는 일정에 맞지 않아 적용하지 못했어요. 다르게 말해 주시면 다시 해 볼게요.)`;
+  else if (!changes.length && !reply)
+    text += " (AI가 일정을 바꾸는 명령을 보내지 않아 아무것도 바뀌지 않았어요. 장소 이름이나 주소를 함께 말해 주시거나, 일정 탭 아래 + 버튼으로 바로 넣을 수 있어요.)";
   return text;
 }
 
@@ -407,11 +423,20 @@ export async function postChat(
   signal?.addEventListener("abort", abort);
   const timer = setTimeout(abort, 120000);
   try {
-    const response = await fetcher(PLAN_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: controller.signal,
+    const send = () =>
+      fetcher(PLAN_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    // Phone networks drop now and then (cafés, moving between cells): try once more before giving up.
+    const response = await send().catch(async (e) => {
+      if (controller.signal.aborted) throw e;
+      await new Promise((r) => setTimeout(r, 1500));
+      return send().catch(() => {
+        throw Error("인터넷 연결이 잠깐 끊겼어요. 연결을 확인하고 다시 보내 주세요. 일정은 그대로예요.");
+      });
     });
     if (!response.ok)
       throw Error("AI가 지금 응답하지 않아요. 잠시 후 다시 말해 주세요. 일정은 그대로예요.");

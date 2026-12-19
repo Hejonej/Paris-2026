@@ -1,9 +1,10 @@
-import { guessTripCity, multiCity } from "../../tripCity";
+import { guessTripCity, multiCity, suggestTrip } from "../../tripCity";
 import React, { useEffect, useRef, useState } from "react";
 import { View, Text, Pressable, Linking, ActivityIndicator } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Page, Action, Field } from "../../ui";
 import { ui } from "../../theme";
+import { localToday } from "../../planner";
 import { useInbox } from "../../inboxStore";
 import { useTrips } from "../../store";
 import { itemStatus, pendingCandidates } from "../../inbox";
@@ -53,6 +54,20 @@ export default function InboxItemScreen() {
       return next;
     });
   }, [pendingKey]);
+  // Save to the trip whose city this post names (decided 12-19: no extra choice when it's clear).
+  const autoTarget = useRef("");
+  useEffect(() => {
+    if (!item || autoTarget.current === item.id) return;
+    autoTarget.current = item.id;
+    const guess = suggestTrip(
+      live,
+      localToday(),
+      item.post.name,
+      item.post.caption,
+      item.post.capture?.screenText,
+    );
+    setTarget(guess || "library");
+  }, [item?.id, live.length]);
   if (!item)
     return (
       <Page>
