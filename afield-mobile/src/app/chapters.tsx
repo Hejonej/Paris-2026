@@ -121,6 +121,18 @@ export default function Chapters() {
             <Ionicons name="chevron-forward" size={18} color={ui.muted} />
           </Pressable>
         )}
+        {!editing && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="저장한 곳 챕터별로 모아보기"
+            onPress={() => router.push("/places")}
+            style={({ pressed }) => [styles.summary, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Ionicons name="book-outline" size={20} color={ui.accent} />
+            <Text style={styles.summaryText}>저장한 곳 모아보기 · 식사 · 빵 · 카페 · 쇼핑 · 관광</Text>
+            <Ionicons name="chevron-forward" size={18} color={ui.muted} />
+          </Pressable>
+        )}
         <View style={styles.summary}>
           <Ionicons name="compass-outline" size={20} color={ui.accent} />
           <Text style={styles.summaryText}>

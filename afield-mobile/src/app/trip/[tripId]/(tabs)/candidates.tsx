@@ -229,6 +229,18 @@ export default function Candidates() {
             onChangeText={setQuery}
             clearButtonMode="while-editing"
           />
+          {tab === "places" && list.length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="저장한 곳 챕터별로 보기"
+              onPress={() => router.push({ pathname: "/places", params: { trip: tripId } })}
+              style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, marginBottom: 8 }}
+            >
+              <Ionicons name="book-outline" size={18} color={ui.ink} />
+              <Text style={{ flex: 1, fontSize: 15, color: ui.ink }}>챕터별로 보기 · 식사 · 빵 · 카페 · 관광</Text>
+              <Ionicons name="chevron-forward" size={16} color={ui.muted} />
+            </Pressable>
+          )}
           {tab === "places" && findDuplicates(trip).length > 0 && (
             <Pressable
               accessibilityRole="button"

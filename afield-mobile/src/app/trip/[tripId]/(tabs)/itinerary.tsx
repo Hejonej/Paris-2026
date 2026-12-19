@@ -41,6 +41,7 @@ import {
   entryLocation,
   entryDescription,
   currentRouteNote,
+  entryNote,
   navigationUrl,
   directionsUrl,
   legKey,
@@ -67,6 +68,7 @@ export default function Itinerary() {
     );
   const { pendingPosts } = inspirationProgress(trip);
   const [selection, setSelection] = useState(date || "");
+  const [openNotes, setOpenNotes] = useState<Set<string>>(() => new Set());
   const [expandedReasons, setExpandedReasons] = useState<Set<string>>(
     new Set(),
   );
@@ -606,6 +608,7 @@ export default function Itinerary() {
               !!nextStop?.suggestion &&
               nextStop.suggestion.basis === "previous" &&
               nextStop.suggestion.linkedEntryId === item.id;
+            const note = entryNote(item, trip);
             const route =
               nextStop &&
               !sameStart &&
@@ -782,6 +785,47 @@ export default function Itinerary() {
                       >
                         대중교통 시간 확인 필요 · 임시 배치
                       </Text>
+                    )}
+                    {!!note && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${placeText(item.name)} 내 메모: ${note}`}
+                        accessibilityState={{ expanded: openNotes.has(item.id) }}
+                        onPress={() =>
+                          setOpenNotes((old) => {
+                            const next = new Set(old);
+                            next.has(item.id)
+                              ? next.delete(item.id)
+                              : next.add(item.id);
+                            return next;
+                          })
+                        }
+                        style={{
+                          flexDirection: "row",
+                          gap: 6,
+                          alignItems: "flex-start",
+                          paddingVertical: 4,
+                          marginTop: 2,
+                        }}
+                      >
+                        <Ionicons
+                          name="create-outline"
+                          size={15}
+                          color={ui.accent}
+                          style={{ marginTop: 2 }}
+                        />
+                        <Text
+                          style={{
+                            flex: 1,
+                            fontSize: 14,
+                            lineHeight: 20,
+                            color: ui.ink,
+                          }}
+                          numberOfLines={openNotes.has(item.id) ? undefined : 3}
+                        >
+                          {note}
+                        </Text>
+                      </Pressable>
                     )}
                     {!!entryDescription(
                       stop.suggestion ? stop.entry : item,
