@@ -792,6 +792,7 @@ test("an imported candidate requires explicit location confirmation before sched
     ).length,
     0,
   );
+  await act(async () => tapText(detail, "검색에 없으면 주소 직접 입력"));
   await act(async () =>
     detail.tree.root
       .findAllByType("TextInput")
@@ -1267,8 +1268,10 @@ test("manual place entry goes directly to location confirmation without silently
     harness({ tripId: "paris", placeId: p.id }, h.raw),
     "src/app/trip/[tripId]/place/[placeId].tsx",
   );
-  assert.ok(words(detail.tree).includes("Google Maps에서 주소 확인"));
+  // In-app search comes first; typing an address is the fallback behind a link.
+  assert.ok(words(detail.tree).includes("이름으로 주소 검색"));
   assert.equal(words(detail.tree).includes("언제 방문할까요?"), false);
+  await act(async () => tapText(detail, "검색에 없으면 주소 직접 입력"));
   await act(async () =>
     detail.tree.root
       .findAllByType("TextInput")
@@ -1665,14 +1668,6 @@ test("in-app place search fills the selected address without creating a timed vi
   const detail = await mountScreen(
     h,
     "src/app/trip/[tripId]/place/[placeId].tsx",
-  );
-  await act(async () =>
-    detail.tree.root
-      .findAll(
-        (n) =>
-          n.type === "Text" && n.children.includes("다른 방법으로 주소 검색"),
-      )[0]
-      .parent.props.onPress(),
   );
   await act(async () =>
     detail.tree.root
@@ -2140,13 +2135,13 @@ test("a non-Paris day offers saved places and manual add rather than an empty Pa
       .findAllByType("TextInput")
       .find((n) => n.props.accessibilityLabel === label);
   await act(async () =>
-    field("추가할 장소 이름").props.onChangeText("Test Tokyo Shop"),
+    field("장소 검색어").props.onChangeText("Test Tokyo Shop"),
   );
   await act(async () =>
     field("추가할 장소 주소").props.onChangeText("Confirmed Street, Tokyo"),
   );
   const before = JSON.stringify(view.store.trips[0].days);
-  await act(async () => tapText(view, "확인한 주소로 저장하고 계속"));
+  await act(async () => tapText(view, "이 주소로 저장하고 계속"));
   assert.equal(h.navigation.at(-1).params.addToDay, "1");
   assert.equal(h.navigation.at(-1).params.date, source[0].start);
   assert.equal(JSON.stringify(view.store.trips[0].days), before);
@@ -2190,6 +2185,7 @@ test("adding an unverified saved place to a day confirms its address before open
       .some((n) => n.props.accessibilityLabel === "일정 시간"),
     false,
   );
+  await act(async () => tapText(view, "검색에 없으면 주소 직접 입력"));
   await act(async () =>
     view.tree.root
       .findAllByType("TextInput")
@@ -3022,6 +3018,7 @@ test("an imported place gets a pre-filled, editable memo under its name", async 
     view.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "장소 메모")[0];
   assert.equal(field().props.value, "정원 보이는 자리 추천");
   await act(async () => field().props.onChangeText("친구 추천 · 정원 쪽 자리"));
+  await press("검색에 없으면 주소 직접 입력");
   const address = view.tree.root.findAll(
     (n) => n.type === "TextInput" && n.props.accessibilityLabel === "확인할 지도 검색어",
   )[0];

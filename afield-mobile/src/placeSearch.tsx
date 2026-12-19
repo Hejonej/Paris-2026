@@ -183,18 +183,15 @@ export function PlaceSearch({
         disabled={busy || !query.trim()}
         onPress={search}
       />
-      <P>
-        이름과 여행 도시만 검색 서비스에 보내요. 결과를 선택하면 이름과 주소가
-        자동으로 채워져요.
-      </P>
+      <P>결과를 누르면 이름과 주소가 바로 채워져요.</P>
       {!!message && (
         <Text accessibilityRole="alert" style={s.p}>
           {message}
         </Text>
       )}
       <Action
-        title="직접 확인: Google Maps 열기 ↗"
-        secondary
+        title="Google Maps에서 보기 ↗"
+        tone="link"
         onPress={() => {
           Linking.openURL(
             "https://www.google.com/maps/search/?api=1&query=" +
@@ -202,10 +199,6 @@ export function PlaceSearch({
           ).catch(() => setMessage("지도를 열지 못했어요."));
         }}
       />
-      <P>
-        외부 지도에서 본 장소는 자동으로 전달되지 않아요. 검색이 안 되면 Google
-        Maps의 주소를 복사해 아래 주소 칸에 붙여넣어 주세요.
-      </P>
     </View>
   );
 }
