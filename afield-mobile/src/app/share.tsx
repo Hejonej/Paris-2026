@@ -40,13 +40,13 @@ export default function ShareReceived() {
       <Text accessibilityRole="alert" style={{ fontSize: 20, fontWeight: "700", color: result.ok ? ui.ink : ui.danger }}>
         {result.ok ? "보관함에 저장했어요" : "저장하지 못했어요"}
       </Text>
-      <Text style={{ fontSize: 15, color: ui.ink, marginTop: 8, lineHeight: 22 }}>{result.message}</Text>
+      <Text style={{ fontSize: 16, color: ui.ink, marginTop: 8, lineHeight: 22 }}>{result.message}</Text>
       {!!item && (
-        <Text numberOfLines={2} style={{ fontSize: 13, color: ui.muted, marginTop: 6 }}>
+        <Text numberOfLines={2} style={{ fontSize: 16, color: ui.muted, marginTop: 6 }}>
           {item.post.name}
         </Text>
       )}
-      <Text style={{ fontSize: 13, color: ui.muted, marginTop: 14, lineHeight: 19 }}>
+      <Text style={{ fontSize: 16, color: ui.muted, marginTop: 14, lineHeight: 22 }}>
         일정은 나중에 정해도 돼요. 보던 앱으로 돌아가려면 화면 왼쪽 위의 ◀ 앱 이름을 누르세요.
       </Text>
       {result.ok && item && (

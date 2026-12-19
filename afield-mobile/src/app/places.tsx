@@ -70,7 +70,7 @@ export default function PlaceBook() {
 
   return (
     <Page resetKey={`${scope}:${chapter}`}>
-      <Text style={{ fontSize: 13, color: ui.muted, lineHeight: 19, marginBottom: 10 }}>
+      <Text style={{ fontSize: 16, color: ui.muted, lineHeight: 22, marginBottom: 10 }}>
         저장한 장소를 챕터별로 모았어요. 한 곳이 여러 챕터에 들어갈 수 있고, 장소를 눌러 챕터를 바꾸거나 일정에 넣을 수 있어요.
       </Text>
       {scopes.length > 2 && (
@@ -118,16 +118,16 @@ export default function PlaceBook() {
         </Text>
       )}
       {!!message && (
-        <Text accessibilityLiveRegion="polite" style={{ fontSize: 14, color: ui.ink, marginBottom: 8 }}>
+        <Text accessibilityLiveRegion="polite" style={{ fontSize: 16, color: ui.ink, marginBottom: 8 }}>
           {message}
         </Text>
       )}
 
       {!chapter && (
         <View style={{ marginBottom: 18 }}>
-          <Text style={{ fontSize: 13, fontWeight: "700", color: ui.muted, marginBottom: 4 }}>목차</Text>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: ui.muted, marginBottom: 4 }}>목차</Text>
           {!sections.length && (
-            <Text style={{ fontSize: 14, color: ui.muted, lineHeight: 21 }}>
+            <Text style={{ fontSize: 16, color: ui.muted, lineHeight: 22 }}>
               {query ? "찾는 장소가 없어요." : "아직 저장한 장소가 없어요. 보관함이나 여행의 가고 싶은 곳에 저장하면 여기에 모여요."}
             </Text>
           )}
@@ -149,11 +149,11 @@ export default function PlaceBook() {
                 opacity: pressed ? 0.6 : 1,
               })}
             >
-              <Text style={{ width: 26, fontSize: 14, color: ui.muted }}>{i + 1}</Text>
-              <Text style={{ flex: 1, fontSize: 15, color: ui.ink }}>
-                {c.label} <Text style={{ fontSize: 12, color: ui.muted }}>{c.hint}</Text>
+              <Text style={{ width: 26, fontSize: 16, color: ui.muted }}>{i + 1}</Text>
+              <Text style={{ flex: 1, fontSize: 16, color: ui.ink }}>
+                {c.label} <Text style={{ fontSize: 16, color: ui.muted }}>{c.hint}</Text>
               </Text>
-              <Text style={{ fontSize: 14, color: ui.muted, marginRight: 4 }}>{c.entries.length}</Text>
+              <Text style={{ fontSize: 16, color: ui.muted, marginRight: 4 }}>{c.entries.length}</Text>
               <Ionicons name="chevron-forward" size={16} color={ui.muted} />
             </Pressable>
           ))}
@@ -175,7 +175,7 @@ export default function PlaceBook() {
         <View key={c.id} style={{ marginBottom: 22 }}>
           <View style={{ flexDirection: "row", alignItems: "baseline", borderBottomWidth: 2, borderBottomColor: ui.ink, paddingBottom: 6 }}>
             <Text style={{ flex: 1, fontSize: 19, fontWeight: "700", color: ui.ink }}>
-              {c.label} <Text style={{ fontSize: 14, fontWeight: "400", color: ui.muted }}>{c.entries.length}곳</Text>
+              {c.label} <Text style={{ fontSize: 16, fontWeight: "400", color: ui.muted }}>{c.entries.length}곳</Text>
             </Text>
             {c.id !== "etc" && (
               <Pressable
@@ -187,7 +187,7 @@ export default function PlaceBook() {
                   setMessage("");
                 }}
               >
-                <Text style={{ fontSize: 14, color: ui.accent }}>{adding === c.id ? "닫기" : "＋ 추가"}</Text>
+                <Text style={{ fontSize: 16, color: ui.accent }}>{adding === c.id ? "닫기" : "＋ 추가"}</Text>
               </Pressable>
             )}
           </View>
@@ -234,24 +234,24 @@ export default function PlaceBook() {
                   <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
                     <Text style={{ flex: 1, fontSize: 16, fontWeight: "600", color: ui.ink }}>{e.name}</Text>
                     {!city && !!cityOf(e) && (
-                      <Text style={{ fontSize: 12, fontWeight: "600", color: ui.blue, backgroundColor: ui.blueSoft, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: "hidden" }}>
+                      <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue, backgroundColor: ui.blueSoft, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: "hidden" }}>
                         {cityName(cityOf(e))}
                       </Text>
                     )}
                     {dates.length > 0 && (
-                      <Text style={{ fontSize: 12, color: ui.accent }}>일정 {dates.map((d) => dateLabel(d)).join(", ")}</Text>
+                      <Text style={{ fontSize: 16, color: ui.accent }}>일정 {dates.map((d) => dateLabel(d)).join(", ")}</Text>
                     )}
                   </View>
                   {!!where.length && (
-                    <Text style={{ fontSize: 12, color: ui.muted, marginTop: 2 }}>{where.join(" · ")}</Text>
+                    <Text style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>{where.join(" · ")}</Text>
                   )}
                   {!!e.note && (
-                    <Text style={{ fontSize: 14, color: ui.ink, lineHeight: 20, marginTop: 4 }} numberOfLines={expanded ? undefined : 3}>
+                    <Text style={{ fontSize: 16, color: ui.ink, lineHeight: 22, marginTop: 4 }} numberOfLines={expanded ? undefined : 3}>
                       {e.note}
                     </Text>
                   )}
                   {!!others.length && (
-                    <Text style={{ fontSize: 12, color: ui.muted, marginTop: 4 }}>함께 있는 챕터 · {others.join(", ")}</Text>
+                    <Text style={{ fontSize: 16, color: ui.muted, marginTop: 4 }}>함께 있는 챕터 · {others.join(", ")}</Text>
                   )}
                 </Pressable>
                 {expanded && (
@@ -276,7 +276,7 @@ export default function PlaceBook() {
                     </View>
                     {editing === id && (
                       <View style={{ marginTop: 4 }}>
-                        <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 6 }}>
+                        <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 6 }}>
                           들어갈 챕터를 모두 골라 주세요.{e.picked ? "" : " 지금은 이름·메모로 자동 분류된 상태예요."}
                         </Text>
                         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -358,7 +358,7 @@ function AddPlace({
   const [address, setAddress] = useState("");
   const [note, setNote] = useState("");
   if (!trips.length)
-    return <Text style={{ fontSize: 14, color: ui.muted, marginTop: 10 }}>먼저 여행을 만들어 주세요. 장소는 여행의 가고 싶은 곳에 저장돼요.</Text>;
+    return <Text style={{ fontSize: 16, color: ui.muted, marginTop: 10 }}>먼저 여행을 만들어 주세요. 장소는 여행의 가고 싶은 곳에 저장돼요.</Text>;
   const cities = trip ? tripCities(trip) : [];
   const finalAddress = picked?.address || address.trim();
   const finalName = (picked?.name || name).trim();
@@ -366,7 +366,7 @@ function AddPlace({
     <View style={{ paddingTop: 12, paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: ui.line }}>
       {trips.length > 1 && (
         <>
-          <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 6 }}>어느 여행에 저장할까요?</Text>
+          <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 6 }}>어느 여행에 저장할까요?</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
             {trips.map((t) => (
               <Chip key={t.id} label={t.name} selected={t.id === tripId} onPress={() => setTripId(t.id)} />
@@ -392,7 +392,7 @@ function AddPlace({
         />
       )}
       {picked ? (
-        <Text style={{ fontSize: 13, color: ui.ink, marginBottom: 8 }}>
+        <Text style={{ fontSize: 16, color: ui.ink, marginBottom: 8 }}>
           {picked.name} · {picked.address}
         </Text>
       ) : (

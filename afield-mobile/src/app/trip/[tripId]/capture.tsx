@@ -108,7 +108,7 @@ export default function CaptureImport() {
               backgroundColor: platform === p.id ? ui.ink : ui.surface,
             }}
           >
-            <Text style={{ fontSize: 13, color: platform === p.id ? ui.surface : ui.ink }}>
+            <Text style={{ fontSize: 16, color: platform === p.id ? ui.surface : ui.ink }}>
               {p.label}
             </Text>
           </Pressable>
@@ -120,13 +120,13 @@ export default function CaptureImport() {
         onPress={choose}
         disabled={!!busy}
       />
-      <Text style={{ fontSize: 13, lineHeight: 18, color: ui.muted, marginBottom: 8 }}>
+      <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginBottom: 8 }}>
         스크린샷 최대 20장 또는 화면 녹화. 영상은 1.5초 간격으로 최대 24장면을 뽑아 읽어요.
         음성으로만 말하는 장소는 아직 인식하지 않아요.
       </Text>
       {!!picked && (
         <View style={{ marginBottom: 12 }}>
-          <Text style={{ fontSize: 13, color: ui.ink, marginBottom: 6 }}>
+          <Text style={{ fontSize: 16, color: ui.ink, marginBottom: 6 }}>
             {picked.kind === "screen_recording"
               ? `화면 녹화 ${Math.round((picked.videoDurationMs || 0) / 1000)}초 · 장면 ${count}장`
               : `스크린샷 ${count}장`}
@@ -175,7 +175,7 @@ export default function CaptureImport() {
             maxLength={20000}
             style={{ minHeight: 96, textAlignVertical: "top" }}
           />
-          <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 8 }}>
+          <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 8 }}>
             붙여 넣은 글은 서버 없이 이 기기에서 줄 단위로 후보를 만들어요.
           </Text>
         </>
@@ -183,7 +183,7 @@ export default function CaptureImport() {
       {!!busy && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginVertical: 12 }}>
           <ActivityIndicator />
-          <Text style={{ fontSize: 13, color: ui.muted }}>{busy}</Text>
+          <Text style={{ fontSize: 16, color: ui.muted }}>{busy}</Text>
         </View>
       )}
       {!!error && (

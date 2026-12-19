@@ -252,7 +252,7 @@ export function StaysByCity({
                 style={styles.check}
               >
                 <Ionicons name={checked ? "checkbox" : "square-outline"} size={22} color={checked ? ui.blue : ui.muted} />
-                <Text style={{ fontSize: 15, color: ui.ink, flex: 1 }}>{label}</Text>
+                <Text style={{ fontSize: 16, color: ui.ink, flex: 1 }}>{label}</Text>
               </Pressable>
             ))}
             {!!error && (
@@ -270,7 +270,7 @@ export function StaysByCity({
 }
 
 const styles = StyleSheet.create({
-  summary: { fontSize: 14, color: ui.muted, lineHeight: 20 },
+  summary: { fontSize: 16, color: ui.muted, lineHeight: 22 },
   bar: { flexDirection: "row", gap: 2, height: 6, marginTop: 14, marginBottom: 8 },
   night: { flex: 1, borderRadius: 3, backgroundColor: ui.line },
   nightDone: { backgroundColor: ui.ink },
@@ -280,11 +280,11 @@ const styles = StyleSheet.create({
   thumb: { width: 52, height: 52, borderRadius: 8, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center" },
   thumbEmpty: { backgroundColor: ui.subtle },
   body: { flex: 1, minWidth: 0 },
-  meta: { fontSize: 13, fontWeight: "600", color: ui.muted },
+  meta: { fontSize: 16, fontWeight: "600", color: ui.muted },
   name: { fontSize: 16, fontWeight: "600", color: ui.ink, marginTop: 1 },
-  detail: { fontSize: 13, color: ui.muted, marginTop: 2, lineHeight: 19 },
-  link: { color: ui.blue, fontWeight: "600", fontSize: 13 },
-  quiet: { color: ui.muted, fontSize: 13, textDecorationLine: "underline", marginTop: 4 },
+  detail: { fontSize: 16, color: ui.muted, marginTop: 2, lineHeight: 22 },
+  link: { color: ui.blue, fontWeight: "600", fontSize: 16 },
+  quiet: { color: ui.muted, fontSize: 16, textDecorationLine: "underline", marginTop: 4 },
   check: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
   error: { color: ui.danger, marginVertical: 10 },
 });

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { cityName } from "./segments";
 import { View, Text, Linking, Pressable, Keyboard } from "react-native";
 import { ui } from "./theme";
 import {
@@ -19,6 +20,8 @@ export function PlaceSearch({
   name,
   onNameChange,
   onSelect,
+  live = false,
+  startCity,
 }: {
   city: string;
   country?: string;
@@ -27,9 +30,15 @@ export function PlaceSearch({
   name: string;
   onNameChange?: (name: string) => void;
   onSelect: (place: GoogleMatch) => void;
+  // Search as the traveler types (short pause), instead of waiting for the button.
+  live?: boolean;
+  // Which of `choices` to search in first (e.g. the city the traveler is in today).
+  startCity?: string;
 }) {
   const [query, setQuery] = useState(name);
-  const [picked, setPicked] = useState(0);
+  const [picked, setPicked] = useState(() =>
+    Math.max(0, choices?.findIndex((c) => !!startCity && c.city.toLowerCase() === startCity.toLowerCase()) ?? 0),
+  );
   const choice = choices && choices.length > 1 ? choices[Math.min(picked, choices.length - 1)] : undefined;
   const city = choice?.city ?? defaultCity;
   const country = choice ? choice.country || "" : defaultCountry;
@@ -57,6 +66,12 @@ export function PlaceSearch({
     },
     [],
   );
+  const typed = useRef(false);
+  useEffect(() => {
+    if (!live || !typed.current || query.trim().length < 2) return;
+    const t = setTimeout(() => void search(), 600);
+    return () => clearTimeout(t);
+  }, [query, city, live]);
   async function search() {
     const token = ++request.current;
     setBusy(true);
@@ -118,7 +133,7 @@ export function PlaceSearch({
                 backgroundColor: city === c.city ? ui.ink : "transparent",
               }}
             >
-              <Text style={{ fontSize: 13, color: city === c.city ? "#fff" : ui.muted }}>{c.city}</Text>
+              <Text style={{ fontSize: 16, color: city === c.city ? "#fff" : ui.muted }}>{cityName(c.city)}</Text>
             </Pressable>
           ))}
         </View>
@@ -135,6 +150,7 @@ export function PlaceSearch({
           onChangeText={(v) => {
             request.current++;
             setBusy(false);
+            typed.current = true;
             setQuery(v);
             onNameChange?.(v);
             setResults([]);
@@ -178,12 +194,18 @@ export function PlaceSearch({
           </SearchDropdown>
         )}
       </View>
-      <Action
-        title={busy ? "주소 찾는 중…" : "이름으로 주소 검색"}
-        disabled={busy || !query.trim()}
-        onPress={search}
-      />
-      <P>결과를 누르면 이름과 주소가 바로 채워져요.</P>
+      {live ? (
+        <P>{busy ? "찾는 중…" : "이름을 쓰면 바로 찾아요. 결과를 누르면 주소가 채워져요."}</P>
+      ) : (
+        <>
+          <Action
+            title={busy ? "주소 찾는 중…" : "이름으로 주소 검색"}
+            disabled={busy || !query.trim()}
+            onPress={search}
+          />
+          <P>결과를 누르면 이름과 주소가 바로 채워져요.</P>
+        </>
+      )}
       {!!message && (
         <Text accessibilityRole="alert" style={s.p}>
           {message}

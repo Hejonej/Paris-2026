@@ -32,7 +32,7 @@ export function RevisitButton({ trip, placeId, name }: { trip: Trip; placeId: st
         }}
         style={{ alignSelf: "flex-start", height: 32, paddingHorizontal: 12, borderRadius: 16, justifyContent: "center", backgroundColor: open ? ui.dangerSoft : ui.subtle }}
       >
-        <Text style={{ fontSize: 13, fontWeight: "700", color: open ? ui.danger : ui.ink }}>{open ? "♥ 또 갈 곳에 넣었어요" : "♡ 또 가고 싶어요"}</Text>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: open ? ui.danger : ui.ink }}>{open ? "♥ 또 갈 곳에 넣었어요" : "♡ 또 가고 싶어요"}</Text>
       </Pressable>
       {open && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
@@ -47,12 +47,12 @@ export function RevisitButton({ trip, placeId, name }: { trip: Trip; placeId: st
               }}
               style={{ height: 30, paddingHorizontal: 10, borderRadius: 15, justifyContent: "center", borderWidth: 1, borderColor: when === w ? ui.ink : ui.line, backgroundColor: when === w ? ui.ink : ui.surface }}
             >
-              <Text style={{ fontSize: 13, color: when === w ? "#fff" : ui.ink }}>{w}</Text>
+              <Text style={{ fontSize: 16, color: when === w ? "#fff" : ui.ink }}>{w}</Text>
             </Pressable>
           ))}
         </View>
       )}
-      {!!message && <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4 }}>{message}</Text>}
+      {!!message && <Text style={{ fontSize: 16, color: ui.muted, marginTop: 4 }}>{message}</Text>}
     </View>
   );
 }
@@ -65,12 +65,12 @@ export function RevisitList({ trip, entries }: { trip: Trip; entries: Entry[] })
   return (
     <View style={{ paddingVertical: 12, marginBottom: 8, borderBottomWidth: 1, borderColor: ui.line }}>
       <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>오늘 다녀온 곳</Text>
-      <Text style={{ fontSize: 13, lineHeight: 19, color: ui.muted, marginTop: 2 }}>
+      <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 2 }}>
         또 가고 싶은 곳은 ♡를 누르면 다음 AI 일정에 꼭 넣어요. 오늘 방문 기록은 그대로 남아요.
       </Text>
       {rows.map(({ e, id }) => (
         <View key={e.id} style={{ paddingVertical: 10 }}>
-          <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>{`✓ ${placeText(e.name)}`}</Text>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>{`✓ ${placeText(e.name)}`}</Text>
           <RevisitButton trip={trip} placeId={id} name={e.name} />
         </View>
       ))}

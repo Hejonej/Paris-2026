@@ -31,7 +31,7 @@ export function Chip({
         backgroundColor: selected ? ui.ink : ui.surface,
       }}
     >
-      <Text style={{ fontSize: 13, color: selected ? ui.surface : ui.ink }}>{label}</Text>
+      <Text style={{ fontSize: 16, color: selected ? ui.surface : ui.ink }}>{label}</Text>
     </Pressable>
   );
 }
@@ -64,7 +64,7 @@ export function Segments<T extends string>({
             backgroundColor: value === o.id ? ui.surface : "transparent",
           }}
         >
-          <Text style={{ fontSize: 14, fontWeight: value === o.id ? "600" : "400", color: ui.ink }}>{o.label}</Text>
+          <Text style={{ fontSize: 16, fontWeight: value === o.id ? "600" : "400", color: ui.ink }}>{o.label}</Text>
         </Pressable>
       ))}
     </View>
@@ -118,16 +118,16 @@ export function ItemRow({
       })}
     >
       <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 13, color: ui.muted }}>
+        <Text style={{ fontSize: 16, color: ui.muted }}>
           {platformLabel(item.post.platform)} · {when(item.receivedAt)}
         </Text>
-        <Text numberOfLines={1} style={{ fontSize: 15, color: ui.ink, marginTop: 2 }}>
+        <Text numberOfLines={1} style={{ fontSize: 16, color: ui.ink, marginTop: 2 }}>
           {item.post.name}
         </Text>
       </View>
       <Text
         style={{
-          fontSize: 13,
+          fontSize: 16,
           fontWeight: "600",
           color: status === "to_review" ? ui.blue : status === "needs_screenshot" ? ui.ink : ui.muted,
         }}

@@ -87,7 +87,7 @@ export function ClipboardPrompt() {
         }}
       >
         <Ionicons name={offer ? "link" : "checkmark-circle"} size={18} color="white" />
-        <Text style={{ flex: 1, color: "white", fontSize: 15 }} numberOfLines={2}>
+        <Text style={{ flex: 1, color: "white", fontSize: 16 }} numberOfLines={2}>
           {offer ? "방금 복사한 링크, 보관함에 저장할까요?" : note?.text}
         </Text>
         {offer ? (
@@ -98,7 +98,7 @@ export function ClipboardPrompt() {
               onPress={save}
               style={{ minHeight: 40, paddingHorizontal: 12, justifyContent: "center", borderRadius: 10, backgroundColor: ui.blue }}
             >
-              <Text style={{ color: "white", fontWeight: "700", fontSize: 15 }}>{busy ? "저장 중" : "저장"}</Text>
+              <Text style={{ color: "white", fontWeight: "700", fontSize: 16 }}>{busy ? "저장 중" : "저장"}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -120,7 +120,7 @@ export function ClipboardPrompt() {
               }}
               style={{ minHeight: 40, paddingHorizontal: 10, justifyContent: "center" }}
             >
-              <Text style={{ color: "#8FB0FF", fontWeight: "700", fontSize: 15 }}>장소 확인</Text>
+              <Text style={{ color: "#8FB0FF", fontWeight: "700", fontSize: 16 }}>장소 확인</Text>
             </Pressable>
           )
         )}

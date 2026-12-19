@@ -115,7 +115,7 @@ function Stamp({
       >
         <Ionicons name="heart" size={size} color={HEART} style={{ position: "absolute" }} />
         <Ionicons name="heart-outline" size={size} color="#FFFFFF" style={{ position: "absolute" }} />
-        <Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: 13, marginTop: -2 }}>
+        <Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: 16, marginTop: -2 }}>
           {index + 1}
         </Text>
       </Animated.View>
@@ -243,7 +243,7 @@ export default function Footprints() {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: ui.bg }} contentContainerStyle={{ paddingBottom: 40 }}>
       <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 }}>
-        <Text style={{ fontSize: 13, color: ui.muted }}>{dateLabel(day.date)}</Text>
+        <Text style={{ fontSize: 16, color: ui.muted }}>{dateLabel(day.date)}</Text>
         <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "800", color: ui.ink, marginTop: 2 }}>
           {title}
         </Text>
@@ -251,27 +251,27 @@ export default function Footprints() {
 
       <View style={{ flexDirection: "row", paddingHorizontal: 20, gap: 24, marginBottom: 14 }}>
         <View>
-          <Text style={{ fontSize: 13, color: ui.muted }}>다녀온 곳</Text>
+          <Text style={{ fontSize: 16, color: ui.muted }}>다녀온 곳</Text>
           <Text style={{ fontSize: 24, fontWeight: "800", color: ui.ink }}>
             {prints.length}
-            <Text style={{ fontSize: 15, fontWeight: "600" }}>곳</Text>
+            <Text style={{ fontSize: 16, fontWeight: "600" }}>곳</Text>
           </Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 13, color: ui.muted }}>걸음 수</Text>
+          <Text style={{ fontSize: 16, color: ui.muted }}>걸음 수</Text>
           {steps.state === "ok" ? (
             <Text style={{ fontSize: 24, fontWeight: "800", color: ui.ink }}>{stepLine(steps.steps)}</Text>
           ) : steps.state === "loading" ? (
-            <Text style={{ fontSize: 15, color: ui.muted, marginTop: 6 }}>세는 중…</Text>
+            <Text style={{ fontSize: 16, color: ui.muted, marginTop: 6 }}>세는 중…</Text>
           ) : (
-            <Text style={{ fontSize: 13, lineHeight: 18, color: ui.muted, marginTop: 4 }}>{steps.message}</Text>
+            <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 4 }}>{steps.message}</Text>
           )}
         </View>
       </View>
 
       {prints.length === 0 ? (
         <View style={{ paddingHorizontal: 20 }}>
-          <Text style={{ fontSize: 15, lineHeight: 22, color: ui.muted }}>
+          <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
             아직 다녀온 곳으로 체크한 장소가 없어요. 일정에서 장소 옆 동그라미를 눌러 완료 표시하면 여기에 하트 도장이 찍혀요.
           </Text>
         </View>
@@ -307,7 +307,7 @@ export default function Footprints() {
             </>
           ) : (
             <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 20 }}>
-              <Text style={{ fontSize: 15, color: ui.muted, textAlign: "center" }}>
+              <Text style={{ fontSize: 16, color: ui.muted, textAlign: "center" }}>
                 {locating ? "지도에서 다녀온 곳을 찾는 중…" : geoError || "지도에 찍을 위치가 없어요."}
               </Text>
             </View>
@@ -319,7 +319,7 @@ export default function Footprints() {
         <View style={{ paddingHorizontal: 20, paddingTop: 14 }}>
           {!!region && (
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Text style={{ fontSize: 13, color: ui.muted }}>
+              <Text style={{ fontSize: 16, color: ui.muted }}>
                 {coords.length > 1 ? `도장 사이 직선거리 약 ${km < 10 ? km.toFixed(1) : Math.round(km)}km` : " "}
               </Text>
               <Pressable
@@ -329,12 +329,12 @@ export default function Footprints() {
                 style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 }}
               >
                 <Ionicons name="refresh" size={16} color={ui.blue} />
-                <Text style={{ fontSize: 14, fontWeight: "600", color: ui.blue }}>다시 찍기</Text>
+                <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue }}>다시 찍기</Text>
               </Pressable>
             </View>
           )}
           {!!geoError && !!region && (
-            <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 6 }}>{geoError}</Text>
+            <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 6 }}>{geoError}</Text>
           )}
           {prints.map((f, i) => {
             const at = f.visitedAt ? new Date(f.visitedAt) : undefined;
@@ -362,7 +362,7 @@ export default function Footprints() {
                   <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }} numberOfLines={1}>
                     {f.name}
                   </Text>
-                  <Text style={{ fontSize: 13, color: ui.muted, marginTop: 2 }}>
+                  <Text style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>
                     {at
                       ? `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")} 체크`
                       : `일정 ${f.time}`}
@@ -373,7 +373,7 @@ export default function Footprints() {
             );
           })}
           {!!unplaced.length && !geoError && locating && (
-            <Text style={{ fontSize: 13, color: ui.muted }}>지도 위치를 찾는 중…</Text>
+            <Text style={{ fontSize: 16, color: ui.muted }}>지도 위치를 찾는 중…</Text>
           )}
           <Pressable
             accessibilityRole="button"

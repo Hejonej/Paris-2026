@@ -12,7 +12,8 @@ import { KIND_LABEL } from "../../../flightImportUI";
 import { FlightTicket } from "../../../flightTicket";
 import type { Flight } from "../../../planner";
 import { SegmentEditor, segmentText } from "../../../segmentUI";
-import { cityLabel, proposeSegments, sameSegments, searchCities, tripSegments } from "../../../segments";
+import { cityLabel, cityName, proposeSegments, sameSegments, searchCities, tripSegments } from "../../../segments";
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 import type { TripSegment } from "../../../data";
 import { PlaceSearch } from "../../../placeSearch";
 import { toggleSkip } from "../../../overview";
@@ -74,7 +75,10 @@ function TimeInput({
 export default function Plan() {
   const { tripId, setup, focus: focusParam, date: focusDate } = useTripParams();
   // Opened from "여행 한눈에": show only that part (stays, flights or city segments).
-  const focus = ["stays", "flights", "segments"].includes(focusParam) ? focusParam : "";
+  const focus = ["stays", "flights", "segments", "fixed"].includes(focusParam) ? focusParam : "";
+  // Decided 12-19: outside first-time setup and single-part edits, AI 계획 is one screen —
+  // 장소, 속도 and each setting as a row showing its current value; tap a row to change it.
+  const oneScreen = !focus && !setup;
   const [segmentProposal, setSegmentProposal] = useState<TripSegment[]>([]);
   // City segments picked on the AI plan step (several at once, e.g. both Sydney stays).
   const [segPick, setSegPick] = useState<string[]>([]);
@@ -100,11 +104,27 @@ export default function Plan() {
       ),
   );
   const [section, setSection] = useState("stays");
-  // Decided 12-19: show only 속도 (and 꼭 갈 곳 in step 2); the rest waits behind 자세히.
-  const [more, setMore] = useState(false);
+  // The one setting row that is open (one at a time).
+  const [open, setOpen] = useState("");
+  const row = (key: string, label: string, value: string, a11y?: string) => (
+    <Pressable
+      key={key}
+      accessibilityRole="button"
+      accessibilityLabel={a11y || `${label} ${value}, 바꾸기`}
+      accessibilityState={{ expanded: open === key }}
+      onPress={() => setOpen(open === key ? "" : key)}
+      style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, borderBottomWidth: open === key ? 0 : 1, borderColor: ui.line }}
+    >
+      <Text style={{ fontSize: 17, fontWeight: "600", color: ui.ink }}>{label}</Text>
+      <Text style={{ flex: 1, textAlign: "right", fontSize: 16, color: ui.muted }} numberOfLines={1}>{value}</Text>
+      <Ionicons name={open === key ? "chevron-up" : "chevron-forward"} size={18} color={ui.muted} />
+    </Pressable>
+  );
   const [step, setStep] = useState<0 | 1 | 2>(
     focus
       ? 0
+      : oneScreen
+        ? 2
       : setup
         ? trip?.planning?.wizardStep || 0
         : // Stays/flights already entered (여행 준비): start at 꼭 갈 곳; 이전 단계 still reaches them.
@@ -172,7 +192,7 @@ export default function Plan() {
   useEffect(() => {
     if (store.ready && trip) {
       setC(syncPlanningPlaces(trip, trip.planning || defaultConditions(trip)));
-      setStep(focus ? 0 : trip.planning?.wizardStep || 0);
+      setStep(focus ? 0 : oneScreen ? 2 : trip.planning?.wizardStep || 0);
     }
   }, [store.ready, tripId]);
   const readyKey = trip
@@ -261,7 +281,9 @@ export default function Plan() {
   const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const panel = (key: string, title: string, children: React.ReactNode) => {
     const required = key === "places" ? 1 : key === "rhythm" ? 2 : 0;
-    if (step !== required) return null;
+    if (oneScreen && key === "places") {
+      if (open !== "places") return null;
+    } else if (step !== required) return null;
     if (focus && key !== focus) return null;
     return (
       <View
@@ -349,13 +371,13 @@ export default function Plan() {
           marginBottom: 20,
         }}
       >
-        <Text style={{ fontSize: 14, lineHeight: 22, color: ui.ink }}>
+        <Text style={{ fontSize: 16, lineHeight: 22, color: ui.ink }}>
           {cityLabel(trip)} · {trip.planning?.rangeStart || trip.start} —{" "}
           {trip.planning?.rangeEnd || trip.end}
         </Text>
         <Text
           style={{
-            fontSize: 13,
+            fontSize: 16,
             lineHeight: 22,
             color: ui.muted,
             marginTop: 4,
@@ -366,11 +388,11 @@ export default function Plan() {
           {trip.planning?.flights.filter((f) => !f.pending).length || 0} · 예약{" "}
           {trip.planning?.fixed.length || 0}
         </Text>
-        <Text style={{ fontSize: 13, lineHeight: 22, color: ui.muted }}>
+        <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
           기존 일정 {trip.days.reduce((n, d) => n + d.items.length, 0)}개 유지 ·
           선택한 제안만 적용
         </Text>
-        <Text style={{ fontSize: 13, lineHeight: 22, color: ui.muted }}>
+        <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
           {draft?.routeContext
             ? "확인된 이동 시간 + 여행 조건을 참고한 초안"
             : "시간·주소를 참고한 이전 초안 · 새 제안은 Google 이동 시간을 조회해요"}
@@ -378,8 +400,8 @@ export default function Plan() {
         {draft.routeContext?.geography && (
           <Text
             style={{
-              fontSize: 14,
-              lineHeight: 21,
+              fontSize: 16,
+              lineHeight: 22,
               color: ui.ink,
               marginTop: 8,
             }}
@@ -390,8 +412,8 @@ export default function Plan() {
         {legacyRouting && (
           <Text
             style={{
-              fontSize: 14,
-              lineHeight: 21,
+              fontSize: 16,
+              lineHeight: 22,
               color: ui.blue,
               marginTop: 10,
             }}
@@ -404,8 +426,8 @@ export default function Plan() {
           <Text
             key={i}
             style={{
-              fontSize: 14,
-              lineHeight: 21,
+              fontSize: 16,
+              lineHeight: 22,
               color: ui.blue,
               marginTop: 10,
             }}
@@ -456,7 +478,7 @@ export default function Plan() {
                 </Text>
                 <Text
                   style={{
-                    fontSize: 14,
+                    fontSize: 16,
                     lineHeight: 22,
                     color: ui.muted,
                     marginTop: 8,
@@ -590,7 +612,7 @@ export default function Plan() {
                         </Text>
                         <Text
                           style={{
-                            fontSize: 15,
+                            fontSize: 16,
                             lineHeight: 23,
                             color: ui.muted,
                             marginTop: 6,
@@ -606,8 +628,8 @@ export default function Plan() {
                         ) && (
                           <Text
                             style={{
-                              fontSize: 14,
-                              lineHeight: 21,
+                              fontSize: 16,
+                              lineHeight: 22,
                               color: ui.ink,
                               marginTop: 4,
                             }}
@@ -631,7 +653,7 @@ export default function Plan() {
                         accessibilityRole="button"
                         accessibilityLabel={`${placeText(row.name)} 제안 이유 자세히`}
                       >
-                        <Text style={{ fontSize: 13, color: ui.blue }}>
+                        <Text style={{ fontSize: 16, color: ui.blue }}>
                           제안 이유 자세히
                         </Text>
                       </Pressable>
@@ -643,8 +665,8 @@ export default function Plan() {
                       </Text>
                       <Text
                         style={{
-                          fontSize: 14,
-                          lineHeight: 21,
+                          fontSize: 16,
+                          lineHeight: 22,
                           color: ui.muted,
                         }}
                       >
@@ -679,7 +701,7 @@ export default function Plan() {
                 </Text>
                 <Text
                   style={{
-                    fontSize: 14,
+                    fontSize: 16,
                     lineHeight: 22,
                     color: ui.muted,
                     marginTop: 6,
@@ -751,7 +773,7 @@ export default function Plan() {
             </P>
             {chosenPending.map((leg, i) => (
               <View key={i} style={{ paddingVertical: 8 }}>
-                <Text style={{ fontSize: 14, lineHeight: 21, color: ui.ink }}>
+                <Text style={{ fontSize: 16, lineHeight: 22, color: ui.ink }}>
                   {placeText(leg.fromName)} → {placeText(leg.toName)}
                 </Text>
                 <Action
@@ -785,7 +807,7 @@ export default function Plan() {
                 {pendingConsent ? "☑" : "☐"}
               </Text>
               <Text
-                style={{ flex: 1, fontSize: 14, lineHeight: 21, color: ui.ink }}
+                style={{ flex: 1, fontSize: 16, lineHeight: 22, color: ui.ink }}
               >
                 이동 시간이 미확인임을 확인했고 임시 일정으로 추가할게요.
               </Text>
@@ -835,6 +857,8 @@ export default function Plan() {
           <Label>{cityLabel(trip)}</Label>
           <H>{{ stays: "숙소", flights: "항공편", segments: "도시 구간" }[focus]}</H>
         </>
+      ) : oneScreen ? (
+        <H>AI로 일정 짜기</H>
       ) : (<>
       <Label>
         {step + 1} / 3 ·{" "}
@@ -911,7 +935,7 @@ export default function Plan() {
           {error}
         </Text>
       )}
-      {step === 2 && (
+      {step === 2 && !oneScreen && (
         <P>
           일반 장소는 방문 순서와 도착 시각만 제안해요. 머무는 시간은 자유롭게
           조절하고, 예약·항공편처럼 시간이 정해진 일정만 보호해요.
@@ -958,20 +982,44 @@ export default function Plan() {
         pointerEvents={busy ? "none" : "auto"}
         style={{ opacity: busy ? 0.6 : 1 }}
       >
+        {oneScreen && (
+          <>
+            {row(
+              "places",
+              "장소",
+              `${active.length}곳${c.mustIds.length ? ` · 꼭 갈 곳 ${c.mustIds.filter((id) => active.includes(id)).length}` : ""}`,
+              `장소 ${active.length}곳 고르기`,
+            )}
+          </>
+        )}
         {panel(
           "places",
           `새로 넣을 장소 ${active.length}곳`,
           <>
-            <P>
-              한 번에 최대 {MAX_PLAN_PLACES}곳을 제안받을 수 있어요. 위치가 확인된 저장 장소
-              중에서 골라 주세요. 이미 일정에 들어간 곳은 유지합니다. ‘꼭
-              가기’로 표시한 장소가 빠지면 적용을 막아요.
-            </P>
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
+              <Text style={{ flex: 1, fontSize: 16, color: ui.muted }}>{`${active.length}곳 선택 · ☆ 누르면 꼭 갈 곳`}</Text>
+              {!!eligible.length && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    setC((prev) => ({
+                      ...prev,
+                      selectedIds: eligible.slice(0, MAX_PLAN_PLACES).map((p) => p.id),
+                      knownPlaceIds: eligible.map((p) => p.id),
+                    }))
+                  }
+                  style={{ minHeight: 44, justifyContent: "center" }}
+                >
+                  <Text style={{ fontSize: 16, fontWeight: "700", color: ui.blue }}>모두 선택</Text>
+                </Pressable>
+              )}
+            </View>
             {eligible.map((place) => (
               <View
                 key={place.id}
                 style={{
-                  paddingVertical: 12,
+                  flexDirection: "row",
+                  alignItems: "center",
                   borderBottomWidth: 1,
                   borderColor: ui.line,
                 }}
@@ -997,27 +1045,39 @@ export default function Plan() {
                         : prev.mustIds.filter((id) => !used.has(id)),
                     }));
                   }}
-                  style={{ minHeight: 44, justifyContent: "center" }}
+                  style={{ flex: 1, minHeight: 52, flexDirection: "row", alignItems: "center", gap: 10 }}
                 >
-                  <Text style={{ fontSize: 18, color: ui.ink }}>
-                    {c.selectedIds.includes(place.id) ? "☑" : "□"} {place.name}
+                  <Ionicons
+                    name={c.selectedIds.includes(place.id) ? "checkbox" : "square-outline"}
+                    size={24}
+                    color={c.selectedIds.includes(place.id) ? ui.blue : ui.muted}
+                  />
+                  <Text style={{ flex: 1, fontSize: 17, color: ui.ink }} numberOfLines={1}>
+                    {place.name}
                   </Text>
                 </Pressable>
                 {c.selectedIds.includes(place.id) && (
-                  <>
-                    <Action
-                      title={`${c.mustIds.includes(place.id) ? "✓ 꼭 가기" : "꼭 가기로 표시"} · ${place.name}`}
-                      secondary
-                      onPress={() =>
-                        update(
-                          "mustIds",
-                          c.mustIds.includes(place.id)
-                            ? c.mustIds.filter((id) => id !== place.id)
-                            : [...c.mustIds, place.id],
-                        )
-                      }
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${c.mustIds.includes(place.id) ? "꼭 갈 곳 해제" : "꼭 갈 곳으로 표시"} · ${place.name}`}
+                    accessibilityState={{ selected: c.mustIds.includes(place.id) }}
+                    onPress={() =>
+                      update(
+                        "mustIds",
+                        c.mustIds.includes(place.id)
+                          ? c.mustIds.filter((id) => id !== place.id)
+                          : [...c.mustIds, place.id],
+                      )
+                    }
+                    hitSlop={6}
+                    style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+                  >
+                    <Ionicons
+                      name={c.mustIds.includes(place.id) ? "star" : "star-outline"}
+                      size={22}
+                      color={c.mustIds.includes(place.id) ? "#E8A400" : ui.muted}
                     />
-                  </>
+                  </Pressable>
                 )}
               </View>
             ))}
@@ -1029,17 +1089,17 @@ export default function Plan() {
             )}
             <Action
               title="Instagram JSON에서 장소 가져오기"
-              secondary
+              tone="link"
               onPress={() => openPlaces(true)}
             />
             <Action
               title="가고 싶은 곳에서 위치 확인"
-              secondary
+              tone="link"
               onPress={() => openPlaces(false)}
             />
             <Action
               title="장소 직접 추가"
-              secondary
+              tone="link"
               onPress={() => setManual(!manual)}
             />
             {manual && (
@@ -1096,9 +1156,14 @@ export default function Plan() {
         )}
         {panel(
           "rhythm",
-          "하루의 속도와 식사",
+          oneScreen ? "" : "하루의 속도와 식사",
           <>
-            {more && (<>
+            {row(
+              "period",
+              "기간",
+              `${md(c.rangeStart || trip.start)}–${md(c.rangeEnd || trip.end)}${segPick.length ? ` · ${[...new Set(segmentRanges(trip).filter((x) => segPick.includes(x.seg.id)).map((x) => cityName(x.seg.city)))].join("·")}` : ""}`,
+            )}
+            {open === "period" && (<>
             {tripSegments(trip).length > 1 && (() => {
               const segs = segmentRanges(trip);
               const count = (city: string) => eligible.filter((p) => placeCity(trip, p as { area?: string; address?: string }) === city).length;
@@ -1130,8 +1195,8 @@ export default function Plan() {
                           onPress={() => pick(on ? segPick.filter((id) => id !== seg.id) : [...segPick, seg.id])}
                           style={{ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: on ? ui.blue : ui.line, backgroundColor: on ? ui.blueSoft : ui.surface }}
                         >
-                          {on && <Text style={{ fontSize: 14, fontWeight: "700", color: ui.blue }}>✓</Text>}
-                          <Text style={{ fontSize: 14, fontWeight: "600", color: on ? ui.blue : ui.ink }}>
+                          {on && <Text style={{ fontSize: 16, fontWeight: "700", color: ui.blue }}>✓</Text>}
+                          <Text style={{ fontSize: 16, fontWeight: "600", color: on ? ui.blue : ui.ink }}>
                             {`${seg.city} ${Number(start.slice(5, 7))}/${Number(start.slice(8))}–${end.slice(5, 7) === start.slice(5, 7) ? Number(end.slice(8)) : `${Number(end.slice(5, 7))}/${Number(end.slice(8))}`}`}
                           </Text>
                         </Pressable>
@@ -1139,7 +1204,7 @@ export default function Plan() {
                     })}
                   </View>
                   {!!picked.length && (
-                    <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 12 }}>
+                    <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 12 }}>
                       {`${[...new Set(picked.map((x) => x.seg.city))].join("·")} 장소 ${active.length}곳으로 짜요. 고른 구간 날짜에 나눠 넣고, 하루에 넣는 수는 여행 속도를 따라요. 다 못 넣은 곳은 저장된 채로 남아요.`}
                       {gap ? " 사이의 다른 도시 날짜에는 넣지 않아요." : ""}
                     </Text>
@@ -1200,17 +1265,8 @@ export default function Plan() {
                 </Pressable>
               ))}
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: more }}
-              onPress={() => setMore((v) => !v)}
-              style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, marginBottom: more ? 12 : 0 }}
-            >
-              <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue }}>
-                {more ? "간단히 보기" : "자세히 · 기간, 하루 시간, 식사, 이동 방식, 쉬는 간격"}
-              </Text>
-            </Pressable>
-            {more && (<>
+            {row("day", "하루 시간", `${c.start}–${c.end}`)}
+            {open === "day" && (
             <View style={{ flexDirection: "row", gap: 12 }}>
               <TimeInput
                 label="하루 시작"
@@ -1223,6 +1279,9 @@ export default function Plan() {
                 onChange={(v) => update("end", v)}
               />
             </View>
+            )}
+            {row("meals", "식사·휴식", `점심 ${c.lunch} · 저녁 ${c.dinner}`)}
+            {open === "meals" && (<>
             <View style={{ flexDirection: "row", gap: 12 }}>
               <TimeInput
                 label="점심"
@@ -1240,14 +1299,17 @@ export default function Plan() {
                 onChange={(v) => update("rest", v)}
               />
             </View>
-            <P>
-              식사·휴식은 희망 시각만 참고해요. 머무는 시간은 고정하지 않아요.
-            </P>
-            <Label>이동 방식 · 여러 개 선택 가능</Label>
-            <P>
-              선택한 수단 중 실제 조회 시간이 더 짧은 수단으로 구간을 계획해요.
-              미확인 시간은 더 빠르다고 가정하지 않아요.
-            </P>
+            <P>대략 이 시간쯤 식사·휴식 자리를 비워 둬요.</P>
+            </>)}
+            {row(
+              "modes",
+              "이동",
+              planningModes(c)
+                .map((m) => ({ walking: "걷기", transit: "대중교통", driving: "차" })[m])
+                .join(" · "),
+            )}
+            {open === "modes" && (<>
+            <P>고른 것 중 더 빠른 방법으로 이동해요. 여러 개 골라도 돼요.</P>
             <View
               style={{
                 flexDirection: "row",
@@ -1312,7 +1374,9 @@ export default function Plan() {
                 );
               })}
             </View>
-            <Label>일정 사이에 비워둘 시간 · 분</Label>
+            </>)}
+            {row("buffer", "장소 사이 여유", `${c.buffer}분`)}
+            {open === "buffer" && (<>
             <Field
               accessibilityLabel="이동 여유 시간"
               value={String(c.buffer)}
@@ -1320,11 +1384,47 @@ export default function Plan() {
               keyboardType="number-pad"
               maxLength={3}
             />
-            <P>
-              장소를 옮기고 잠깐 쉬도록 비워두는 간격이에요. 실제 이동 시간은
-              경로 찾기에서 확인해 주세요.
-            </P>
+            <P>장소와 장소 사이에 이동 외로 더 비워 둘 시간이에요.</P>
             </>)}
+            {row("notes", "추가 요청", c.notes.trim() ? c.notes.trim() : "없음")}
+            {open === "notes" && (
+              <Field
+                accessibilityLabel="AI에게 전할 여행 요청"
+                value={c.notes}
+                onChangeText={(v) => update("notes", v)}
+                multiline
+                style={{ minHeight: 100 }}
+                maxLength={1000}
+                placeholder="예: 많이 걷지 않기, 마지막 날 짐 보관, 브런치 꼭 넣기"
+              />
+            )}
+            {oneScreen && (
+              <>
+                <Text style={{ fontSize: 17, fontWeight: "700", color: ui.ink, marginTop: 24, marginBottom: 4 }}>정해진 일정</Text>
+                {(
+                  [
+                    ["stays", "숙소", `${c.stays.length}곳`],
+                    ["flights", "항공편", `${c.flights.length}개`],
+                    ["fixed", "예약", `${c.fixed.length}개`],
+                  ] as const
+                ).map(([key, label, value]) => (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${label} ${value} 고치기`}
+                    onPress={() => {
+                      store.savePlanning(tripId, c);
+                      router.push({ pathname: "/trip/[tripId]/plan", params: { tripId, focus: key } });
+                    }}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, borderBottomWidth: 1, borderColor: ui.line }}
+                  >
+                    <Text style={{ fontSize: 17, fontWeight: "600", color: ui.ink }}>{label}</Text>
+                    <Text style={{ flex: 1, textAlign: "right", fontSize: 16, color: ui.muted }}>{value}</Text>
+                    <Ionicons name="chevron-forward" size={18} color={ui.muted} />
+                  </Pressable>
+                ))}
+              </>
+            )}
           </>,
         )}
         {panel(
@@ -1606,7 +1706,7 @@ export default function Plan() {
                     }}
                   />
                   {flightNote?.id === flight.id && (
-                    <Text accessibilityRole="alert" style={{ fontSize: 14, color: ui.ink, marginBottom: 8 }}>
+                    <Text accessibilityRole="alert" style={{ fontSize: 16, color: ui.ink, marginBottom: 8 }}>
                       {flightNote.text}
                     </Text>
                   )}
@@ -1733,22 +1833,8 @@ export default function Plan() {
             />
           </>,
         )}
-        {step === 2 && more && (
-          <View style={{ marginTop: 18 }}>
-            <Label>여행 취향·짐 보관·추가 요청 · 선택</Label>
-            <Field
-              accessibilityLabel="AI에게 전할 여행 요청"
-              value={c.notes}
-              onChangeText={(v) => update("notes", v)}
-              multiline
-              style={{ minHeight: 100 }}
-              maxLength={1000}
-              placeholder="많이 걷지 않기, 마지막 날 짐 보관 장소 등"
-            />
-          </View>
-        )}
       </View>
-      {step === 2 && (
+      {step === 2 && !oneScreen && (
         <P>
           선택한 장소·주소·여행 조건·기존 일정만 AI에 보내요. 영업시간·날씨·실제
           이동은 별도 확인이 필요해요. 제안을 검토한 뒤 적용합니다.
@@ -1815,13 +1901,13 @@ export default function Plan() {
             />
           ) : (
             <Action
-              title="조건 저장하고 AI 제안받기"
+              title={oneScreen ? "AI로 일정 만들기" : "조건 저장하고 AI 제안받기"}
               tone="primary"
               disabled={!trip.days.length || !active.length}
               onPress={generate}
             />
           )}
-          {step > 0 && (
+          {step > 0 && !oneScreen && (
             <Action
               title="이전 단계"
               secondary
@@ -1832,7 +1918,7 @@ export default function Plan() {
               }}
             />
           )}
-          {!(setup && step === 0) && <Action
+          {!(setup && step === 0) && !oneScreen && <Action
             title="조건만 저장"
             secondary
             onPress={() => {

@@ -232,7 +232,7 @@ export default function InstagramImport() {
               </Text>
               <View style={{ flex: 1 }}>
                 <Text style={s.title}>{p.name}</Text>
-                <Text style={{ fontSize: 13, color: ui.muted, marginTop: 6 }}>
+                <Text style={{ fontSize: 16, color: ui.muted, marginTop: 6 }}>
                   {duplicate
                     ? "이미 이 여행에 가져온 게시물"
                     : p.username
@@ -245,7 +245,7 @@ export default function InstagramImport() {
               <Text
                 numberOfLines={4}
                 style={{
-                  fontSize: 14,
+                  fontSize: 16,
                   lineHeight: 22,
                   color: ui.muted,
                   marginVertical: 8,

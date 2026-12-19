@@ -324,7 +324,7 @@ export default function Itinerary() {
             >
               <Text
                 style={{
-                  fontSize: 13,
+                  fontSize: 16,
                   color: day?.date === d.date ? "white" : ui.muted,
                 }}
               >
@@ -365,7 +365,7 @@ export default function Itinerary() {
             borderRadius: 8,
           }}
         >
-          <Text style={{ fontSize: 14, color: ui.ink }}>
+          <Text style={{ fontSize: 16, color: ui.ink }}>
             {editNotice || "수동 편집을 저장했어요."}
           </Text>
           {canUndoManualEdit(tripId) && (
@@ -422,8 +422,8 @@ export default function Itinerary() {
                 </Text>
                 <Text
                   style={{
-                    fontSize: 14,
-                    lineHeight: 21,
+                    fontSize: 16,
+                    lineHeight: 22,
                     color: ui.muted,
                     marginTop: 4,
                   }}
@@ -501,8 +501,8 @@ export default function Itinerary() {
                 <Text
                   key={h.id + c.entryId}
                   style={{
-                    fontSize: 13,
-                    lineHeight: 20,
+                    fontSize: 16,
+                    lineHeight: 22,
                     color: ui.muted,
                     marginBottom: 8,
                   }}
@@ -534,7 +534,7 @@ export default function Itinerary() {
                 marginBottom: 12,
               }}
             >
-              <Text style={{ color: ui.accent, fontSize: 15, lineHeight: 23 }}>
+              <Text style={{ color: ui.accent, fontSize: 16, lineHeight: 23 }}>
                 {updatedWalk?.linkedEntryId === updatedEntry
                   ? `방문할 장소를 연결했어요. 앞 산책은 ${updatedWalk.location.label}에서 시작하도록 추천했어요.`
                   : "방문할 장소를 연결했어요. 이제 경로 찾기로 이동할 수 있어요."}
@@ -572,8 +572,8 @@ export default function Itinerary() {
               <View style={styles.content}>
                 <Text
                   style={{
-                    fontSize: 14,
-                    lineHeight: 21,
+                    fontSize: 16,
+                    lineHeight: 22,
                     color: ui.muted,
                     marginTop: 6,
                   }}
@@ -594,8 +594,8 @@ export default function Itinerary() {
                 </Text>
                 <Text
                   style={{
-                    fontSize: 13,
-                    lineHeight: 20,
+                    fontSize: 16,
+                    lineHeight: 22,
                     color: ui.muted,
                     marginTop: 5,
                   }}
@@ -640,15 +640,15 @@ export default function Itinerary() {
                     size={19}
                     color={ui.muted}
                   />
-                  <Text style={{ fontSize: 13, color: ui.muted, marginTop: 5 }}>
+                  <Text style={{ fontSize: 16, color: ui.muted, marginTop: 5 }}>
                     첫 이동
                   </Text>
                 </View>
                 <View style={styles.content}>
                   <Text
                     style={{
-                      fontSize: 14,
-                      lineHeight: 21,
+                      fontSize: 16,
+                      lineHeight: 22,
                       color: ui.muted,
                       marginTop: 4,
                     }}
@@ -763,7 +763,7 @@ export default function Itinerary() {
                   </View>
                   {flight ? (
                     <View style={styles.content}>
-                      <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginTop: 6 }}>
+                      <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 6 }}>
                         {flight.label}
                       </Text>
                       <Text
@@ -777,7 +777,7 @@ export default function Itinerary() {
                       >
                         {flight.airport}
                       </Text>
-                      <Text style={{ fontSize: 13, lineHeight: 20, color: ui.muted, marginTop: 5 }}>
+                      <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 5 }}>
                         {flight.sub}
                       </Text>
                     </View>
@@ -801,7 +801,7 @@ export default function Itinerary() {
                         <Ionicons name="checkmark" size={14} color={ui.blue} />
                         <Text
                           style={{
-                            fontSize: 13,
+                            fontSize: 16,
                             fontWeight: "600",
                             color: ui.blue,
                           }}
@@ -900,7 +900,7 @@ export default function Itinerary() {
                         />
                         <Text
                           style={{
-                            fontSize: 14,
+                            fontSize: 16,
                             fontWeight: "600",
                             color: ui.blue,
                           }}
@@ -914,8 +914,8 @@ export default function Itinerary() {
                     {item.needsTransitCheck && (
                       <Text
                         style={{
-                          fontSize: 13,
-                          lineHeight: 20,
+                          fontSize: 16,
+                          lineHeight: 22,
                           color: ui.blue,
                           marginBottom: 4,
                         }}
@@ -954,8 +954,8 @@ export default function Itinerary() {
                         <Text
                           style={{
                             flex: 1,
-                            fontSize: 14,
-                            lineHeight: 20,
+                            fontSize: 16,
+                            lineHeight: 22,
                             color: ui.ink,
                           }}
                           numberOfLines={openNotes.has(item.id) ? undefined : 3}
@@ -1006,7 +1006,7 @@ export default function Itinerary() {
                           }
                           style={{ minHeight: 44, justifyContent: "center" }}
                         >
-                          <Text style={{ fontSize: 13, color: ui.blue }}>
+                          <Text style={{ fontSize: 16, color: ui.blue }}>
                             시작점 추천 이유{" "}
                             {expandedReasons.has(item.id) ? "−" : "＋"}
                           </Text>
@@ -1014,8 +1014,8 @@ export default function Itinerary() {
                         {expandedReasons.has(item.id) && (
                           <Text
                             style={{
-                              fontSize: 13,
-                              lineHeight: 20,
+                              fontSize: 16,
+                              lineHeight: 22,
                               color: ui.muted,
                               marginBottom: 8,
                             }}
@@ -1099,7 +1099,7 @@ export default function Itinerary() {
                       pendingTransit={!!item.needsTransitCheck}
                     />
                     <Text
-                      style={{ fontSize: 14, lineHeight: 22, color: ui.muted }}
+                      style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}
                     >
                       식사·휴식 장소를 정하면 이 구간도 다시 확인해요.
                     </Text>
@@ -1147,7 +1147,7 @@ export default function Itinerary() {
                               <Text
                                 style={{
                                   color: option === mode ? "white" : ui.muted,
-                                  fontSize: 14,
+                                  fontSize: 16,
                                   fontWeight: "600",
                                 }}
                               >
@@ -1421,7 +1421,7 @@ export default function Itinerary() {
     {!!photoAsk && !toast && (
       <View accessibilityLiveRegion="polite" style={styles.photoAsk}>
         <Ionicons name="camera-outline" size={18} color="white" />
-        <Text style={{ flex: 1, color: "white", fontSize: 15 }} numberOfLines={1}>
+        <Text style={{ flex: 1, color: "white", fontSize: 16 }} numberOfLines={1}>
           {photoAsk.name} 완료!
         </Text>
         <Pressable
@@ -1437,7 +1437,7 @@ export default function Itinerary() {
           }}
           style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: "center" }}
         >
-          <Text style={{ color: "#8FB0FF", fontSize: 15, fontWeight: "700" }}>사진 한 장 남기기</Text>
+          <Text style={{ color: "#8FB0FF", fontSize: 16, fontWeight: "700" }}>사진 한 장 남기기</Text>
         </Pressable>
       </View>
     )}
@@ -1459,7 +1459,7 @@ export default function Itinerary() {
           backgroundColor: ui.ink,
         }}
       >
-        <Text style={{ flex: 1, color: "white", fontSize: 15 }} numberOfLines={2}>
+        <Text style={{ flex: 1, color: "white", fontSize: 16 }} numberOfLines={2}>
           {toast}
         </Text>
         {toast !== "되돌렸어요." && <Pressable
@@ -1472,7 +1472,7 @@ export default function Itinerary() {
           }}
           style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: "center" }}
         >
-          <Text style={{ color: "#8FB0FF", fontSize: 15, fontWeight: "700" }}>되돌리기</Text>
+          <Text style={{ color: "#8FB0FF", fontSize: 16, fontWeight: "700" }}>되돌리기</Text>
         </Pressable>}
       </View>
     )}
@@ -1495,7 +1495,7 @@ const styles = StyleSheet.create({
     backgroundColor: ui.blueSoft,
     marginBottom: 12,
   },
-  nextLabel: { fontSize: 13, fontWeight: "600", color: ui.blue },
+  nextLabel: { fontSize: 16, fontWeight: "600", color: ui.blue },
   nextName: { fontSize: 17, fontWeight: "700", color: ui.ink, marginTop: 2 },
   nextButton: {
     flexDirection: "row",
@@ -1508,7 +1508,7 @@ const styles = StyleSheet.create({
     borderColor: ui.line,
     backgroundColor: ui.surface,
   },
-  nextButtonText: { fontSize: 14, fontWeight: "600", color: ui.blue },
+  nextButtonText: { fontSize: 16, fontWeight: "600", color: ui.blue },
   menuRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1557,7 +1557,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
-  chatBarText: { fontSize: 15, color: ui.muted, flex: 1 },
+  chatBarText: { fontSize: 16, color: ui.muted, flex: 1 },
   photoAsk: {
     position: "absolute",
     left: 16,
@@ -1576,7 +1576,7 @@ const styles = StyleSheet.create({
   time: {
     width: 44,
     color: ui.accent,
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: "600",
     paddingTop: 13,
     fontVariant: ["tabular-nums"],
@@ -1589,8 +1589,8 @@ const styles = StyleSheet.create({
     paddingLeft: 14,
   },
   title: { fontSize: 18, fontWeight: "700", color: ui.ink },
-  description: { fontSize: 14, color: ui.muted, lineHeight: 20, marginTop: 3 },
-  location: { fontSize: 14, lineHeight: 21, color: ui.accent, marginTop: 5 },
+  description: { fontSize: 16, color: ui.muted, lineHeight: 22, marginTop: 3 },
+  location: { fontSize: 16, lineHeight: 22, color: ui.accent, marginTop: 5 },
   actions: {
     flexDirection: "row",
     alignItems: "center",
@@ -1599,7 +1599,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   must: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: "700",
     color: ui.accent,
     backgroundColor: "#F1F1F1",
@@ -1617,8 +1617,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   textButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
-  link: { fontSize: 14, fontWeight: "600", color: ui.blue },
-  mutedLink: { fontSize: 14, color: ui.muted },
+  link: { fontSize: 16, fontWeight: "600", color: ui.blue },
+  mutedLink: { fontSize: 16, color: ui.muted },
   // A move between two stops: a quiet grey strip, so stops (white) and moves (grey) alternate
   // and each place reads as its own block.
   leg: {
@@ -1636,8 +1636,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   legTitle: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 16,
+    lineHeight: 22,
     fontWeight: "600",
     color: ui.muted,
     marginBottom: 6,
@@ -1649,7 +1649,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 8,
   },
-  duration: { fontSize: 14, lineHeight: 22, color: ui.muted, marginTop: 6 },
+  duration: { fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 6 },
   routeButton: {
     minHeight: 44,
     justifyContent: "center",
@@ -1735,7 +1735,7 @@ function StopMarker({
     >
       <Text
         style={{
-          fontSize: 12,
+          fontSize: 16,
           fontWeight: "700",
           color: ui.ink,
           fontVariant: ["tabular-nums"],

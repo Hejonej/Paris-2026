@@ -270,11 +270,11 @@ export default function Place() {
             >
               <Text
                 selectable
-                style={{ fontSize: 15, lineHeight: 22, color: ui.ink }}
+                style={{ fontSize: 16, lineHeight: 22, color: ui.ink }}
               >
                 {savedNote}
               </Text>
-              <Text style={{ fontSize: 13, color: ui.blue, marginTop: 4 }}>
+              <Text style={{ fontSize: 16, color: ui.blue, marginTop: 4 }}>
                 메모 수정
               </Text>
             </Pressable>
@@ -302,7 +302,7 @@ export default function Place() {
           <Label>주소</Label>
           <Text
             selectable
-            style={{ fontSize: 15, lineHeight: 24, color: ui.ink }}
+            style={{ fontSize: 16, lineHeight: 24, color: ui.ink }}
           >
             {info.query}
           </Text>
@@ -382,8 +382,8 @@ export default function Place() {
         )}
         <Text
           style={{
-            fontSize: 13,
-            lineHeight: 20,
+            fontSize: 16,
+            lineHeight: 22,
             color: ui.muted,
             marginTop: 8,
           }}
@@ -434,7 +434,7 @@ export default function Place() {
               }}
               style={{ minHeight: 48, paddingVertical: 12 }}
             >
-              <Text style={{ fontSize: 14, lineHeight: 22, color: ui.blue }}>
+              <Text style={{ fontSize: 16, lineHeight: 22, color: ui.blue }}>
                 {platformLabel(platformOf(post))} · {post.name}
                 {postLink(post) ? " ↗" : ""}
               </Text>
@@ -469,10 +469,10 @@ export default function Place() {
             }}
             style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}
           >
-            <Text style={{ color: ui.danger, fontSize: 15, fontWeight: "600" }}>가고 싶은 곳에서 빼기</Text>
+            <Text style={{ color: ui.danger, fontSize: 16, fontWeight: "600" }}>가고 싶은 곳에서 빼기</Text>
           </Pressable>
           {!!removeMessage && (
-            <Text accessibilityRole="alert" style={{ color: ui.muted, fontSize: 13, textAlign: "center" }}>
+            <Text accessibilityRole="alert" style={{ color: ui.muted, fontSize: 16, textAlign: "center" }}>
               {removeMessage}
             </Text>
           )}
@@ -537,8 +537,8 @@ export default function Place() {
               </Text>
               <Text
                 style={{
-                  fontSize: 13,
-                  lineHeight: 20,
+                  fontSize: 16,
+                  lineHeight: 22,
                   color: ui.muted,
                   marginTop: 4,
                 }}

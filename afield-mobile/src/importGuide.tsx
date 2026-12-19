@@ -84,7 +84,7 @@ export function ImportGuide() {
               }}
               contentContainerStyle={{ padding: 22, paddingBottom: 36 }}
             >
-              <Text style={{ fontSize: 15, color: ui.accent, marginBottom: 8 }}>
+              <Text style={{ fontSize: 16, color: ui.accent, marginBottom: 8 }}>
                 Instagram 가져오기 · {step + 1} / {steps.length}
               </Text>
               <H>{item.title}</H>
@@ -134,7 +134,7 @@ export function ImportGuide() {
                 ))}
                 <Text
                   style={{
-                    fontSize: 13,
+                    fontSize: 16,
                     color: ui.muted,
                     textAlign: "center",
                     marginTop: 4,
@@ -186,7 +186,7 @@ export function ImportGuide() {
                 }
                 style={{ minHeight: 44, justifyContent: "center" }}
               >
-                <Text style={{ fontSize: 15, color: ui.accent }}>
+                <Text style={{ fontSize: 16, color: ui.accent }}>
                   Instagram 공식 도움말 ↗
                 </Text>
               </Pressable>

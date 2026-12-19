@@ -44,7 +44,7 @@ export function QuickAdd({
         }}
       />
       {!!address && (
-        <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginTop: 6 }}>
+        <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 6 }}>
           📍 {address}
         </Text>
       )}
@@ -63,7 +63,7 @@ export function QuickAdd({
         />
       </View>
       {!!error && (
-        <Text accessibilityRole="alert" style={{ fontSize: 14, color: ui.danger, marginBottom: 8 }}>
+        <Text accessibilityRole="alert" style={{ fontSize: 16, color: ui.danger, marginBottom: 8 }}>
           {error}
         </Text>
       )}

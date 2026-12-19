@@ -121,7 +121,7 @@ export default function EditTrip() {
           </Text>
           <Text
             style={{
-              fontSize: 14,
+              fontSize: 16,
               lineHeight: 22,
               color: ui.accent,
               marginTop: 6,
@@ -134,7 +134,7 @@ export default function EditTrip() {
             <Text
               accessibilityLiveRegion="polite"
               style={{
-                fontSize: 14,
+                fontSize: 16,
                 lineHeight: 22,
                 color: ui.ink,
                 marginTop: 10,

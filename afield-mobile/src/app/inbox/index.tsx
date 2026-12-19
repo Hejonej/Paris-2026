@@ -62,7 +62,7 @@ export default function InboxHome() {
           {inbox.error}
         </Text>
       )}
-      <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 8 }}>
+      <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 8 }}>
         SNS에서 ‘링크 복사’ 후 여기서 붙여 넣으면 보관함에 쌓여요. 일정은 나중에 정해도 돼요.
       </Text>
       <Action title={busy ? "저장 중…" : "복사한 링크 붙여넣기"} tone="primary" disabled={busy} onPress={pasteClipboard} />
@@ -95,11 +95,11 @@ export default function InboxHome() {
             opacity: !text.trim() || busy ? 0.4 : 1,
           }}
         >
-          <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>저장</Text>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>저장</Text>
         </Pressable>
       </View>
       {!!message && (
-        <Text accessibilityLiveRegion="polite" style={{ fontSize: 14, color: ui.ink, marginTop: 10 }}>
+        <Text accessibilityLiveRegion="polite" style={{ fontSize: 16, color: ui.ink, marginTop: 10 }}>
           {message}
         </Text>
       )}
@@ -119,12 +119,12 @@ export default function InboxHome() {
       {tab === "shares" && (
         <>
           {!items.length && (
-            <Text style={{ fontSize: 14, color: ui.muted, lineHeight: 21 }}>
+            <Text style={{ fontSize: 16, color: ui.muted, lineHeight: 22 }}>
               아직 받은 공유가 없어요. Instagram·샤오홍슈에서 ‘링크 복사’를 누르고 위 버튼을 눌러 보세요.
             </Text>
           )}
           {counts.to_review > 0 && (
-            <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 4 }}>
+            <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 4 }}>
               게시물 {counts.to_review}개에서 장소 후보 {counts.places}곳을 확인할 수 있어요.
             </Text>
           )}
@@ -133,7 +133,7 @@ export default function InboxHome() {
             if (!list.length) return null;
             return (
               <View key={g} style={{ marginBottom: 14 }}>
-                <Text style={{ fontSize: 14, fontWeight: "700", color: ui.ink, marginTop: 6 }}>
+                <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink, marginTop: 6 }}>
                   {statusLabel[g]} · {list.length}
                 </Text>
                 {list.map((i) => (
@@ -168,11 +168,11 @@ export default function InboxHome() {
       {tab === "shopping" && <ShoppingPanel initialFilter={routeValue(params.trip) || "all"} />}
       {tab === "library" && (
         <>
-          <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 4, lineHeight: 19 }}>
+          <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 4, lineHeight: 22 }}>
             아직 여행이 정해지지 않은 장소예요. 여행을 만들면 여기서 바로 연결할 수 있어요.
           </Text>
           {!inbox.state.library.length && (
-            <Text style={{ fontSize: 14, color: ui.muted, marginTop: 8 }}>
+            <Text style={{ fontSize: 16, color: ui.muted, marginTop: 8 }}>
               받은 공유에서 장소를 고르고 ‘내 보관함’에 저장하면 여기에 모여요.
             </Text>
           )}
@@ -188,20 +188,20 @@ export default function InboxHome() {
                   style={{ paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 10 }}
                 >
                   <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 15, color: ui.ink }}>{p.name}</Text>
-                    <Text style={{ fontSize: 13, color: ui.muted, marginTop: 2 }}>
+                    <Text style={{ fontSize: 16, color: ui.ink }}>{p.name}</Text>
+                    <Text style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>
                       {[p.area || "지역 미정", p.category, platformLabel(p.platform), "주소 미확인"].join(" · ")}
                     </Text>
                   </View>
-                  <Text style={{ fontSize: 13, color: linked.length ? ui.ink : ui.muted }}>
+                  <Text style={{ fontSize: 16, color: linked.length ? ui.ink : ui.muted }}>
                     {linked.length ? linked.join(", ") : "여행 미정"}
                   </Text>
                 </Pressable>
                 {expanded && (
                   <View style={{ paddingBottom: 12, gap: 8 }}>
-                    <Text style={{ fontSize: 13, color: ui.muted }}>여행에 연결</Text>
+                    <Text style={{ fontSize: 16, color: ui.muted }}>여행에 연결</Text>
                     {!live.length && (
-                      <Text style={{ fontSize: 13, color: ui.muted }}>먼저 여행을 만들어 주세요.</Text>
+                      <Text style={{ fontSize: 16, color: ui.muted }}>먼저 여행을 만들어 주세요.</Text>
                     )}
                     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                       {live.map((t) => (

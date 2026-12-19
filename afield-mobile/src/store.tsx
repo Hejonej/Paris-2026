@@ -3,6 +3,7 @@ import {
   validMoveHistory,
   type ReplanProposal,
 } from "./replanning";
+import { placeCity } from "./tripCity";
 import { setVisit } from "./visits";
 import { applyManualEdit, applyChatDays, editSnapshot } from "./manualEditing";
 import type { EditOptions } from "./manualEditing";
@@ -111,6 +112,7 @@ type Store = {
     name: string,
     query: string,
     category: string,
+    note?: string,
   ) => Result;
   ready: boolean;
   loadFailed: boolean;
@@ -540,7 +542,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       if (r.ok) update(r.trips);
       return { ok: r.ok, message: r.message };
     },
-    addManualPlace: (id, name, query, category) => {
+    addManualPlace: (id, name, query, category, note) => {
       const t = current.current.find((t) => t.id === id && !t.deletedAt);
       if (
         !t ||
@@ -580,8 +582,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
                     query: query.trim(),
                     address: query.trim(),
                     category,
-                    area: t.city,
+                    // The city its address names (Fitzroy VIC → Melbourne), not always the first one.
+                    area: placeCity(t, { address: query }) || t.city,
                     description: "직접 입력하고 위치를 확인한 장소",
+                    ...(note?.trim() ? { note: note.trim().slice(0, 500) } : {}),
                     image: "",
                     sourcePostIds: [],
                     matchStatus: "confirmed",

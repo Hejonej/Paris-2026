@@ -91,10 +91,10 @@ export default function Inspiration() {
       {reviewMode && (
         <View style={{ marginBottom: 14 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: 13, fontWeight: "600", color: ui.muted }}>
+            <Text style={{ fontSize: 16, fontWeight: "600", color: ui.muted }}>
               {`${index + 1} / ${posts.length}`}
             </Text>
-            <Text style={{ fontSize: 13, color: ui.muted }}>{`남은 게시물 ${progress.left.filter((p) => p.id !== postId).length}개`}</Text>
+            <Text style={{ fontSize: 16, color: ui.muted }}>{`남은 게시물 ${progress.left.filter((p) => p.id !== postId).length}개`}</Text>
           </View>
           <View style={{ height: 4, borderRadius: 2, backgroundColor: ui.line, marginTop: 8, overflow: "hidden" }}>
             <View style={{ height: 4, backgroundColor: ui.ink, width: `${Math.max(2, Math.round((progress.seen / Math.max(1, posts.length)) * 100))}%` }} />
@@ -159,7 +159,7 @@ export default function Inspiration() {
                 </Text>
                 <Text
                   style={{
-                    fontSize: 13,
+                    fontSize: 16,
                     color: p.matchStatus === "confirmed" ? ui.blue : ui.muted,
                     marginTop: 5,
                   }}
@@ -197,7 +197,7 @@ export default function Inspiration() {
         <Text
           selectable
           style={{
-            fontSize: 15,
+            fontSize: 16,
             lineHeight: 24,
             color: ui.ink,
             marginBottom: 24,
@@ -241,15 +241,15 @@ export default function Inspiration() {
           <Text style={{ fontSize: 16, color: ui.ink }}>
             {selected.has(c.id) ? "☑" : "□"} {c.name}
           </Text>
-          <Text style={{ fontSize: 13, color: ui.muted, marginTop: 5 }}>
+          <Text style={{ fontSize: 16, color: ui.muted, marginTop: 5 }}>
             {candidateSource(c)} · 위치 확인 필요
           </Text>
           {!!c.description ? (
-            <Text numberOfLines={2} style={{ fontSize: 13, lineHeight: 19, color: ui.ink, marginTop: 3 }}>
+            <Text numberOfLines={2} style={{ fontSize: 16, lineHeight: 22, color: ui.ink, marginTop: 3 }}>
               {c.description}
             </Text>
           ) : !!c.evidence && (
-            <Text numberOfLines={2} style={{ fontSize: 13, color: ui.muted, marginTop: 3 }}>
+            <Text numberOfLines={2} style={{ fontSize: 16, color: ui.muted, marginTop: 3 }}>
               화면 글자 “{c.evidence}”
             </Text>
           )}
@@ -265,7 +265,7 @@ export default function Inspiration() {
       {mergeOpen && selected.size >= 2 && (
         <View style={{ marginTop: 12, padding: 16, borderRadius: 12, backgroundColor: ui.surface, borderWidth: 1, borderColor: ui.line }}>
           <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>어느 게 장소 이름인가요?</Text>
-          <Text style={{ fontSize: 13, lineHeight: 19, color: ui.muted, marginTop: 4, marginBottom: 8 }}>
+          <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 4, marginBottom: 8 }}>
             나머지 글은 그 장소의 메모로 들어가요.
           </Text>
           {availableCandidates
@@ -285,7 +285,7 @@ export default function Inspiration() {
                 }}
                 style={{ minHeight: 48, paddingVertical: 12, borderTopWidth: 1, borderColor: ui.line }}
               >
-                <Text numberOfLines={2} style={{ fontSize: 15, color: ui.ink }}>{c.name}</Text>
+                <Text numberOfLines={2} style={{ fontSize: 16, color: ui.ink }}>{c.name}</Text>
               </Pressable>
             ))}
           <Action title="취소" tone="link" onPress={() => setMergeOpen(false)} />
@@ -339,7 +339,7 @@ export default function Inspiration() {
         <Text
           accessibilityRole="alert"
           style={{
-            fontSize: 14,
+            fontSize: 16,
             lineHeight: 22,
             color: ui.accent,
             marginTop: 12,
@@ -384,7 +384,7 @@ export default function Inspiration() {
           }}
           style={{ flex: 1, minHeight: 50, borderRadius: 10, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center" }}
         >
-          <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>
             {alreadySaved.length ? "완료 · 다음 게시물" : "장소 없음 · 넘기기"}
           </Text>
         </Pressable>
@@ -394,7 +394,7 @@ export default function Inspiration() {
             onPress={() => savePlaces([...selected], true)}
             style={{ flex: 1, minHeight: 50, borderRadius: 10, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center" }}
           >
-            <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>{`${selected.size}곳 저장 · 다음 ›`}</Text>
+            <Text style={{ fontSize: 16, fontWeight: "600", color: "#fff" }}>{`${selected.size}곳 저장 · 다음 ›`}</Text>
           </Pressable>
         )}
       </View>

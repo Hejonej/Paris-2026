@@ -178,7 +178,7 @@ export default function Candidates() {
             style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44, alignSelf: "flex-start" }}
           >
             <Ionicons name="chevron-back" size={18} color={ui.blue} />
-            <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue }}>가고 싶은 곳</Text>
+            <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue }}>가고 싶은 곳</Text>
           </Pressable>
           <H>{startPost ? "게시물을 가져왔어요" : `가져온 게시물 ${posts.length}`}</H>
           <Field
@@ -204,7 +204,7 @@ export default function Candidates() {
               <Text style={s.title} numberOfLines={2}>
                 {nextUnseen.name}
               </Text>
-              <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue, marginTop: 6 }}>이어서 보기 →</Text>
+              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue, marginTop: 6 }}>이어서 보기 →</Text>
             </Pressable>
           )}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
@@ -220,7 +220,7 @@ export default function Candidates() {
                 onPress={() => setFilter(f.id)}
                 style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: "center", backgroundColor: filter === f.id ? ui.subtle : "transparent", borderRadius: 6 }}
               >
-                <Text style={{ fontSize: 13, color: ui.ink }}>{f.label}</Text>
+                <Text style={{ fontSize: 16, color: ui.ink }}>{f.label}</Text>
               </Pressable>
             ))}
           </View>
@@ -244,6 +244,15 @@ export default function Candidates() {
             <Text style={{ flex: 1, fontSize: 28, lineHeight: 36, fontWeight: "700", color: ui.ink }}>가고 싶은 곳</Text>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="장소 직접 추가"
+              onPress={() => router.push({ pathname: "/trip/[tripId]/recommend", params: { tripId, tab: "manual" } })}
+              style={{ height: 36, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 18, backgroundColor: ui.ink, marginRight: 4 }}
+            >
+              <Ionicons name="add" size={18} color="#fff" />
+              <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>추가</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel="장소 검색"
               accessibilityState={{ expanded: searching }}
               onPress={() => {
@@ -263,8 +272,8 @@ export default function Candidates() {
             >
               <Ionicons name="options-outline" size={22} color={ui.ink} />
               {filterCount > 0 && (
-                <View style={{ minWidth: 18, height: 18, borderRadius: 9, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
-                  <Text style={{ color: "#fff", fontSize: 11, fontWeight: "700" }}>{filterCount}</Text>
+                <View style={{ minWidth: 24, height: 24, borderRadius: 12, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
+                  <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>{filterCount}</Text>
                 </View>
               )}
             </Pressable>
@@ -286,7 +295,7 @@ export default function Candidates() {
                   onPress={() => setCityFilter(c.id)}
                   style={{ minHeight: 40, justifyContent: "center", borderBottomWidth: 2, borderColor: cityFilter === c.id ? ui.ink : "transparent" }}
                 >
-                  <Text style={{ fontSize: 15, fontWeight: "600", color: cityFilter === c.id ? ui.ink : ui.muted }}>{c.label}</Text>
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: cityFilter === c.id ? ui.ink : ui.muted }}>{c.label}</Text>
                 </Pressable>
               ))}
             </ScrollView>
@@ -303,7 +312,7 @@ export default function Candidates() {
           )}
           {filtering && (
             <View style={{ paddingVertical: 8, marginBottom: 8, borderBottomWidth: 1, borderColor: ui.line }}>
-              <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 6 }}>종류</Text>
+              <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 6 }}>종류</Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
                 {[{ id: "all", label: "전체" }, ...kindChoices].map((k) => (
                   <Pressable
@@ -313,11 +322,11 @@ export default function Candidates() {
                     onPress={() => setKind(k.id)}
                     style={{ minHeight: 40, paddingHorizontal: 12, justifyContent: "center", borderRadius: 20, borderWidth: 1, borderColor: kind === k.id ? ui.ink : ui.line, backgroundColor: kind === k.id ? ui.ink : "transparent" }}
                   >
-                    <Text style={{ fontSize: 14, color: kind === k.id ? "#fff" : ui.ink }}>{k.label}</Text>
+                    <Text style={{ fontSize: 16, color: kind === k.id ? "#fff" : ui.ink }}>{k.label}</Text>
                   </Pressable>
                 ))}
               </View>
-              <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 6 }}>상태</Text>
+              <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 6 }}>상태</Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {[
                   { id: "all", label: "전체" },
@@ -332,7 +341,7 @@ export default function Candidates() {
                     onPress={() => setPlaceFilter(f.id)}
                     style={{ minHeight: 40, paddingHorizontal: 12, justifyContent: "center", borderRadius: 20, borderWidth: 1, borderColor: placeFilter === f.id ? ui.ink : ui.line, backgroundColor: placeFilter === f.id ? ui.ink : "transparent" }}
                   >
-                    <Text style={{ fontSize: 14, color: placeFilter === f.id ? "#fff" : ui.ink }}>{f.label}</Text>
+                    <Text style={{ fontSize: 16, color: placeFilter === f.id ? "#fff" : ui.ink }}>{f.label}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -343,7 +352,7 @@ export default function Candidates() {
                 style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, marginTop: 8 }}
               >
                 <Ionicons name="book-outline" size={16} color={ui.blue} />
-                <Text style={{ fontSize: 14, fontWeight: "600", color: ui.blue }}>종류별로 책처럼 보기 ›</Text>
+                <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue }}>종류별로 책처럼 보기 ›</Text>
               </Pressable>
             </View>
           )}
@@ -470,7 +479,7 @@ export default function Candidates() {
                 size={16}
                 color={ui.muted}
               />
-              <Text style={{ fontSize: 13, color: ui.muted }}>
+              <Text style={{ fontSize: 16, color: ui.muted }}>
                 {r.post.capture ? "" : platformLabel(platformOf(r.post)) + " · "}
                 {r.post.collection}
               </Text>
@@ -488,8 +497,8 @@ export default function Candidates() {
             </Text>
             <Text
               style={{
-                fontSize: 13,
-                lineHeight: 20,
+                fontSize: 16,
+                lineHeight: 22,
                 color: ui.muted,
                 marginTop: 6,
               }}
@@ -536,21 +545,34 @@ export default function Candidates() {
             style={{
               flexDirection: "row",
               gap: 14,
-              paddingVertical: 16,
+              paddingVertical: 14,
+              alignItems: "center",
               borderBottomWidth: 1,
               borderColor: ui.line,
             }}
           >
-            {!!r.place.image && (
+            {r.place.image ? (
               <Image
                 source={imageSource(r.place.image)}
-                style={{
-                  width: 56,
-                  height: 56,
-                  borderRadius: 8,
-                  backgroundColor: ui.line,
-                }}
+                style={{ width: 52, height: 52, borderRadius: 12, backgroundColor: ui.line }}
               />
+            ) : (
+              <View
+                style={{
+                  width: 52,
+                  height: 52,
+                  borderRadius: 12,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: !confirmed(r.place) ? "#FFF4E5" : scheduled(r.place.id).length ? ui.blueSoft : ui.subtle,
+                }}
+              >
+                <Ionicons
+                  name={KIND_ICON[kindsOf(r.place).find((k) => k !== "etc") || "etc"] || "location-outline"}
+                  size={24}
+                  color={!confirmed(r.place) ? "#B54708" : scheduled(r.place.id).length ? ui.blue : ui.ink}
+                />
+              </View>
             )}
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
@@ -567,13 +589,13 @@ export default function Candidates() {
               {"note" in r.place && !!r.place.note && (
                 <Text
                   numberOfLines={1}
-                  style={{ fontSize: 14, lineHeight: 20, color: ui.ink, marginTop: 2 }}
+                  style={{ fontSize: 16, lineHeight: 22, color: ui.ink, marginTop: 2 }}
                 >
                   {r.place.note}
                 </Text>
               )}
               <View style={{ flexDirection: "row", marginTop: 4 }}>
-              <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 20, color: ui.muted }}>
+              <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 22, color: ui.muted }}>
                 {[
                   kindsOf(r.place).filter((k) => k !== "etc").map(chapterLabel)[0] || r.place.category,
                   cityFilter === "all" && cityOf(r.place) ? cityName(cityOf(r.place)) : "",
@@ -586,8 +608,8 @@ export default function Candidates() {
                   numberOfLines={1}
                   style={{
                     flexShrink: 1,
-                    fontSize: 13,
-                    lineHeight: 20,
+                    fontSize: 16,
+                    lineHeight: 22,
                     color: !confirmed(r.place) ? "#B54708" : scheduled(r.place.id).length ? ui.blue : ui.muted,
                     fontWeight: !confirmed(r.place) || scheduled(r.place.id).length ? "600" : "400",
                   }}
@@ -615,9 +637,9 @@ export default function Candidates() {
         accessibilityLiveRegion="polite"
         style={{ position: "absolute", left: 16, right: 16, bottom: 16, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: ui.ink, borderRadius: 10, paddingHorizontal: 16, minHeight: 48 }}
       >
-        <Text style={{ flex: 1, color: "#fff", fontSize: 14 }}>빼려는 장소의 − 를 누르세요</Text>
+        <Text style={{ flex: 1, color: "#fff", fontSize: 16 }}>빼려는 장소의 − 를 누르세요</Text>
         <Pressable accessibilityRole="button" onPress={() => setEditing(false)} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 4 }}>
-          <Text style={{ color: "#fff", fontSize: 15, fontWeight: "700" }}>완료</Text>
+          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>완료</Text>
         </Pressable>
       </View>
     )}
@@ -626,7 +648,7 @@ export default function Candidates() {
         accessibilityLiveRegion="polite"
         style={{ position: "absolute", left: 16, right: 16, bottom: 16, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: ui.ink, borderRadius: 10, paddingHorizontal: 16, minHeight: 48 }}
       >
-        <Text style={{ flex: 1, color: "#fff", fontSize: 14 }} numberOfLines={2}>
+        <Text style={{ flex: 1, color: "#fff", fontSize: 16 }} numberOfLines={2}>
           {undo.text}
         </Text>
         {!!undo.removed && (
@@ -638,7 +660,7 @@ export default function Candidates() {
             }}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
-            <Text style={{ color: "#9DB8FF", fontSize: 15, fontWeight: "700" }}>되돌리기</Text>
+            <Text style={{ color: "#9DB8FF", fontSize: 16, fontWeight: "700" }}>되돌리기</Text>
           </Pressable>
         )}
       </View>
@@ -646,3 +668,16 @@ export default function Candidates() {
     </View>
   );
 }
+
+// 종류 → icon for a place row without a photo.
+const KIND_ICON: Partial<Record<ChapterId, React.ComponentProps<typeof Ionicons>["name"]>> = {
+  meal: "restaurant-outline",
+  bakery: "ice-cream-outline",
+  cafe: "cafe-outline",
+  bar: "beer-outline",
+  shopping: "bag-handle-outline",
+  sights: "camera-outline",
+  culture: "color-palette-outline",
+  stay: "bed-outline",
+  etc: "location-outline",
+};

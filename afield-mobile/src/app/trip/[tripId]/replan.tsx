@@ -162,7 +162,7 @@ export default function Replan() {
                   {dateLabel(proposal.sourceDate)} {original ? partOfDay(original.time) : ""} →{" "}
                   {dateLabel(row.date)} {rowWhen(row)}
                 </P>
-                <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted }}>
+                <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
                   {row.reason}
                 </Text>
               </Pressable>
@@ -203,7 +203,7 @@ export default function Replan() {
               onPress={() => setConsent(!consent)}
               style={{ minHeight: 48, paddingVertical: 16 }}
             >
-              <Text style={{ fontSize: 15, lineHeight: 23, color: ui.blue }}>
+              <Text style={{ fontSize: 16, lineHeight: 23, color: ui.blue }}>
                 <Ionicons
                   name={consent ? "checkbox" : "square-outline"}
                   size={24}
@@ -356,7 +356,7 @@ export default function Replan() {
                       {placeText(e.name)}
                     </Text>
                     <Text
-                      style={{ fontSize: 13, color: ui.muted, marginTop: 5 }}
+                      style={{ fontSize: 16, color: ui.muted, marginTop: 5 }}
                     >
                       {locked ||
                         `${partOfDay(e.time)} · 날짜와 때를 AI가 다시 제안해요.`}

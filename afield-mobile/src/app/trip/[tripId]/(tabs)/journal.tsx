@@ -199,7 +199,7 @@ export default function Journal() {
               {!!record.note && (
                 <Text
                   style={{
-                    fontSize: 15,
+                    fontSize: 16,
                     lineHeight: 24,
                     color: ui.muted,
                     marginTop: 8,
@@ -214,7 +214,7 @@ export default function Journal() {
                 onPress={() => start(record)}
                 style={{ minHeight: 44, justifyContent: "center" }}
               >
-                <Text style={{ fontSize: 13, color: ui.blue }}>기록 수정</Text>
+                <Text style={{ fontSize: 16, color: ui.blue }}>기록 수정</Text>
               </Pressable>
             </View>
           </View>
@@ -285,11 +285,11 @@ export default function Journal() {
                   {entryId === entry.id && date === d ? "●" : "○"}
                 </Text>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 15, color: ui.ink }}>
+                  <Text style={{ fontSize: 16, color: ui.ink }}>
                     {entry.visitedOn ? "✓ " : ""}
                     {entry.name}
                   </Text>
-                  <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4 }}>
+                  <Text style={{ fontSize: 16, color: ui.muted, marginTop: 4 }}>
                     {dateLabel(d)}
                   </Text>
                 </View>
