@@ -1,19 +1,18 @@
 import { dayVisits, visitEligible } from "../../../../visits";
 import { cityLabel } from "../../../../segments";
 import { Sheet } from "../../../../sheet";
-import { DayReorder } from "../../../../dayReorderUI";
 import { LiveRow, useLiveReorder } from "../../../../liveReorder";
 import { moveItem, reorderedDays } from "../../../../dayReorder";
 import { QuickAdd } from "../../../../quickAddUI";
 import { ChatBox } from "../../../../planChatUI";
 import { askItineraryChat } from "../../../../itineraryChat";
 import { editSnapshot } from "../../../../manualEditing";
-import { lockReason } from "../../../../manualEditing";
 import { RouteTime } from "../../../../routeTimeUI";
 import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
 import { rememberVisit } from "../../../../footprints";
 import { localToday } from "../../../../planner";
+import { pinnedTime } from "../../../../dayReorder";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
 import { routeMode, timedFlights } from "../../../../planner";
@@ -32,6 +31,7 @@ import {
   Pressable,
   FlatList,
   Linking,
+  Alert,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -78,9 +78,8 @@ export default function Itinerary() {
     new Set(),
   );
   const [editNotice, setEditNotice] = useState("");
-  const [reviewDay, setReviewDay] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const [reorderOpen, setReorderOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
@@ -92,12 +91,11 @@ export default function Itinerary() {
   useEffect(() => {
     if (date) setSelection(date);
     setError("");
-    setReviewDay(false);
   }, [date, tripId]);
-  useEffect(() => {
-    setReviewDay(false);
-  }, [selection]);
-  const day = trip?.days.find((d) => d.date === selection) || trip?.days[0];
+  const day =
+    trip?.days.find((d) => d.date === selection) ||
+    trip?.days.find((d) => d.date === localToday()) ||
+    trip?.days[0];
   const visits = trip && day ? dayVisits(trip, day) : null;
   const footprintTitle =
     day?.date === localToday() ? "오늘의 발자취" : "이날의 발자취";
@@ -151,7 +149,7 @@ export default function Itinerary() {
   }, []);
   function saveDays(days: Day[], message: string) {
     if (!trip) return;
-    const r = applyChatDays(trip.id, days, editSnapshot(trip));
+    const r = applyChatDays(trip.id, days, editSnapshot(trip), removedStops(trip.days, days));
     if (!r.ok) return setError(r.message);
     setError("");
     editHaptic();
@@ -166,21 +164,46 @@ export default function Itinerary() {
     scrollY: pageOffset,
     onDrop: (id, to) => {
       if (!trip || !day) return;
-      const moved = moveItem(visibleItems, visibleItems.findIndex((e) => e.id === id), to);
+      const from = visibleItems.findIndex((e) => e.id === id);
+      if (from < 0 || from === to) return;
+      const moved = moveItem(visibleItems, from, to);
       const at = arrivalEntry ? day.items.findIndex((e) => e.id === arrivalEntry.id) : -1;
       const order = at >= 0 ? [...moved.slice(0, at), arrivalEntry!, ...moved.slice(at)] : moved;
-      saveDays(reorderedDays(trip, day.date, order), "순서를 바꾸고 시간을 다시 맞췄어요.");
+      const item = visibleItems[from];
+      confirmPinned(item, "옮길까요", () =>
+        saveDays(reorderedDays(trip, day.date, order), "순서를 바꾸고 시간을 다시 맞췄어요."),
+      );
     },
   });
-  function deleteEntry(item: Entry) {
-    if (!trip || !day) return;
-    saveDays(
-      trip.days.map((d) =>
-        d.date === day.date ? { ...d, items: d.items.filter((e) => e.id !== item.id) } : d,
-      ),
-      `${placeText(item.name)} 지웠어요.`,
+  // Flights and reservations have a fixed clock time: ask once before moving or removing them.
+  function confirmPinned(item: Entry, verb: string, go: () => void) {
+    if (!trip || !day || !pinnedTime(trip, day.date, item)) return go();
+    Alert.alert(
+      `${placeText(item.name)}`,
+      `시간이 정해진 예약·항공 일정이에요. 그래도 ${verb}?`,
+      [
+        { text: "취소", style: "cancel" },
+        { text: "네", onPress: go },
+      ],
     );
   }
+  // Taking a stop off the day sends it back to "가고 싶은 곳" (it is not lost).
+  function deleteEntry(item: Entry) {
+    if (!trip || !day) return;
+    confirmPinned(item, "일정에서 뺄까요", () =>
+      saveDays(
+        trip.days.map((d) =>
+          d.date === day.date ? { ...d, items: d.items.filter((e) => e.id !== item.id) } : d,
+        ),
+        item.anchorKey
+          ? `${placeText(item.name)} 일정에서 뺐어요.`
+          : `${placeText(item.name)}, 가고 싶은 곳으로 돌려보냈어요.`,
+      ),
+    );
+  }
+  const isToday = day?.date === localToday();
+  const nextUp = isToday ? visibleItems.find((e) => !e.visitedOn) : undefined;
+  const nextLocation = nextUp ? entryLocation(nextUp) : undefined;
   const firstStop = locatedStops[0]?.location;
   const lastStop = locatedStops[locatedStops.length - 1]?.location;
   const updatedIndex = day?.items.findIndex((e) => e.id === updatedEntry) ?? -1;
@@ -247,63 +270,22 @@ export default function Itinerary() {
                 </Text>
               </Pressable>
             )}
-            {!!day?.items.length && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="이 날 일정 순서 바꾸기·삭제"
-                onPress={() => {
-                  editHaptic();
-                  setReorderOpen(true);
-                }}
-                style={{
-                  flexDirection: "row",
-                  gap: 4,
-                  minHeight: 44,
-                  paddingHorizontal: 8,
-                  alignItems: "center",
-                }}
-              >
-                <Ionicons name="swap-vertical" size={17} color={ui.blue} />
-                <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue }}>
-                  순서·삭제
-                </Text>
-              </Pressable>
-            )}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="일정 수동 편집"
-              onPress={() => manualEdit()}
+              accessibilityLabel="일정 메뉴 더 보기"
+              hitSlop={4}
+              onPress={() => {
+                editHaptic();
+                setMenuOpen(true);
+              }}
               style={{
                 minHeight: 44,
-                paddingHorizontal: 8,
+                minWidth: 44,
+                alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue }}>
-                편집
-              </Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="여행 조건 입력 · AI 일정 짜기"
-              onPress={() =>
-                router.push({
-                  pathname: "/trip/[tripId]/plan",
-                  params: { tripId },
-                })
-              }
-              style={{
-                flexDirection: "row",
-                gap: 8,
-                minHeight: 44,
-                alignItems: "center",
-                paddingHorizontal: 8,
-              }}
-            >
-              <Ionicons name="options-outline" size={18} color={ui.blue} />
-              <Text style={{ color: ui.blue, fontSize: 15, fontWeight: "600" }}>
-                AI 계획
-              </Text>
+              <Ionicons name="ellipsis-horizontal" size={22} color={ui.blue} />
             </Pressable>
           </View>
         </View>
@@ -461,28 +443,6 @@ export default function Itinerary() {
                     : ""}
                 </Text>
               </View>
-              {!!visits?.places.length && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="하루 정리 열기"
-                  onPress={() => setReviewDay(true)}
-                  style={{
-                    minHeight: 44,
-                    paddingHorizontal: 12,
-                    justifyContent: "center",
-                    borderWidth: 1,
-                    borderColor: ui.line,
-                    borderRadius: 8,
-                    backgroundColor: ui.surface,
-                  }}
-                >
-                  <Text
-                    style={{ fontSize: 14, fontWeight: "600", color: ui.ink }}
-                  >
-                    하루 정리
-                  </Text>
-                </Pressable>
-              )}
             </View>
             {!!visits?.places.length && (
               <View
@@ -512,6 +472,36 @@ export default function Itinerary() {
               </View>
             )}
           </View>
+          {!!nextUp && (
+            <View style={styles.next} accessibilityLabel={`다음 일정 ${nextUp.time} ${placeText(nextUp.name)}`}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.nextLabel}>다음 · {nextUp.time}</Text>
+                <Text style={styles.nextName} numberOfLines={1}>
+                  {placeText(nextUp.name)}
+                </Text>
+              </View>
+              {!!nextLocation && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${placeText(nextUp.name)} 길찾기`}
+                  onPress={() => open(navigationUrl(nextLocation, day.travelModes?.[legKey("origin", nextUp.id)] || planningModes(trip?.planning)[0]))}
+                  style={styles.nextButton}
+                >
+                  <Ionicons name="navigate" size={16} color={ui.blue} />
+                  <Text style={styles.nextButtonText}>길찾기</Text>
+                </Pressable>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${placeText(nextUp.name)} 완료`}
+                onPress={() => toggleVisit(nextUp)}
+                style={[styles.nextButton, { backgroundColor: ui.blue, borderColor: ui.blue }]}
+              >
+                <Ionicons name="checkmark" size={16} color="white" />
+                <Text style={[styles.nextButtonText, { color: "white" }]}>완료</Text>
+              </Pressable>
+            </View>
+          )}
           {trip?.replanHistory?.flatMap((h) =>
             h.changes
               .filter((c) => c.fromDate === day.date)
@@ -1296,165 +1286,6 @@ export default function Itinerary() {
           />
         </>
       )}
-      {!!pendingPosts.length && (
-        <Action
-          title={`남은 게시물 ${pendingPosts.length}개 계속 보기 →`}
-          tone="link"
-          onPress={() =>
-            router.navigate({
-              pathname: "/trip/[tripId]/candidates",
-              params: {
-                tripId,
-                section: "inspiration",
-                postFilter: "pending",
-                returnTo: "itinerary",
-                date: day?.date,
-              },
-            })
-          }
-        />
-      )}
-      {!!visits?.done.length && (
-        <Action
-          title={`${footprintTitle} · 하트 도장 ${visits.done.length}개`}
-          onPress={openFootprints}
-        />
-      )}
-      {!!visits?.places.length && (
-        <Action
-          title="하루 정리 · 다녀온 곳과 남은 곳"
-          secondary
-          onPress={() => setReviewDay(true)}
-        />
-      )}
-      <Sheet
-        visible={reviewDay}
-        title="하루 정리"
-        onClose={() => setReviewDay(false)}
-      >
-        {trip && day && visits && (
-          <View>
-            <Text style={s.title}>{dateLabel(day.date)}</Text>
-            <P>
-              다녀온 곳 {visits.done.length}곳 · 아직 체크하지 않은 곳{" "}
-              {visits.remaining.length}곳
-            </P>
-            <P>
-              체크하지 않았다고 못 간 곳으로 확정하지 않아요. 다녀온 곳은 지금
-              체크하고, 남은 곳은 필요할 때 날짜와 시간을 바꿔 주세요.
-            </P>
-            {day.date === trip.end && (
-              <P>
-                여행의 마지막 날이에요. 남은 곳을 자동으로 다음 날에 넣거나
-                지우지 않아요.
-              </P>
-            )}
-            {visits.places.map((item) => {
-              const locked = lockReason(trip, day.date, item);
-              return (
-                <View
-                  key={item.id}
-                  style={{
-                    borderTopWidth: 1,
-                    borderTopColor: ui.line,
-                    paddingVertical: 12,
-                  }}
-                >
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 10,
-                    }}
-                  >
-                    <Pressable
-                      accessibilityRole="checkbox"
-                      accessibilityLabel={`하루 정리: ${placeText(item.name)} 방문 완료`}
-                      accessibilityState={{ checked: !!item.visitedOn }}
-                      onPress={() => toggleVisit(item)}
-                      style={{
-                        width: 44,
-                        height: 44,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Ionicons
-                        name={
-                          item.visitedOn
-                            ? "checkmark-circle"
-                            : "ellipse-outline"
-                        }
-                        size={24}
-                        color={item.visitedOn ? ui.blue : ui.muted}
-                      />
-                    </Pressable>
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={{
-                          fontSize: 16,
-                          fontWeight: "600",
-                          color: ui.ink,
-                        }}
-                      >
-                        {placeText(item.name)}
-                      </Text>
-                      <Text
-                        style={{ fontSize: 13, color: ui.muted, marginTop: 4 }}
-                      >
-                        {item.time} ·{" "}
-                        {item.visitedOn
-                          ? "다녀왔어요"
-                          : "아직 체크하지 않았어요"}
-                      </Text>
-                    </View>
-                  </View>
-                  {!item.visitedOn &&
-                    (locked ? (
-                      <P>{locked} · 기존 일정은 그대로 유지해요.</P>
-                    ) : (
-                      <Action
-                        title={`${placeText(item.name)} 날짜·시간 편집`}
-                        secondary
-                        onPress={() => {
-                          setReviewDay(false);
-                          manualEdit(item.id);
-                        }}
-                      />
-                    ))}
-                </View>
-              );
-            })}
-            <Action
-              title="못 간 곳, 남은 날짜에 나눠 배치"
-              secondary
-              onPress={() => {
-                setReviewDay(false);
-                router.push({
-                  pathname: "/trip/[tripId]/replan",
-                  params: { tripId, date: day.date },
-                });
-              }}
-            />
-            <Action
-              title={
-                visits.done.length
-                  ? `정리 마치고 ${footprintTitle} 보기`
-                  : "정리 마치기"
-              }
-              onPress={() => {
-                setReviewDay(false);
-                if (visits.done.length) openFootprints();
-              }}
-            />
-          </View>
-        )}
-      </Sheet>
-      {!!trip?.days.length && (
-        <View style={{ marginTop: 20 }}>
-          <Action title="대화로 일정 고치기" onPress={() => setChatOpen(true)} />
-        </View>
-      )}
       {!!trip && !!day && (
         <Sheet
           visible={addOpen}
@@ -1471,33 +1302,6 @@ export default function Itinerary() {
               setAddOpen(false);
               setError("");
               setEditNotice("일정에 바로 추가했어요.");
-              router.setParams({ manualEdited: "1" });
-              return "";
-            }}
-          />
-        </Sheet>
-      )}
-      {!!trip && !!day && (
-        <Sheet
-          visible={reorderOpen}
-          title={`순서·삭제 · ${dateLabel(day.date)}`}
-          onClose={() => setReorderOpen(false)}
-          fill
-        >
-          <DayReorder
-            trip={trip}
-            day={day}
-            onCancel={() => setReorderOpen(false)}
-            onSave={(days) => {
-              const r = applyChatDays(trip.id, days, editSnapshot(trip));
-              if (!r.ok) return r.message;
-              setReorderOpen(false);
-              setError("");
-              setEditNotice(
-                days.flatMap((d) => d.items).length < trip.days.flatMap((d) => d.items).length
-                  ? "일정을 지우고 순서에 맞춰 시간을 다시 계산했어요."
-                  : "순서를 바꾸고 시간을 다시 계산했어요.",
-              );
               router.setParams({ manualEdited: "1" });
               return "";
             }}
@@ -1527,7 +1331,7 @@ export default function Itinerary() {
               const snapshot = editSnapshot(latest);
               const r = await askItineraryChat(latest, message, history, day?.date, signal);
               const saved = r.changes.length
-                ? applyChatDays(trip.id, r.days, snapshot).ok
+                ? applyChatDays(trip.id, r.days, snapshot, removedStops(latest.days, r.days)).ok
                 : true;
               return { reply: r.reply, changes: r.changes, saved };
             }}
@@ -1535,19 +1339,55 @@ export default function Itinerary() {
           />
         </Sheet>
       )}
-      <View style={{ marginTop: 20 }}>
-        <Action
-          title={day ? "이 날짜에 갈 장소 찾기" : "예시 장소 둘러보기"}
-          secondary
-          onPress={() =>
-            router.push({
-              pathname: "/trip/[tripId]/recommend",
-              params: { tripId, ...(day ? { date: day.date } : {}) },
-            })
-          }
-        />
-      </View>
+      {!!trip && (
+        <Sheet visible={menuOpen} title={day ? dateLabel(day.date) : "일정"} onClose={() => setMenuOpen(false)}>
+          {(
+            [
+              ["chatbubble-ellipses-outline", "말로 일정 고치기", () => setChatOpen(true)],
+              day && ["calendar-outline", "다른 날로 옮기기 · 시간 바꾸기", () => manualEdit()],
+              day && !!visits?.remaining.length && ["git-branch-outline", "못 간 곳, 남은 날짜에 나눠 넣기", () =>
+                router.push({ pathname: "/trip/[tripId]/replan", params: { tripId, date: day.date } })],
+              day && !!visits?.done.length && ["footsteps-outline", `${footprintTitle} · 하트 도장 ${visits.done.length}개`, openFootprints],
+              ["search-outline", day ? "이 날짜에 갈 장소 찾기" : "예시 장소 둘러보기", () =>
+                router.push({ pathname: "/trip/[tripId]/recommend", params: { tripId, ...(day ? { date: day.date } : {}) } })],
+              !!pendingPosts.length && ["images-outline", `남은 게시물 ${pendingPosts.length}개 보기`, () =>
+                router.navigate({
+                  pathname: "/trip/[tripId]/candidates",
+                  params: { tripId, section: "inspiration", postFilter: "pending", returnTo: "itinerary", date: day?.date },
+                })],
+              ["options-outline", "AI로 일정 짜기 · 여행 조건", () => router.push({ pathname: "/trip/[tripId]/plan", params: { tripId } })],
+            ].filter(Boolean) as [React.ComponentProps<typeof Ionicons>["name"], string, () => void][]
+          ).map(([icon, label, go]) => (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              onPress={() => {
+                setMenuOpen(false);
+                go();
+              }}
+              style={styles.menuRow}
+            >
+              <Ionicons name={icon} size={20} color={ui.ink} />
+              <Text style={styles.menuText}>{label}</Text>
+            </Pressable>
+          ))}
+        </Sheet>
+      )}
+      <View style={{ height: 72 }} />
     </Page>
+    {!!trip?.days.length && (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="말로 일정 고치기"
+        onPress={() => setChatOpen(true)}
+        style={styles.chatBar}
+      >
+        <Ionicons name="chatbubble-ellipses-outline" size={18} color={ui.muted} />
+        <Text style={styles.chatBarText} numberOfLines={1}>
+          말로 고치기 · "점심은 브런치로 바꿔줘"
+        </Text>
+      </Pressable>
+    )}
     {!!toast && (
       <View
         accessibilityLiveRegion="polite"
@@ -1555,7 +1395,7 @@ export default function Itinerary() {
           position: "absolute",
           left: 16,
           right: 16,
-          bottom: 24,
+          bottom: 76,
           flexDirection: "row",
           alignItems: "center",
           gap: 12,
@@ -1586,7 +1426,66 @@ export default function Itinerary() {
     </View>
   );
 }
+/** Stops that were on the itinerary before and are gone after a change. */
+function removedStops(before: Day[], after: Day[]): Entry[] {
+  const kept = new Set(after.flatMap((d) => d.items.map((e) => e.id)));
+  return before.flatMap((d) => d.items).filter((e) => !kept.has(e.id));
+}
 const styles = StyleSheet.create({
+  next: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: ui.blueSoft,
+    marginBottom: 12,
+  },
+  nextLabel: { fontSize: 13, fontWeight: "600", color: ui.blue },
+  nextName: { fontSize: 17, fontWeight: "700", color: ui.ink, marginTop: 2 },
+  nextButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: ui.line,
+    backgroundColor: ui.surface,
+  },
+  nextButtonText: { fontSize: 14, fontWeight: "600", color: ui.blue },
+  menuRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    minHeight: 52,
+    borderBottomWidth: 1,
+    borderBottomColor: ui.line,
+  },
+  menuText: { fontSize: 16, color: ui.ink, flex: 1 },
+  chatBar: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    bottom: 16,
+    minHeight: 48,
+    borderRadius: 24,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: ui.surface,
+    borderWidth: 1,
+    borderColor: ui.line,
+    shadowColor: "#000",
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  chatBarText: { fontSize: 15, color: ui.muted, flex: 1 },
   entry: { flexDirection: "row", gap: 12, paddingTop: 14, paddingBottom: 14 },
   time: {
     width: 44,

@@ -1,5 +1,6 @@
 import { reservedMinutes } from "./visitTiming";
-import type { Trip, Day, Entry } from "./data";
+import type { Trip, Day, Entry, ImportedPlace } from "./data";
+import { tripPlaces } from "./data";
 import { minutes, clock } from "./planner";
 import { legKey } from "./routing";
 export const editSnapshot = (trip: Trip) =>
@@ -258,11 +259,58 @@ export function applyManualEdit(
 }
 // Saves days changed in the itinerary chat. The chat already kept protected stops; this only
 // checks that the trip did not change meanwhile and keeps travel modes of legs that still exist.
+/**
+ * A stop taken off the itinerary goes back to the trip's "가고 싶은 곳" instead of disappearing.
+ * Flights, hotels and meal/rest slots are not places to keep, so they are just removed.
+ */
+export function returnToCandidates(
+  trip: Trip,
+  removed: Entry[],
+): Pick<Trip, "candidates" | "importedPlaces"> {
+  const candidates = [...trip.candidates];
+  const imported: ImportedPlace[] = [...(trip.importedPlaces || [])];
+  const norm = (x: string) => x.trim().toLowerCase().replace(/\s+/g, " ");
+  for (const e of removed) {
+    if (e.anchorKey) continue;
+    const known = tripPlaces({ ...trip, importedPlaces: imported });
+    const id = e.placeId || e.location?.placeId;
+    if (id && known.some((p) => p.id === id)) {
+      if (!candidates.includes(id)) candidates.push(id);
+      continue;
+    }
+    const twin = known.find((p) => norm(p.name) === norm(e.name));
+    if (twin) {
+      if (!candidates.includes(twin.id)) candidates.push(twin.id);
+      continue;
+    }
+    if (!e.name.trim()) continue;
+    const query = e.location?.query?.trim() || "";
+    const pid = `returned-${e.id}`;
+    imported.push({
+      id: pid,
+      name: e.name.trim().slice(0, 80),
+      query: query || e.name.trim(),
+      ...(query ? { address: query } : {}),
+      ...(e.location?.placeId ? { googlePlaceId: e.location.placeId } : {}),
+      category: e.customTag || "",
+      area: trip.city,
+      description: "일정에서 뺀 장소",
+      image: "",
+      sourcePostIds: [],
+      matchStatus: query ? "confirmed" : "needs_confirmation",
+    });
+    candidates.push(pid);
+  }
+  return { candidates, importedPlaces: imported };
+}
+
 export function applyChatDays(
   trips: Trip[],
   tripId: string,
   days: Day[],
   snapshot: string,
+  /** Stops taken off the itinerary that should go back to "가고 싶은 곳". */
+  returned: Entry[] = [],
 ) {
   const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
   const fail = (message: string) => ({ trips, ok: false, message });
@@ -292,7 +340,14 @@ export function applyChatDays(
     ok: true,
     message: "대화로 일정을 고쳤어요.",
     trips: trips.map((t) =>
-      t.id === tripId ? { ...t, days: next, planDraft: undefined } : t,
+      t.id === tripId
+        ? {
+            ...t,
+            ...(returned.length ? returnToCandidates(t, returned) : {}),
+            days: next,
+            planDraft: undefined,
+          }
+        : t,
     ),
   };
 }

@@ -192,6 +192,7 @@ function harness(params, initialRaw = null, options = {}) {
           useRouter: () => router,
           useNavigation: () => stackNavigation,
           useFocusEffect: (callback) => React.useEffect(callback, [callback]),
+          Redirect: (props) => React.createElement("Redirect", props),
         };
       if (name === "@react-native-async-storage/async-storage") return storage;
       if (name.endsWith(".jpg")) return 1;
@@ -479,7 +480,7 @@ async function mountScreen(h, file) {
   };
 }
 test("timeline defaults to walking and opens a selected mode with fixed endpoints", async () => {
-  const h = harness({ tripId: "paris" });
+  const h = harness({ tripId: "paris", date: "2026-11-12" });
   const view = await mountScreen(
     h,
     "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
@@ -877,7 +878,7 @@ test("13th museum offers current-location directions and the following walk star
   await act(async () => view.tree.unmount());
 });
 test("changing a next stop updates the walk-start recommendation while leaving original MUST untouched", async () => {
-  const h = harness({ tripId: "paris" });
+  const h = harness({ tripId: "paris", date: "2026-11-12" });
   const view = await mountScreen(
     h,
     "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
@@ -910,7 +911,7 @@ test("changing a next stop updates the walk-start recommendation while leaving o
   await act(async () => view.tree.unmount());
 });
 test("activity badge opens choices and persists the user selection in the schedule", async () => {
-  const h = harness({ tripId: "paris" });
+  const h = harness({ tripId: "paris", date: "2026-11-12" });
   const view = await mountScreen(
     h,
     "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
@@ -941,7 +942,7 @@ test("activity badge opens choices and persists the user selection in the schedu
 
 test("custom tag entry updates the schedule and returns to its larger button", async () => {
   const view = await mountScreen(
-    harness({ tripId: "paris" }),
+    harness({ tripId: "paris", date: "2026-11-12" }),
     "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
   );
   const badge = view.tree.root.findAll(
@@ -1444,9 +1445,16 @@ test("ten imported posts resume as nine remaining after one is scheduled, while 
   await act(async () =>
     itinerary.tree.root
       .findAll(
+        (n) => n.type === "Pressable" && n.props.accessibilityLabel === "일정 메뉴 더 보기",
+      )[0]
+      .props.onPress(),
+  );
+  await act(async () =>
+    itinerary.tree.root
+      .findAll(
         (n) =>
           n.type === "Text" &&
-          n.children.includes("남은 게시물 9개 계속 보기 →"),
+          n.children.includes("남은 게시물 9개 보기"),
       )[0]
       .parent.props.onPress(),
   );
@@ -1480,7 +1488,7 @@ test("ten imported posts resume as nine remaining after one is scheduled, while 
 });
 test("activity pill is compact beside the place title with a separate larger touch target", async () => {
   const view = await mountScreen(
-    harness({ tripId: "paris" }),
+    harness({ tripId: "paris", date: "2026-11-12" }),
     "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
   );
   const component = view.tree.root.findAll(
@@ -2492,15 +2500,17 @@ test("visit check persists, can undo, protects completed manual edits and day re
     JSON.stringify(resumed.store.trips[0].days),
     JSON.stringify(original),
   );
-  await act(async () => tapText(resumed, "하루 정리 · 다녀온 곳과 남은 곳"));
-  assert.ok(
-    words(resumed.tree).includes(
-      "체크하지 않았다고 못 간 곳으로 확정하지 않아요",
-    ),
+  // Day review moved into the header menu: other-day moves open the editor.
+  await act(async () =>
+    resumed.tree.root
+      .findAll(
+        (n) => n.type === "Pressable" && n.props.accessibilityLabel === "일정 메뉴 더 보기",
+      )[0]
+      .props.onPress(),
   );
-  await act(async () => tapText(resumed, "Musée Carnavalet 날짜·시간 편집"));
+  await act(async () => tapText(resumed, "다른 날로 옮기기 · 시간 바꾸기"));
   assert.equal(h2.navigation.at(-1).pathname, "/trip/[tripId]/edit-itinerary");
-  assert.equal(h2.navigation.at(-1).params.entryId, "original-3");
+  assert.equal(h2.navigation.at(-1).params.date, "2026-11-13");
   await act(async () => resumed.tree.unmount());
 });
 
@@ -3200,4 +3210,42 @@ test("long-press edit mode and the place screen button both take a place out", a
   assert.ok(!place.store.trips[0].candidates.includes(other.id));
   assert.equal(ph.load("src/candidateUndo.ts").takePendingUndo().text, "‘Du Pain et des Idees’을 뺐어요");
   await act(async () => place.tree.unmount());
+});
+
+test("taking a stop off the itinerary sends it back to 가고 싶은 곳 and undo restores both", async () => {
+  const h = harness({ tripId: "paris", date: "2026-11-12" });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  const me = h.load("src/manualEditing.ts");
+  const trip = view.store.trips[0];
+  const chatStop = { id: "chat-x", time: "21:00", name: "Bar Test", location: { label: "Bar Test", query: "1 Rue Test, Paris", description: "" } };
+  const meal = { id: "meal-x", time: "12:00", name: "점심", anchorKey: "meal-2026-11-12" };
+  const withExtra = trip.days.map((d, i) => (i ? d : { ...d, items: [...d.items, meal, chatStop] }));
+  await act(async () => view.store.applyChatDays("paris", withExtra, me.editSnapshot(trip)));
+  const before = view.store.trips[0];
+  const removed = [meal, chatStop];
+  const after = before.days.map((d, i) => (i ? d : { ...d, items: d.items.filter((e) => !removed.some((r) => r.id === e.id)) }));
+  await act(async () => view.store.applyChatDays("paris", after, me.editSnapshot(before), removed));
+  const t = view.store.trips[0];
+  const back = t.importedPlaces.find((p) => p.id === "returned-chat-x");
+  assert.equal(back.name, "Bar Test");
+  assert.equal(back.query, "1 Rue Test, Paris");
+  assert.equal(back.matchStatus, "confirmed");
+  assert.ok(t.candidates.includes("returned-chat-x"));
+  assert.equal(t.importedPlaces.some((p) => p.name === "점심"), false);
+  assert.equal(t.days[0].items.some((e) => e.id === "chat-x"), false);
+  await act(async () => view.store.undoManualEdit("paris"));
+  const u = view.store.trips[0];
+  assert.ok(u.days[0].items.some((e) => e.id === "chat-x"));
+  assert.equal(u.candidates.includes("returned-chat-x"), false);
+  await act(async () => view.tree.unmount());
+});
+
+test("opening the app during a trip goes straight to today's itinerary", async () => {
+  const h = harness({});
+  const view = await mountScreen(h, "src/app/index.tsx");
+  // The harness clock is 2026-11-14, inside the Paris trip (11-12 to 11-16).
+  const to = view.tree.root.findAll((n) => n.type === "Redirect")[0].props.href;
+  assert.equal(to.pathname, "/trip/[tripId]/itinerary");
+  assert.equal(JSON.stringify(to.params), JSON.stringify({ tripId: "paris", date: "2026-11-14" }));
+  await act(async () => view.tree.unmount());
 });
