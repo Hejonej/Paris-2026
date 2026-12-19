@@ -113,6 +113,7 @@ export function buildChatRequest(
     "Earlier conversation (context only; the app's earlier replies may be outdated, so check the JSON instead of repeating them): " +
       JSON.stringify(history.slice(-6).map((t) => (t.role === "user" ? { traveler: t.text.slice(0, 400) } : { app: t.text.slice(0, 200) }))),
     "Traveler message: " + message.slice(0, 1000),
+    "ANSWER FORMAT (strict): `action` holds ONLY one pipe command from the list above, never a sentence (a sentence changes nothing). A new activity that is not a saved place (a run, a walk, a market) is ADDNEW with a short name and the address or area. Always end with one REPLY|<Korean answer>.",
   ].join("\n");
   return {
     trip: {
@@ -138,6 +139,14 @@ export function buildChatRequest(
     protectMust: true,
     verifyHours: true,
   };
+}
+
+/** Prose the AI wrote where a command belonged (nothing but REPLY/sentences): worth one retry. */
+export function onlyProse(data: unknown) {
+  const ops = suggestionsOf(data);
+  const real = ops.filter((o) => !/^(REPLY|NOTE)\|/i.test(o.action));
+  const prose = ops.filter((o) => /^NOTE\|/i.test(o.action)).map((o) => o.action.slice(5));
+  return real.length ? [] : prose;
 }
 
 export function suggestionsOf(data: unknown): { action: string; reason: string }[] {
@@ -396,7 +405,7 @@ export function finalReply(reply: string, notes: string[], changes: string[], sk
   if (!changes.length && skipped.length)
     text += ` (AI가 낸 수정 ${skipped.length}개는 일정에 맞지 않아 적용하지 못했어요. 다르게 말해 주시면 다시 해 볼게요.)`;
   else if (!changes.length && !reply)
-    text += " (AI가 일정을 바꾸는 명령을 보내지 않아 아무것도 바뀌지 않았어요. 장소 이름이나 주소를 함께 말해 주시거나, 일정 탭 위의 '추가'로 바로 넣을 수 있어요.)";
+    text += " (AI가 일정을 바꾸는 명령을 보내지 않아 아무것도 바뀌지 않았어요. 장소 이름이나 주소를 함께 말해 주시거나, 일정 탭 아래 + 버튼으로 바로 넣을 수 있어요.)";
   return text;
 }
 

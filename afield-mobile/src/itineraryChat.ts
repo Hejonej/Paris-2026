@@ -7,7 +7,7 @@ import { tripPlaces } from "./data";
 import { inferActivity } from "./activities";
 import { lockReason } from "./manualEditing";
 import { reservedMinutes } from "./visitTiming";
-import { cut, finalReply, postChat, suggestionsOf, type ChatTurn } from "./planChat";
+import { cut, finalReply, onlyProse, postChat, suggestionsOf, type ChatTurn } from "./planChat";
 
 // Generic meal/rest slots the planner added ("점심", "휴식") are suggestions, not bookings.
 const softAnchor = (e: Entry) =>
@@ -117,6 +117,7 @@ export function buildItineraryChatRequest(
         history.slice(-8).map((t) => (t.role === "user" ? { traveler: t.text.slice(0, 500) } : { app: t.text.slice(0, 200) })),
       ),
     "Traveler message: " + message.slice(0, 1000),
+    "ANSWER FORMAT (strict): `action` holds ONLY a pipe command, never a sentence. A new activity that is not a saved place (a run, a walk, a market) is ADDNEW with a short name and the address or area. A saved place that is not on that day yet is ADD with its placeId; one already on the itinerary moves with SET. Always end with one REPLY. Example: {\"suggestions\":[{\"type\":\"ADD\",\"action\":\"ADDNEW|2026-12-20|08:00|60|하이드파크 러닝|Hyde Park, Elizabeth St, Sydney NSW\",\"reason\":\"아침 러닝\"},{\"type\":\"MOVE\",\"action\":\"SET|e7|2026-12-20|09:15|60\",\"reason\":\"러닝 후 빵집\"},{\"type\":\"WARNING\",\"action\":\"REPLY|20일 8시에 하이드파크 러닝을 넣고 A.P. Bakery를 9:15로 옮겼어요.\",\"reason\":\"\"}]}",
   ].join("\n");
   return {
     trip: {
@@ -254,7 +255,18 @@ export function rescueOps(trip: Trip, data: unknown, message = "") {
         continue;
       }
       const hit = named(text);
-      if (!hit) continue;
+      if (!hit) {
+        const t = squash(text);
+        const place = (add || move) && !drop
+          ? savedPlaces(trip)
+              .filter((p) => squash(p.name).length >= 2 && t.includes(squash(p.name)))
+              .sort((a, b) => b.name.length - a.name.length)[0]
+          : undefined;
+        const date = dateIn(trip, text),
+          time = timeIn(text);
+        if (place && date && time) ops.push({ action: `ADD|${date}|${time}|60|${place.id}`, reason });
+        continue;
+      }
       if (drop && !add) ops.push({ action: `DROP|${hit.e.id}`, reason });
       else if (move) {
         const date = dateIn(trip, text) || hit.date,
@@ -386,7 +398,7 @@ export function applyItineraryChat(
     }
     const op = kind.toUpperCase();
     if (op === "REPLY") {
-      reply = cut(f.join("|"), 600) || reason;
+      reply = cut(f.join("|").replace(/\|+\s*$/, ""), 600) || reason;
       continue;
     }
     if (op === "NOTE") {
@@ -570,12 +582,34 @@ export async function askItineraryChat(
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
 ) {
-  const data = await postChat(
-    buildItineraryChatRequest(trip, message, history, focusDate),
-    signal,
-    fetcher,
-  );
-  return applyItineraryChat(trip, data, localToday(), Date.now(), message);
+  const body = buildItineraryChatRequest(trip, message, history, focusDate);
+  let data = await postChat(body, signal, fetcher);
+  let result = applyItineraryChat(trip, data, localToday(), Date.now(), message);
+  // The AI sometimes writes the change as a sentence. Ask once more for exactly those changes as commands.
+  // (Sentences the app could act on itself still count: a retry usually gets the rest right too.)
+  const prose = onlyProse(data);
+  if (prose.length) {
+    const retry = await postChat(
+      {
+        ...body,
+        request:
+          body.request +
+          "\nYOUR PREVIOUS ANSWER wrote these changes as sentences, so nothing happened: " +
+          JSON.stringify(prose.slice(0, 6)) +
+          "\nReturn exactly those changes again, each as ONE pipe command in `action` (ADD/ADDNEW/SET/DROP/SWAP/ORDER/FLIGHT), plus one REPLY. No sentences in `action`.",
+      },
+      signal,
+      fetcher,
+    ).catch(() => undefined);
+    if (retry) {
+      const second = applyItineraryChat(trip, retry, localToday(), Date.now(), message);
+      if (second.changes.length && second.changes.length >= result.changes.length) {
+        data = retry;
+        result = second;
+      }
+    }
+  }
+  return result;
 }
 
 /** Suggested time for a stop added on the spot: right after the day's last stop, or now on today. */

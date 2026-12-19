@@ -263,3 +263,25 @@ test("FLIGHT command adds the registered flight step", () => {
   assert.ok(r.days[0].items.some((e) => e.name.includes("TW501") && e.time === "21:40"));
   assert.equal(r.reply.split("\n")[0], "넣었어요");
 });
+
+test("a saved place named in a sentence is added", () => {
+  const r = chat.applyItineraryChat(trip(), { suggestions: [{ type: "ADD", action: "Bills Brunch를 2027-02-02 09:15에 추가", reason: "" }] }, "2027-02-01", 1, "");
+  assert.ok(r.days[1].items.some((e) => e.placeId === "brunch-c" && e.time === "09:15"));
+});
+
+test("prose-only answer is retried once as commands", async () => {
+  let calls = 0;
+  const answers = [
+    { suggestions: [{ type: "ADD", action: "2월 2일 8시에 하이드파크 러닝 추가", reason: "" }] },
+    { suggestions: [{ action: "ADDNEW|2027-02-02|08:00|60|하이드파크 러닝|Hyde Park" }, { action: "REPLY|넣었어요" }] },
+  ];
+  const fetcher = async (_u, init) => {
+    const body = JSON.parse(init.body);
+    if (calls === 1) assert.ok(body.request.includes("YOUR PREVIOUS ANSWER"));
+    return { ok: true, json: async () => answers[calls++] };
+  };
+  const r = await chat.askItineraryChat(trip(), "2일 8시 러닝", [], "2027-02-02", undefined, fetcher);
+  assert.equal(calls, 2);
+  assert.ok(r.days[1].items.some((e) => e.name === "하이드파크 러닝" && e.time === "08:00"));
+  assert.equal(r.reply.split("\n")[0], "넣었어요");
+});
