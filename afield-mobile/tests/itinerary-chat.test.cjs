@@ -80,8 +80,8 @@ function trip() {
 test("itinerary chat request sends today-on stops with locks", () => {
   const body = chat.buildItineraryChatRequest(trip(), "점심 브런치로", [], "2027-02-01", "2027-02-01");
   const items = body.itinerary[0].items;
-  assert.ok(items.find((e) => e.entryId === "seen").locked);
-  assert.ok(!items.find((e) => e.entryId === "lunch").locked);
+  assert.ok(items.find((e) => e.entryId === "seen").cannotRemove);
+  assert.ok(!items.find((e) => e.entryId === "lunch").cannotRemove);
   assert.ok(body.places.some((p) => p.id === "brunch-c"));
   assert.ok(!body.places.some((p) => p.id === "park-d"), "already planned places are not offered");
 });
@@ -117,4 +117,30 @@ test("past days are not changed", () => {
   const r = chat.applyItineraryChat(trip(), { suggestions: [{ action: "DROP|lunch" }] }, "2027-02-02");
   assert.equal(r.changes.length, 0);
   assert.ok(r.days[0].items.some((e) => e.id === "lunch"));
+});
+
+test("visited stops follow the traveler's stated order and times", () => {
+  const t = trip();
+  t.days[0].items = [
+    { id: "a", time: "12:25", name: "Single O", visitedOn: "2027-02-01" },
+    { id: "b", time: "13:00", name: "Two Good Eggs", visitedOn: "2027-02-01" },
+    { id: "c", time: "14:00", name: "Stussy", visitedOn: "2027-02-01" },
+    { id: "rest", time: "16:30", name: "휴식", anchorKey: "휴식-2027-02-01", durationMinutes: 30 },
+  ];
+  const r = chat.applyItineraryChat(t, {
+    suggestions: [
+      { action: "ORDER|2027-02-01|b,a,c|12:10|15:50" },
+      { action: "DROP|rest" },
+      { action: "SET|c|2027-02-01|15:55|30" },
+    ],
+  }, "2027-02-01");
+  const d = r.days[0].items;
+  assert.equal(d.map((e) => e.id).join(","), "b,a,c");
+  assert.equal(d[0].time, "12:10");
+  assert.equal(d[2].time, "15:55");
+  assert.ok(d.every((e) => e.visitedOn), "visited marks kept");
+  assert.equal(r.skipped.length, 0);
+  const body = chat.buildItineraryChatRequest(t, "순서", [], "2027-02-01", "2027-02-01");
+  const a = body.itinerary[0].items.find((e) => e.entryId === "a");
+  assert.ok(a.visited && !a.cannotMove && a.cannotRemove);
 });
