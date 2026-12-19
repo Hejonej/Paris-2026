@@ -1,6 +1,7 @@
 import { dayVisits, visitEligible } from "../../../../visits";
 import { cityLabel } from "../../../../segments";
 import { Sheet } from "../../../../sheet";
+import { DayReorder } from "../../../../dayReorderUI";
 import { ChatBox } from "../../../../planChatUI";
 import { askItineraryChat } from "../../../../itineraryChat";
 import { editSnapshot } from "../../../../manualEditing";
@@ -75,6 +76,7 @@ export default function Itinerary() {
   const [editNotice, setEditNotice] = useState("");
   const [reviewDay, setReviewDay] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [reorderOpen, setReorderOpen] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -172,6 +174,28 @@ export default function Itinerary() {
         >
           <H>일정</H>
           <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+            {(day?.items.length || 0) > 1 && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="이 날 일정 순서 바꾸기"
+                onPress={() => {
+                  editHaptic();
+                  setReorderOpen(true);
+                }}
+                style={{
+                  flexDirection: "row",
+                  gap: 4,
+                  minHeight: 44,
+                  paddingHorizontal: 8,
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons name="swap-vertical" size={17} color={ui.blue} />
+                <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue }}>
+                  순서
+                </Text>
+              </Pressable>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="일정 수동 편집"
@@ -1320,6 +1344,29 @@ export default function Itinerary() {
         <View style={{ marginTop: 20 }}>
           <Action title="대화로 일정 고치기" onPress={() => setChatOpen(true)} />
         </View>
+      )}
+      {!!trip && !!day && (
+        <Sheet
+          visible={reorderOpen}
+          title={`순서 바꾸기 · ${dateLabel(day.date)}`}
+          onClose={() => setReorderOpen(false)}
+          fill
+        >
+          <DayReorder
+            trip={trip}
+            day={day}
+            onCancel={() => setReorderOpen(false)}
+            onSave={(days) => {
+              const r = applyChatDays(trip.id, days, editSnapshot(trip));
+              if (!r.ok) return r.message;
+              setReorderOpen(false);
+              setError("");
+              setEditNotice("순서를 바꾸고 시간을 다시 계산했어요.");
+              router.setParams({ manualEdited: "1" });
+              return "";
+            }}
+          />
+        </Sheet>
       )}
       {!!trip && (
         <Sheet
