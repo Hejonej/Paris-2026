@@ -6,7 +6,7 @@ import {
   planningSnapshot,
 } from "./planner";
 import type { PlanDraft } from "./planner";
-import { lockReason, validateEdit } from "./manualEditing";
+import { pickLock, validateEdit } from "./manualEditing";
 import { visitEligible } from "./visits";
 import { entryLocation, legKey } from "./routing";
 import { entryActivity, activityLabels } from "./activities";
@@ -39,11 +39,11 @@ export function prepareReplan(
     if (
       !e ||
       !visitEligible(e, trip) ||
-      lockReason(trip, sourceDate, e) ||
+      pickLock(trip, sourceDate, e) ||
       !entryLocation(e)
     )
       throw Error(
-        "완료·꼭 갈 곳·예약·기록은 보호해요. 위치가 확인된 미방문 장소를 선택해 주세요.",
+        "완료·예약·기록은 보호해요. 위치가 확인된 미방문 장소를 선택해 주세요.",
       );
     originals["replan-" + id] = e;
   }
@@ -147,7 +147,7 @@ export function applyReplan(
       travelModes: Object.keys(modes).length ? modes : d.travelModes,
     };
   });
-  const error = validateEdit(original, days);
+  const error = validateEdit(original, days, { picked: new Set(moves.keys()) });
   if (error) return fail(error);
   days = days.map((d) => ({
     ...d,

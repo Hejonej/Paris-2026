@@ -678,6 +678,8 @@ test("replanning moves only explicitly accepted originals with stable IDs and ke
       id: "missed-a",
       name: "Test Gallery",
       time: "10:00",
+      // 꼭 갈 곳 the traveler picks as missed can still be moved (it stays 꼭 갈 곳).
+      must: true,
       placeId: "p1",
       customTag: "나만의 태그",
       location: {
@@ -756,6 +758,7 @@ test("replanning moves only explicitly accepted originals with stable IDs and ke
   assert.equal(next.days[0].items.find((e) => e.id === "fixed").time, "18:00");
   const moved = next.days[1].items.find((e) => e.id === "missed-a");
   assert.equal(moved.customTag, "나만의 태그");
+  assert.equal(moved.must, true);
   assert.equal(moved.location.query, "Gallery Sydney");
   assert.equal(next.days.flatMap((d) => d.items).length, 4);
   assert.equal(next.importedPlaces.length, t.importedPlaces.length);

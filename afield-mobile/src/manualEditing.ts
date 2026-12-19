@@ -10,6 +10,14 @@ export const editSnapshot = (trip: Trip) =>
     conditions: trip.planning,
     records: trip.journal?.map((r) => [r.entryId, r.date]),
   });
+/**
+ * Why a stop can't be picked to move to another day. 꼭 갈 곳 is not a reason: the traveler
+ * choosing to move it is their call (it stays 꼭 갈 곳 on the new day).
+ */
+export function pickLock(trip: Trip, date: string, entry: Entry): string {
+  const r = lockReason(trip, date, entry);
+  return r === "꼭 갈 곳 보호" ? "" : r;
+}
 export function lockReason(trip: Trip, date: string, entry: Entry): string {
   if (entry.visitedOn) return "다녀온 장소 보호";
   if (entry.must) return "꼭 갈 곳 보호";
@@ -134,11 +142,13 @@ export function moveToDate(
 }
 // Manual edits by the traveler (`free`): nothing is locked, any entry can move, be deleted
 // (`removed`) or lose its 꼭 가기 mark. Replanning calls this without options and keeps the locks.
-export type EditOptions = { removed?: ReadonlySet<string>; free?: boolean };
+export type EditOptions = {
+  /** Stops the traveler picked to move themselves (e.g. "못 간 곳"): no lock applies to them. */
+  picked?: Set<string>; removed?: ReadonlySet<string>; free?: boolean };
 export function validateEdit(
   trip: Trip,
   days: Day[],
-  { removed = new Set(), free = false }: EditOptions = {},
+  { removed = new Set(), free = false, picked = new Set() }: EditOptions = {},
 ): string {
   if (
     days.length !== trip.days.length ||
@@ -174,7 +184,7 @@ export function validateEdit(
     )
       return "방문 시간을 확인해 주세요.";
     if (original.date !== r.date || original.entry.time !== r.entry.time) {
-      if (!free && lockReason(trip, original.date, original.entry))
+      if (!free && !picked.has(r.entry.id) && lockReason(trip, original.date, original.entry))
         return `${original.entry.name}: 잠긴 일정은 이동할 수 없어요.`;
       changed.add(r.entry.id);
     }
