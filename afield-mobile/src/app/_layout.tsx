@@ -65,6 +65,7 @@ function Shell() {
         <Stack.Screen name="inbox/[itemId]" options={{ title: "장소 확인" }} />
         <Stack.Screen name="share" options={{ title: "Afield에 저장" }} />
         <Stack.Screen name="backup" options={{ title: "백업·옮기기" }} />
+        <Stack.Screen name="places" options={{ title: "저장한 곳" }} />
         <Stack.Screen
           name="trip/[tripId]/(tabs)"
           options={{ headerShown: false }}
