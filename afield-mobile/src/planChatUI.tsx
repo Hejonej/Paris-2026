@@ -13,7 +13,12 @@ const EXAMPLES = [
   "오후 일정을 좀 느긋하게 해줘",
 ];
 
-export type ChatAnswer = { reply: string; changes: string[]; saved: boolean };
+export type ChatAnswer = {
+  reply: string;
+  changes: string[];
+  saved: boolean;
+  offer?: ChatTurn["offer"];
+};
 
 const HISTORY_PREFIX = "afield:chat:v1:";
 const HISTORY_MAX = 60;
@@ -141,6 +146,7 @@ export function ChatBox({
             ? r.reply
             : "바꾼 내용을 저장하지 못했어요. 그 사이 일정이 바뀌었는지 확인하고 다시 말해 주세요.",
           changes: r.saved ? r.changes : [],
+          ...(r.saved && r.offer ? { offer: r.offer } : {}),
         },
       ]);
     } catch (e) {
@@ -166,6 +172,28 @@ export function ChatBox({
       {history.map((t, i) => (
         <Bubble key={i} turn={t} />
       ))}
+      {!busy && !!history.length && !!history[history.length - 1].offer && (
+        <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+          {["네, 동선대로 다시 배치해줘", "아니요, 그대로 둘게"].map((q) => (
+            <Pressable
+              key={q}
+              accessibilityRole="button"
+              onPress={() => send(q)}
+              style={{
+                marginTop: 8,
+                minHeight: 40,
+                justifyContent: "center",
+                borderWidth: 1,
+                borderColor: ui.blue,
+                borderRadius: 18,
+                paddingHorizontal: 14,
+              }}
+            >
+              <Text style={{ fontSize: 14, color: ui.blue }}>{q}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       {busy && (
         <View
           style={{
