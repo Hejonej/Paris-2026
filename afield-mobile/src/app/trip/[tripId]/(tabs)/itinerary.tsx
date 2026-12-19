@@ -40,6 +40,7 @@ import { useTripParams } from "../../../../route";
 import {
   entryLocation,
   entryDescription,
+  currentRouteNote,
   entryNote,
   navigationUrl,
   directionsUrl,
@@ -830,7 +831,15 @@ export default function Itinerary() {
                       stop.suggestion ? stop.entry : item,
                     )?.trim() && (
                       <Text style={styles.description} numberOfLines={2}>
-                        {entryDescription(stop.suggestion ? stop.entry : item)}
+                        {currentRouteNote(
+                          entryDescription(stop.suggestion ? stop.entry : item),
+                          [
+                            ...day.items
+                              .slice(0, index)
+                              .flatMap((e) => [e.name, entryLocation(e)?.label || ""]),
+                            ...(trip!.planning?.stays || []).map((s) => s.name),
+                          ],
+                        )}
                       </Text>
                     )}
                     {location &&
