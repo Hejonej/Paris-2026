@@ -110,6 +110,9 @@ export default function Plan() {
         : // Stays/flights already entered (여행 준비): start at 꼭 갈 곳; 이전 단계 still reaches them.
           (Math.max(trip?.planning?.wizardStep || 0, trip?.planning?.stays?.length ? 1 : 0) as 0 | 1 | 2),
   );
+  // Where this visit began: '뒤로' never walks into a step the traveler skipped past (12-19 bug:
+  // back from 하루 리듬 opened an unseen '가고 싶은 곳을 모아보세요').
+  const [firstStep] = useState(step);
   const [review, setReview] = useState(!focus && !!trip?.planDraft);
   const [selected, setSelected] = useState<Set<string>>(
     new Set(trip?.planDraft?.rows.map((r) => r.id) || []),
@@ -117,7 +120,7 @@ export default function Plan() {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerLeft:
-        step > 0 || review
+        step > firstStep || review
           ? () => (
               <Pressable
                 accessibilityRole="button"
