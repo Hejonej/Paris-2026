@@ -5,6 +5,7 @@ import {
 } from "./replanning";
 import { setVisit } from "./visits";
 import { applyManualEdit, applyChatDays, editSnapshot } from "./manualEditing";
+import type { EditOptions } from "./manualEditing";
 import type { Day } from "./data";
 import { saveJournal, deleteJournal, validJournalEntry } from "./journal";
 import {
@@ -61,7 +62,12 @@ type Result = {
   candidateId?: string;
 };
 type Store = {
-  applyManualEdit: (tripId: string, days: Day[], snapshot: string) => Result;
+  applyManualEdit: (
+    tripId: string,
+    days: Day[],
+    snapshot: string,
+    options?: EditOptions,
+  ) => Result;
   undoManualEdit: (tripId: string) => Result;
   applyChatDays: (tripId: string, days: Day[], snapshot: string) => Result;
   canUndoManualEdit: (tripId: string) => boolean;
@@ -334,7 +340,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const editUndo = useRef<
     Record<
       string,
-      { before: Day[]; beforeHistory?: Trip["replanHistory"]; after: string }
+      {
+        before: Day[];
+        beforeHistory?: Trip["replanHistory"];
+        beforePlanning?: Trip["planning"];
+        after: string;
+      }
     >
   >({});
   const queue = useRef(Promise.resolve());
@@ -410,13 +421,14 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       return { ok: r.ok, message: r.message };
     },
     canUndoManualEdit: (id) => !!editUndo.current[id],
-    applyManualEdit: (id, days, snapshot) => {
+    applyManualEdit: (id, days, snapshot, options) => {
       const before = current.current.find((t) => t.id === id);
-      const result = applyManualEdit(current.current, id, days, snapshot);
+      const result = applyManualEdit(current.current, id, days, snapshot, options);
       if (result.ok && before) {
         editUndo.current[id] = {
           before: before.days,
           beforeHistory: before.replanHistory,
+          beforePlanning: before.planning,
           after: editSnapshot(result.trips.find((t) => t.id === id)!),
         };
         update(result.trips);
@@ -451,6 +463,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
                 ...t,
                 days: undo.before,
                 replanHistory: undo.beforeHistory,
+                ...(undo.beforePlanning ? { planning: undo.beforePlanning } : {}),
                 planDraft: undefined,
               }
             : t,

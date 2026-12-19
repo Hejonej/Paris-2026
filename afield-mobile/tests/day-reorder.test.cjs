@@ -86,3 +86,37 @@ test("same-time stops still come out strictly increasing", () => {
   const rows = retimeDay(trip(items), "2026-12-19", items, [items[2], items[0], items[1]]);
   assert.ok(increasing(times(rows)), times(rows).join(" "));
 });
+
+test("deleting a stop without reordering keeps everyone else's time", () => {
+  const items = [e("a", "10:00"), e("b", "11:00"), e("c", "12:30"), e("d", "15:00")];
+  const rows = retimeDay(trip(items), "2026-12-19", items, [items[0], items[2], items[3]]);
+  assert.deepEqual([...times(rows)], ["10:00", "12:30", "15:00"]);
+});
+
+test("traveler's manual edit can move and delete locked stops and take off 꼭 가기", () => {
+  const edit = load("src/manualEditing.ts");
+  const items = [
+    e("v", "10:00", { visitedOn: "2026-12-19" }),
+    e("m", "12:00", { must: true, placeId: "p-m" }),
+    e("f", "18:00", { anchorKey: "flight-1-2026-12-19" }),
+  ];
+  const t = { ...trip(items), planning: { fixed: [], mustIds: ["p-m"] } };
+  // Replanning-style validation still protects them.
+  const moved = JSON.parse(JSON.stringify(t.days));
+  moved[0].items[0].time = "13:00";
+  assert.match(edit.validateEdit(t, moved), /잠긴/);
+  assert.equal(edit.validateEdit(t, moved, { free: true }), "");
+  // Delete the flight and unmark the must place.
+  const days = JSON.parse(JSON.stringify(t.days));
+  days[0].items = days[0].items.filter((i) => i.id !== "f");
+  delete days[0].items[1].must;
+  const removed = new Set(["f"]);
+  assert.match(edit.validateEdit(t, days, { free: true }), /빠지거나/);
+  assert.equal(edit.validateEdit(t, days, { free: true, removed }), "");
+  const r = edit.applyManualEdit([t], "t", days, edit.editSnapshot(t), { free: true, removed });
+  assert.equal(r.ok, true, r.message);
+  const saved = r.trips[0];
+  assert.deepEqual([...saved.days[0].items.map((i) => i.id)], ["v", "m"]);
+  assert.equal(saved.days[0].items[1].must, undefined);
+  assert.deepEqual([...saved.planning.mustIds], []);
+});

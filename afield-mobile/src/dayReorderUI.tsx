@@ -27,6 +27,7 @@ export function DayReorder({
   const [order, setOrder] = useState<Entry[]>(() => day.items);
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
   const [error, setError] = useState("");
+  const [removed, setRemoved] = useState<{ index: number; entry: Entry }[]>([]);
   const dragY = useRef(new Animated.Value(0)).current;
   const scroll = useRef<ScrollView>(null);
   const scrollY = useRef(0);
@@ -37,12 +38,24 @@ export function DayReorder({
 
   useEffect(() => {
     setOrder(day.items);
+    setRemoved([]);
     setError("");
   }, [day]);
   useEffect(() => () => stopAuto(), []);
 
   const rows = useMemo(() => retimeDay(trip, day.date, day.items, order), [trip, day, order]);
-  const changed = order.some((e, i) => e.id !== day.items[i]?.id);
+  const changed = order.length !== day.items.length || order.some((e, i) => e.id !== day.items[i]?.id);
+  const remove = (i: number) => {
+    editHaptic();
+    setRemoved((r) => [...r, { index: i, entry: order[i] }]);
+    setOrder((o) => o.filter((_, k) => k !== i));
+  };
+  const restore = () => {
+    const last = removed[removed.length - 1];
+    if (!last) return;
+    setRemoved((r) => r.slice(0, -1));
+    setOrder((o) => [...o.slice(0, last.index), last.entry, ...o.slice(last.index)]);
+  };
 
   function track() {
     const g = gesture.current;
@@ -114,8 +127,8 @@ export function DayReorder({
   return (
     <View style={{ flex: 1 }}>
       <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginBottom: 10 }}>
-        오른쪽 ≡ 를 잡고 끌어서 순서를 바꾸세요. 순서는 그대로 두고, 첫 시각과 마지막 시각 사이에서 시간만 다시 계산해요.
-        항공·예약 시간은 그대로예요.
+        ≡ 를 잡고 끌어서 순서를 바꾸고, 휴지통으로 지울 수 있어요. 순서는 그대로 두고 첫 시각과 마지막 시각 사이에서 시간만 다시
+        계산해요. 항공·예약 시간은 그대로예요.
       </Text>
       <View
         ref={listBox}
@@ -143,10 +156,18 @@ export function DayReorder({
               dragY={dragY}
               handlers={latest}
               onMove={(to) => setOrder((o) => moveItem(o, i, to))}
+              onDelete={() => remove(i)}
             />
           ))}
         </ScrollView>
       </View>
+      {!!removed.length && (
+        <Pressable accessibilityRole="button" onPress={restore} style={{ minHeight: 40, justifyContent: "center" }}>
+          <Text style={{ fontSize: 14, fontWeight: "600", color: ui.blue }}>
+            지울 예정 {removed.length}개 · 마지막 삭제 되돌리기
+          </Text>
+        </Pressable>
+      )}
       {!!error && (
         <Text accessibilityRole="alert" style={{ color: ui.danger, fontSize: 14, marginTop: 8 }}>
           {error}
@@ -155,7 +176,7 @@ export function DayReorder({
       <View style={{ flexDirection: "row", gap: 10, paddingTop: 12, borderTopWidth: 1, borderColor: ui.line }}>
         <Pressable
           accessibilityRole="button"
-          onPress={changed ? () => setOrder(day.items) : onCancel}
+          onPress={changed ? () => (setOrder(day.items), setRemoved([])) : onCancel}
           style={({ pressed }) => ({
             flex: 1,
             minHeight: 48,
@@ -187,7 +208,7 @@ export function DayReorder({
             opacity: !changed ? 0.4 : pressed ? 0.7 : 1,
           })}
         >
-          <Text style={{ fontSize: 16, fontWeight: "700", color: "white" }}>이 순서로 저장</Text>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: "white" }}>{removed.length ? `저장 (${removed.length}개 삭제)` : "이 순서로 저장"}</Text>
         </Pressable>
       </View>
     </View>
@@ -205,6 +226,7 @@ function ReorderRow({
   dragY,
   handlers,
   onMove,
+  onDelete,
 }: {
   index: number;
   count: number;
@@ -220,6 +242,7 @@ function ReorderRow({
     end: () => void;
   }>;
   onMove: (to: number) => void;
+  onDelete: () => void;
 }) {
   const offset = useRef(new Animated.Value(0)).current;
   const indexRef = useRef(index);
@@ -252,10 +275,12 @@ function ReorderRow({
       accessibilityActions={[
         { name: "moveUp", label: "위로 옮기기" },
         { name: "moveDown", label: "아래로 옮기기" },
+        { name: "delete", label: "삭제" },
       ]}
       onAccessibilityAction={(e) => {
         if (e.nativeEvent.actionName === "moveUp" && index > 0) onMove(index - 1);
         if (e.nativeEvent.actionName === "moveDown" && index < count - 1) onMove(index + 1);
+        if (e.nativeEvent.actionName === "delete") onDelete();
       }}
       style={{
         height: ROW,
@@ -301,6 +326,15 @@ function ReorderRow({
           </Text>
         )}
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${placeText(entry.name)} 삭제`}
+        onPress={onDelete}
+        hitSlop={4}
+        style={{ width: 36, height: ROW, alignItems: "center", justifyContent: "center" }}
+      >
+        <Ionicons name="trash-outline" size={19} color={ui.danger} />
+      </Pressable>
       <View
         {...pan.panHandlers}
         accessibilityElementsHidden

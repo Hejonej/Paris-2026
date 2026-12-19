@@ -2,6 +2,8 @@ import { dayVisits, visitEligible } from "../../../../visits";
 import { cityLabel } from "../../../../segments";
 import { Sheet } from "../../../../sheet";
 import { DayReorder } from "../../../../dayReorderUI";
+import { LiveRow, useLiveReorder } from "../../../../liveReorder";
+import { moveItem, reorderedDays } from "../../../../dayReorder";
 import { QuickAdd } from "../../../../quickAddUI";
 import { ChatBox } from "../../../../planChatUI";
 import { askItineraryChat } from "../../../../itineraryChat";
@@ -23,20 +25,21 @@ import {
   missingPlacePrompt,
   isMaraisWalk,
 } from "../../../../journey";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Text,
   View,
   Pressable,
   FlatList,
   Linking,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Page, H, P, Action, Label, s } from "../../../../ui";
 import { dateLabel } from "../../../../data";
-import type { Entry } from "../../../../data";
+import type { Day, Entry } from "../../../../data";
 import { useTrips } from "../../../../store";
 import { useTripParams } from "../../../../route";
 import {
@@ -138,6 +141,46 @@ export default function Itinerary() {
           stop.entry.time >= arrivalFlight.time,
       )
     : undefined;
+  // Hold a stop to drag it, swipe left to delete; saved at once with an undo toast.
+  const pageScroll = useRef<ScrollView | null>(null);
+  const pageOffset = useRef(0);
+  const [toast, setToast] = useState("");
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+  }, []);
+  function saveDays(days: Day[], message: string) {
+    if (!trip) return;
+    const r = applyChatDays(trip.id, days, editSnapshot(trip));
+    if (!r.ok) return setError(r.message);
+    setError("");
+    editHaptic();
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 7000);
+  }
+  const visibleItems = day?.items.filter((e) => e.id !== arrivalEntry?.id) || [];
+  const live = useLiveReorder({
+    ids: visibleItems.map((e) => e.id),
+    scroll: pageScroll,
+    scrollY: pageOffset,
+    onDrop: (id, to) => {
+      if (!trip || !day) return;
+      const moved = moveItem(visibleItems, visibleItems.findIndex((e) => e.id === id), to);
+      const at = arrivalEntry ? day.items.findIndex((e) => e.id === arrivalEntry.id) : -1;
+      const order = at >= 0 ? [...moved.slice(0, at), arrivalEntry!, ...moved.slice(at)] : moved;
+      saveDays(reorderedDays(trip, day.date, order), "순서를 바꾸고 시간을 다시 맞췄어요.");
+    },
+  });
+  function deleteEntry(item: Entry) {
+    if (!trip || !day) return;
+    saveDays(
+      trip.days.map((d) =>
+        d.date === day.date ? { ...d, items: d.items.filter((e) => e.id !== item.id) } : d,
+      ),
+      `${placeText(item.name)} 지웠어요.`,
+    );
+  }
   const firstStop = locatedStops[0]?.location;
   const lastStop = locatedStops[locatedStops.length - 1]?.location;
   const updatedIndex = day?.items.findIndex((e) => e.id === updatedEntry) ?? -1;
@@ -162,7 +205,13 @@ export default function Itinerary() {
       setError("지도를 열지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요."),
     );
   return (
-    <Page stickyHeaderIndices={[1]}>
+    <View style={{ flex: 1 }}>
+    <Page
+      stickyHeaderIndices={[1]}
+      scrollEnabled={!live.scrollLocked}
+      scrollRef={pageScroll}
+      offsetRef={pageOffset}
+    >
       <View style={{ paddingBottom: 12 }}>
         <Label>
           {trip ? cityLabel(trip) : ""} · {trip?.days.length || 0}일의 여행
@@ -198,10 +247,10 @@ export default function Itinerary() {
                 </Text>
               </Pressable>
             )}
-            {(day?.items.length || 0) > 1 && (
+            {!!day?.items.length && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="이 날 일정 순서 바꾸기"
+                accessibilityLabel="이 날 일정 순서 바꾸기·삭제"
                 onPress={() => {
                   editHaptic();
                   setReorderOpen(true);
@@ -216,7 +265,7 @@ export default function Itinerary() {
               >
                 <Ionicons name="swap-vertical" size={17} color={ui.blue} />
                 <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue }}>
-                  순서
+                  순서·삭제
                 </Text>
               </Pressable>
             )}
@@ -694,7 +743,13 @@ export default function Itinerary() {
               !sameStart &&
               directionsUrl(stop.entry, nextStop.entry, mode);
             return (
-              <View key={item.id}>
+              <LiveRow
+                key={item.id}
+                {...live.rowProps(item.id)}
+                label={placeText(item.name)}
+                onDelete={() => deleteEntry(item)}
+                onSwiping={live.setSwiping}
+              >
                 <View style={styles.entry}>
                   <View style={{ width: 44, alignItems: "center" }}>
                     <Text style={[styles.time, { width: undefined }]}>
@@ -707,7 +762,7 @@ export default function Itinerary() {
                         accessibilityState={{
                           checked: item.visitedOn === day.date,
                         }}
-                        onPress={() => toggleVisit(item)}
+                        onPress={() => !live.pressBlocked() && toggleVisit(item)}
                         style={{
                           width: 44,
                           height: 44,
@@ -768,7 +823,9 @@ export default function Itinerary() {
                         accessibilityRole="button"
                         accessibilityLabel={`${placeText(item.name)} 장소 ${location?.placeId ? "상세" : "지정"}`}
                         onPress={() =>
-                          location?.placeId
+                          live.pressBlocked()
+                            ? undefined
+                            : location?.placeId
                             ? router.push({
                                 pathname: "/trip/[tripId]/place/[placeId]",
                                 params: {
@@ -1176,7 +1233,7 @@ export default function Itinerary() {
                     )}
                   </View>
                 )}
-              </View>
+              </LiveRow>
             );
           })}
           {base?.destination &&
@@ -1423,7 +1480,7 @@ export default function Itinerary() {
       {!!trip && !!day && (
         <Sheet
           visible={reorderOpen}
-          title={`순서 바꾸기 · ${dateLabel(day.date)}`}
+          title={`순서·삭제 · ${dateLabel(day.date)}`}
           onClose={() => setReorderOpen(false)}
           fill
         >
@@ -1436,7 +1493,11 @@ export default function Itinerary() {
               if (!r.ok) return r.message;
               setReorderOpen(false);
               setError("");
-              setEditNotice("순서를 바꾸고 시간을 다시 계산했어요.");
+              setEditNotice(
+                days.flatMap((d) => d.items).length < trip.days.flatMap((d) => d.items).length
+                  ? "일정을 지우고 순서에 맞춰 시간을 다시 계산했어요."
+                  : "순서를 바꾸고 시간을 다시 계산했어요.",
+              );
               router.setParams({ manualEdited: "1" });
               return "";
             }}
@@ -1487,6 +1548,42 @@ export default function Itinerary() {
         />
       </View>
     </Page>
+    {!!toast && (
+      <View
+        accessibilityLiveRegion="polite"
+        style={{
+          position: "absolute",
+          left: 16,
+          right: 16,
+          bottom: 24,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          paddingLeft: 16,
+          paddingRight: 6,
+          minHeight: 52,
+          borderRadius: 12,
+          backgroundColor: ui.ink,
+        }}
+      >
+        <Text style={{ flex: 1, color: "white", fontSize: 15 }} numberOfLines={2}>
+          {toast}
+        </Text>
+        {toast !== "되돌렸어요." && <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            const r = undoManualEdit(tripId);
+            setToast(r.ok ? "되돌렸어요." : r.message);
+            if (toastTimer.current) clearTimeout(toastTimer.current);
+            toastTimer.current = setTimeout(() => setToast(""), r.ok ? 2000 : 5000);
+          }}
+          style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: "center" }}
+        >
+          <Text style={{ color: "#8FB0FF", fontSize: 15, fontWeight: "700" }}>되돌리기</Text>
+        </Pressable>}
+      </View>
+    )}
+    </View>
   );
 }
 const styles = StyleSheet.create({

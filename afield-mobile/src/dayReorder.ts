@@ -40,7 +40,11 @@ export type Retimed = { entry: Entry; oldTime: string; pinned: boolean };
 export function retimeDay(trip: Trip, date: string, original: Entry[], order: Entry[]): Retimed[] {
   const n = order.length;
   if (!n) return [];
-  const sortedTimes = original
+  // Still in time order (nothing moved, or stops only deleted): keep everyone's time.
+  if (order.every((e, i) => !i || e.time > order[i - 1].time))
+    return order.map((entry) => ({ entry, oldTime: entry.time, pinned: pinnedTime(trip, date, entry) }));
+  // The day's span comes from the stops that are left (a deleted last stop doesn't stretch the day).
+  const sortedTimes = order
     .map((e) => minutes(e.time))
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
