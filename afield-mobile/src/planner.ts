@@ -131,6 +131,34 @@ export function timedFlights(flights: Flight[]): TimedFlight[] {
       return out;
     });
 }
+// A saved place that is one of the trip's own lodgings is never planned as a visit
+// (e.g. the hotel of a later Sydney stay saved from Instagram and marked must-go).
+const lodgingKey = (v?: string) =>
+  (v || "")
+    .toLowerCase()
+    .replace(/^(the|더)\s+/, "")
+    .replace(/[^a-z0-9가-힣]/g, "");
+export function isStayPlace(
+  trip: Pick<Trip, "planning">,
+  p: { name: string; query?: string },
+) {
+  const stays = trip.planning?.stays || [];
+  if (!stays.length) return false;
+  const name = lodgingKey(p.name);
+  const query = lodgingKey(p.query);
+  return stays.some((s) => {
+    const sn = lodgingKey(s.name);
+    const sq = lodgingKey(s.query);
+    return (
+      (!!query && !!sq && query === sq) ||
+      (!!name && !!sn && (name === sn || (sn.length >= 5 && name.includes(sn)) || (name.length >= 5 && sn.includes(name))))
+    );
+  });
+}
+// Places the planner may schedule: confirmed saved places that are not the trip's lodging.
+export function planPlaces(trip: Trip) {
+  return readyPlaces(trip).filter((p) => !isStayPlace(trip, p));
+}
 export function readyPlaces(trip: Trip) {
   return tripPlaces(trip).filter(
     (p) =>
@@ -141,7 +169,7 @@ export function readyPlaces(trip: Trip) {
   );
 }
 export function defaultConditions(trip: Trip): PlanningConditions {
-  const available = readyPlaces(trip).filter(
+  const available = planPlaces(trip).filter(
     (p) =>
       !trip.days.some((d) =>
         d.items.some((e) => (e.placeId || e.location?.placeId) === p.id),
@@ -1215,7 +1243,7 @@ export function syncPlanningPlaces(
       d.items.map((e) => e.placeId || e.location?.placeId),
     ),
   );
-  const available = readyPlaces(trip)
+  const available = planPlaces(trip)
     .filter((p) => !used.has(p.id))
     .map((p) => p.id);
   // Legacy settings did not record previously offered places: expose a select-all action instead of guessing user intent.

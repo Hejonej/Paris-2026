@@ -196,3 +196,19 @@ test("too many must-go places for the days explains seats instead of a vague rea
     draft.unplaced[0].reason,
   );
 });
+
+test("a saved place that is one of the trip's hotels is never planned as a visit, even as must-go", async () => {
+  const t = bigTrip(3, 6);
+  t.importedPlaces[5].name = "더 플러튼 호텔 시드니";
+  t.planning.mustIds = [t.importedPlaces[5].id];
+  t.planning.stays = [
+    { id: "s2", name: "더 플러튼 호텔", query: "1 Martin Place, Sydney", checkIn: t.days[1].date, checkOut: t.days[2].date, inTime: "15:00", outTime: "11:00" },
+  ];
+  assert.equal(planner.isStayPlace(t, t.importedPlaces[5]), true);
+  assert.equal(planner.isStayPlace(t, { name: "The Glenmore Hotel" }), false);
+  const req = ai.buildPlanRequest(t);
+  assert.ok(!req.places.some((p) => p.id === t.importedPlaces[5].id));
+  const draft = await ai.generatePlan(t, undefined, fakeAI([]));
+  assert.ok(!draft.rows.some((r) => r.placeId === t.importedPlaces[5].id));
+  assert.ok(!draft.unplaced.some((u) => u.id === t.importedPlaces[5].id));
+});

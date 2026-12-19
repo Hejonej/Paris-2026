@@ -3,7 +3,7 @@ import type { PlanRow, PlanDraft } from "./planner";
 import {
   dayBase,
   validateRows,
-  readyPlaces,
+  planPlaces,
   planningModes,
   minutes,
   clock,
@@ -82,7 +82,7 @@ export function fillRouteSlots(
     }
     return cost;
   };
-  const pool = readyPlaces(trip).filter(
+  const pool = planPlaces(trip).filter(
     (p) => c.selectedIds.includes(p.id) && !assigned.has(p.id),
   );
   const orderedIds = facts.geography?.groups.flatMap((g) => g.placeIds) || [];

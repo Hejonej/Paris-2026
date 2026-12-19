@@ -35,6 +35,7 @@ import { useTrips } from "../../../store";
 import {
   defaultConditions,
   readyPlaces,
+  planPlaces,
   planningSnapshot,
   planningModes,
   syncPlanningPlaces,
@@ -187,7 +188,7 @@ export default function Plan() {
       d.items.map((e) => e.placeId || e.location?.placeId),
     ),
   );
-  const eligible = readyPlaces(trip).filter((p) => !used.has(p.id));
+  const eligible = planPlaces(trip).filter((p) => !used.has(p.id));
   const active = c.selectedIds.filter((id) =>
     eligible.some((p) => p.id === id),
   );

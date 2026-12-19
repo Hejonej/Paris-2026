@@ -11,6 +11,7 @@ import {
   dayBase,
   planningSnapshot,
   readyPlaces,
+  planPlaces,
   validateRows,
   minutes,
   clock,
@@ -36,7 +37,7 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
       d.items.map((e) => e.placeId || e.location?.placeId),
     ),
   );
-  const places = readyPlaces(trip).filter(
+  const places = planPlaces(trip).filter(
     (p) => c.selectedIds.includes(p.id) && !used.has(p.id),
   );
   if (!places.length)
@@ -416,7 +417,7 @@ export function decodePlan(
         : "영업시간·예약 가능 여부·날씨·실제 이동 시간은 자동 확인하지 않았어요.",
       `장소 사이 ${c.buffer}분은 사용자가 설정한 여유이며 실제 이동 시간은 아니에요.`,
     ],
-    unplaced: readyPlaces(trip)
+    unplaced: planPlaces(trip)
       .filter(
         (p) =>
           c.selectedIds.includes(p.id) &&
@@ -742,7 +743,7 @@ export function explainUnplaced(trip: Trip, draft: PlanDraft): PlanDraft {
   const perDay = paceVisits(c.pace);
   const pace = PACE_NAME[c.pace as keyof typeof PACE_NAME] || c.pace;
   const unplacedIds = new Set(draft.unplaced.map((p) => p.id));
-  const selected = readyPlaces(trip).filter((p) => c.selectedIds.includes(p.id));
+  const selected = planPlaces(trip).filter((p) => c.selectedIds.includes(p.id));
   const info = new Map<string, { days: number; musts: number; placed: number; meals: number }>();
   const stat = (city: string) => {
     if (!info.has(city)) {

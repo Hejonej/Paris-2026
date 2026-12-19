@@ -1,6 +1,6 @@
 import type { Trip } from "./data";
 import type { RouteContext } from "./routeFacts";
-import { dayBase, readyPlaces, localToday } from "./planner";
+import { dayBase, readyPlaces, planPlaces, localToday } from "./planner";
 import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
 import { entryLocation } from "./routing";
@@ -20,7 +20,7 @@ function plannable(trip: Trip) {
   const used = new Set(
     trip.days.flatMap((d) => d.items.map((e) => e.placeId || e.location?.placeId)),
   );
-  const places = readyPlaces(trip).filter(
+  const places = planPlaces(trip).filter(
     (p) => c.selectedIds.includes(p.id) && !used.has(p.id),
   );
   const dates = trip.days
