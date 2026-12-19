@@ -1,5 +1,4 @@
 import { dayVisits, visitEligible } from "../../../../visits";
-import { cityLabel } from "../../../../segments";
 import { Sheet } from "../../../../sheet";
 import { LiveRow, useLiveReorder } from "../../../../liveReorder";
 import { moveItem, reorderedDays } from "../../../../dayReorder";
@@ -38,7 +37,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { Page, H, P, Action, Label, s } from "../../../../ui";
+import { Page, H, P, Action, s } from "../../../../ui";
 import { dateLabel } from "../../../../data";
 import type { Day, Entry, Trip } from "../../../../data";
 import { useTrips } from "../../../../store";
@@ -250,9 +249,6 @@ export default function Itinerary() {
       offsetRef={pageOffset}
     >
       <View style={{ paddingBottom: 12 }}>
-        <Label>
-          {trip ? cityLabel(trip) : ""} · {trip?.days.length || 0}일의 여행
-        </Label>
         <View
           style={{
             flexDirection: "row",
@@ -1280,10 +1276,25 @@ export default function Itinerary() {
                 />
               </View>
             )}
+          {!!visits?.done.length && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${footprintTitle} 보기, 하트 도장 ${visits.done.length}개`}
+              onPress={openFootprints}
+              style={styles.footRow}
+            >
+              <View style={styles.footIcon}>
+                <Ionicons name="footsteps" size={18} color={ui.blue} />
+              </View>
+              <Text style={styles.footText}>{footprintTitle}</Text>
+              <Text style={styles.footCount}>하트 {visits.done.length}</Text>
+              <Ionicons name="chevron-forward" size={18} color={ui.muted} />
+            </Pressable>
+          )}
           {!day.items.length && (
             <P>
-              아직 정해둔 일정이 없어요. 위의 "추가"로 장소를 바로 넣거나 AI로
-              계획해 보세요.
+              아직 정해둔 일정이 없어요. 아래 + 로 장소를 넣거나 AI로 계획해
+              보세요.
             </P>
           )}
         </>
@@ -1358,34 +1369,51 @@ export default function Itinerary() {
         <Sheet visible={menuOpen} title={day ? dateLabel(day.date) : "일정"} onClose={() => setMenuOpen(false)}>
           {(
             [
-              ["chatbubble-ellipses-outline", "말로 일정 고치기", () => setChatOpen(true)],
-              day && ["calendar-outline", "다른 날로 옮기기 · 시간 바꾸기", () => manualEdit()],
-              day && !!visits?.remaining.length && ["git-branch-outline", "못 간 곳, 남은 날짜에 나눠 넣기", () =>
-                router.push({ pathname: "/trip/[tripId]/replan", params: { tripId, date: day.date } })],
-              day && !!visits?.done.length && ["footsteps-outline", `${footprintTitle} · 하트 도장 ${visits.done.length}개`, openFootprints],
-              ["search-outline", day ? "이 날짜에 갈 장소 찾기" : "예시 장소 둘러보기", () =>
-                router.push({ pathname: "/trip/[tripId]/recommend", params: { tripId, ...(day ? { date: day.date } : {}) } })],
-              !!pendingPosts.length && ["images-outline", `남은 게시물 ${pendingPosts.length}개 보기`, () =>
-                router.navigate({
-                  pathname: "/trip/[tripId]/candidates",
-                  params: { tripId, section: "inspiration", postFilter: "pending", returnTo: "itinerary", date: day?.date },
-                })],
-              ["options-outline", "AI로 일정 짜기 · 여행 조건", () => router.push({ pathname: "/trip/[tripId]/plan", params: { tripId } })],
-            ].filter(Boolean) as [React.ComponentProps<typeof Ionicons>["name"], string, () => void][]
-          ).map(([icon, label, go]) => (
-            <Pressable
-              key={label}
-              accessibilityRole="button"
-              onPress={() => {
-                setMenuOpen(false);
-                go();
-              }}
-              style={styles.menuRow}
-            >
-              <Ionicons name={icon} size={20} color={ui.ink} />
-              <Text style={styles.menuText}>{label}</Text>
-            </Pressable>
-          ))}
+              [
+                "이 날",
+                [
+                  day && ["calendar-outline", "다른 날로 옮기기 · 시간 바꾸기", () => manualEdit()],
+                  day && !!visits?.remaining.length && ["git-branch-outline", "못 간 곳, 남은 날짜에 나눠 넣기", () =>
+                    router.push({ pathname: "/trip/[tripId]/replan", params: { tripId, date: day.date } })],
+                  ["search-outline", day ? "이 날짜에 갈 장소 찾기" : "예시 장소 둘러보기", () =>
+                    router.push({ pathname: "/trip/[tripId]/recommend", params: { tripId, ...(day ? { date: day.date } : {}) } })],
+                ],
+              ],
+              [
+                "여행 전체",
+                [
+                  ["sparkles-outline", "AI로 일정 짜기 · 여행 조건", () => router.push({ pathname: "/trip/[tripId]/plan", params: { tripId } })],
+                  !!pendingPosts.length && ["images-outline", `안 본 게시물 ${pendingPosts.length}개 보기`, () =>
+                    router.navigate({
+                      pathname: "/trip/[tripId]/candidates",
+                      params: { tripId, section: "inspiration", postFilter: "pending", returnTo: "itinerary", date: day?.date },
+                    })],
+                ],
+              ],
+            ] as [string, unknown[]][]
+          ).map(([group, items]) => {
+            const rows = items.filter(Boolean) as [React.ComponentProps<typeof Ionicons>["name"], string, () => void][];
+            if (!rows.length) return null;
+            return (
+              <View key={group} style={{ marginBottom: 8 }}>
+                <Text style={styles.menuGroup}>{group}</Text>
+                {rows.map(([icon, label, go]) => (
+                  <Pressable
+                    key={label}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setMenuOpen(false);
+                      go();
+                    }}
+                    style={styles.menuRow}
+                  >
+                    <Ionicons name={icon} size={20} color={ui.ink} />
+                    <Text style={styles.menuText}>{label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            );
+          })}
         </Sheet>
       )}
       <View style={{ height: 72 }} />
@@ -1518,6 +1546,20 @@ const styles = StyleSheet.create({
     borderBottomColor: ui.line,
   },
   menuText: { fontSize: 16, color: ui.ink, flex: 1 },
+  menuGroup: { fontSize: 16, fontWeight: "700", color: ui.muted, marginTop: 12, marginBottom: 2 },
+  footRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 56,
+    marginTop: 16,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: ui.blueSoft,
+  },
+  footIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+  footText: { flex: 1, fontSize: 16, fontWeight: "700", color: ui.ink },
+  footCount: { fontSize: 16, color: ui.blue, fontWeight: "600" },
   bottomBar: {
     position: "absolute",
     left: 16,

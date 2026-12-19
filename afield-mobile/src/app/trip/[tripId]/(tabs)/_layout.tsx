@@ -91,11 +91,12 @@ export default function TripTabs() {
         ),
         headerStyle: { backgroundColor: ui.bg },
         headerTitleAlign: "center",
+        // Tab bar keeps iOS proportions (icon first, small label); the
+        // 16pt minimum is for reading text, not tab labels.
         tabBarLabelStyle: {
-          fontSize: 16,
-          lineHeight: 22,
-          marginTop: 2,
-          fontWeight: "500",
+          fontSize: 11,
+          lineHeight: 13,
+          fontWeight: "600",
         },
         tabBarIconStyle: { width: 24, height: 24 },
         tabBarItemStyle: { minHeight: 44 },

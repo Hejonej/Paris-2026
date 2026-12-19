@@ -134,9 +134,7 @@ export default function Journal() {
   }
   return (
     <Page>
-      <Label>{trip?.city || "여행"} · 나의 방문 기록</Label>
       <H>기록</H>
-      <P>방문한 장소에 사진 한 장, 짧은 기억을 남겨요.</P>
       <Action
         title="＋ 방문 기록 남기기"
         tone="primary"

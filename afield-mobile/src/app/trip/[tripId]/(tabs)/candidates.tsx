@@ -272,8 +272,8 @@ export default function Candidates() {
             >
               <Ionicons name="options-outline" size={22} color={ui.ink} />
               {filterCount > 0 && (
-                <View style={{ minWidth: 24, height: 24, borderRadius: 12, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
-                  <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>{filterCount}</Text>
+                <View style={{ minWidth: 20, height: 20, borderRadius: 10, backgroundColor: ui.blue, alignItems: "center", justifyContent: "center", paddingHorizontal: 5 }}>
+                  <Text style={{ color: "#fff", fontSize: 12, fontWeight: "700" }}>{filterCount}</Text>
                 </View>
               )}
             </Pressable>

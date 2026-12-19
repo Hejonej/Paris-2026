@@ -1456,7 +1456,7 @@ test("ten imported posts resume as nine remaining after one is scheduled, while 
       .findAll(
         (n) =>
           n.type === "Text" &&
-          n.children.includes("남은 게시물 9개 보기"),
+          n.children.includes("안 본 게시물 9개 보기"),
       )[0]
       .parent.props.onPress(),
   );

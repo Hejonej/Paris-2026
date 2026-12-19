@@ -67,7 +67,7 @@ export default function Home() {
   if (!trip.candidates.length) todos.push(<TaskRow key="ig" icon="logo-instagram" text="가고 싶은 장소 모으기" action="가져오기" onPress={() => router.push({ pathname: "/trip/[tripId]/instagram", params: { tripId } })} />);
   const shortcut = (icon: React.ComponentProps<typeof Ionicons>["name"], label: string, detail: string, onPress: () => void, a11y?: string) => (
     <Pressable accessibilityRole="button" accessibilityLabel={a11y || label} onPress={onPress} style={styles.shortcut}>
-      <View style={styles.shortcutIcon}><Ionicons name={icon} size={26} color={ui.ink} /></View>
+      <View style={styles.shortcutIcon}><Ionicons name={icon} size={20} color={ui.blue} /></View>
       <Text style={styles.shortcutLabel} numberOfLines={1}>{label}</Text>
       <Text style={styles.shortcutDetail} numberOfLines={1}>{detail}</Text>
     </Pressable>
@@ -176,8 +176,19 @@ const styles = StyleSheet.create({
   stripHere: { fontWeight: "800", color: ui.blue, textDecorationLine: "underline" },
   link: { fontSize: 16, fontWeight: "700", color: ui.blue },
   shortcuts: { flexDirection: "row", gap: 10 },
-  shortcut: { flex: 1, alignItems: "center", paddingVertical: 14, borderRadius: 14, backgroundColor: ui.surface, borderWidth: 1, borderColor: ui.line },
-  shortcutIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center", marginBottom: 8 },
-  shortcutLabel: { fontSize: 17, fontWeight: "700", color: ui.ink },
+  shortcut: {
+    flex: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: ui.surface,
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  shortcutIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: ui.blueSoft, alignItems: "center", justifyContent: "center", marginBottom: 12 },
+  shortcutLabel: { fontSize: 16, fontWeight: "700", color: ui.ink },
   shortcutDetail: { fontSize: 16, color: ui.muted, marginTop: 2 },
 });
