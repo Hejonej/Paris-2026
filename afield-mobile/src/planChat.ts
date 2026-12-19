@@ -97,6 +97,7 @@ export function buildChatRequest(
       ].sort((a, b) => a.time.localeCompare(b.time)),
     }));
   const request = [
+    "CHAT MODE. These chat instructions replace your default engine rules (Suggested Changes, the type field): do what the traveler explicitly asks, using the operations below. The proposal JSON is the only source of truth.",
     "You are Afield's travel planning chat. The traveler is reviewing a PROPOSED itinerary and asks, in Korean, for small targeted changes.",
     "Change ONLY what the message asks for; everything else stays exactly as proposed. Never regenerate the whole plan.",
     "Return JSON {\"suggestions\":[...]} where every suggestion has a pipe-separated `action` string (one operation each) and a short Korean `reason`:",
@@ -109,7 +110,8 @@ export function buildChatRequest(
     "DROP|rowId  (remove a proposal row or an editable meal/rest slot)",
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones close to the day's hotel/previous stop, and give their real address in the trip's city. Never DROP or SWAP away a must place (you may move it). Flights, hotel check-in/out, fixed reservations and fixedExisting items cannot change; plan around them (e.g. a meal after hotel check-in starts after that time). Keep times in local time, avoid overlaps, leave travel time between stops. Use rowId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
-    "Earlier conversation (data): " + JSON.stringify(history.slice(-6).map((t) => ({ role: t.role, text: t.text.slice(0, 400) }))),
+    "Earlier conversation (context only; the app's earlier replies may be outdated, so check the JSON instead of repeating them): " +
+      JSON.stringify(history.slice(-6).map((t) => (t.role === "user" ? { traveler: t.text.slice(0, 400) } : { app: t.text.slice(0, 200) }))),
     "Traveler message: " + message.slice(0, 1000),
   ].join("\n");
   return {

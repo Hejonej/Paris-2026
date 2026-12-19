@@ -77,16 +77,23 @@ function trip() {
   return t;
 }
 
-test("itinerary chat request sends today-on stops with locks", () => {
-  const body = chat.buildItineraryChatRequest(trip(), "점심 브런치로", [], "2027-02-01", "2027-02-01");
+test("itinerary chat request sends every day with kinds, flights and labelled history", () => {
+  const t = trip();
+  t.days[0].items.push({ id: "fl", time: "19:10", name: "인천국제공항", anchorKey: "flight-tw", location: { label: "ICN", query: "ICN", description: "" } });
+  t.planning.flights = [{ id: "tw", kind: "arrival", airline: "T'way", number: "TW501", fromAirport: "ICN", toAirport: "SYD", departDate: "2027-01-31", departTime: "21:40", arriveDate: "2027-02-01", arriveTime: "10:15", date: "2027-02-01", time: "10:15", query: "SYD" }];
+  const body = chat.buildItineraryChatRequest(t, "점심 브런치로", [{ role: "user", text: "18일 바꿔" }, { role: "assistant", text: "지난 날은 못 바꿔요" }], "2027-02-02", "2027-02-02");
+  assert.equal(body.itinerary.length, 2, "past days included");
   const items = body.itinerary[0].items;
-  assert.ok(items.find((e) => e.entryId === "seen").cannotRemove);
-  assert.ok(!items.find((e) => e.entryId === "lunch").cannotRemove);
+  assert.equal(items.find((e) => e.entryId === "fl").kind, "flight");
+  assert.ok(items.find((e) => e.entryId === "seen").visited);
+  assert.equal(body.trip.flights[0].flight, "T'way TW501");
+  assert.equal(body.trip.flights[0].depart, "2027-01-31 21:40");
+  assert.ok(body.request.includes('"traveler":"18일 바꿔"') && body.request.includes("OUTDATED"));
   assert.ok(body.places.some((p) => p.id === "brunch-c"));
   assert.ok(!body.places.some((p) => p.id === "park-d"), "already planned places are not offered");
 });
 
-test("itinerary chat swaps, adds and protects visited stops", () => {
+test("itinerary chat does exactly what the traveler asks, visited stops included", () => {
   const t = trip();
   const r = chat.applyItineraryChat(t, {
     suggestions: [
@@ -99,7 +106,7 @@ test("itinerary chat swaps, adds and protects visited stops", () => {
   }, "2027-02-01");
   assert.equal(r.reply, "바꿨어요");
   const d1 = r.days[0].items;
-  assert.ok(d1.some((e) => e.id === "seen"), "visited stop stays");
+  assert.ok(!d1.some((e) => e.id === "seen"), "explicit drop of a visited stop is done");
   assert.ok(!d1.some((e) => e.id === "lunch"));
   const brunch = d1.find((e) => e.placeId === "brunch-c");
   assert.equal(brunch.time, "12:00");
@@ -107,7 +114,7 @@ test("itinerary chat swaps, adds and protects visited stops", () => {
   assert.equal(d2.map((e) => e.time).join(","), "11:00,15:00");
   assert.equal(d2[0].durationMinutes, 90);
   assert.equal(d2[1].location.query, "1 King St, Sydney NSW");
-  assert.equal(r.skipped.length, 1);
+  assert.equal(r.skipped.length, 0);
   const saved = editing.applyChatDays([t], "t", r.days, editing.editSnapshot(t));
   assert.ok(saved.ok);
   assert.ok(!editing.applyChatDays([t], "t", r.days, "stale").ok);
@@ -145,7 +152,7 @@ test("visited stops follow the traveler's stated order and times", () => {
   assert.equal(r.skipped.length, 0);
   const body = chat.buildItineraryChatRequest(t, "순서", [], "2027-02-01", "2027-02-01");
   const a = body.itinerary[0].items.find((e) => e.entryId === "a");
-  assert.ok(a.visited && !a.cannotMove && a.cannotRemove);
+  assert.ok(a.visited && a.kind === "place");
 });
 
 test("named places are added even without an address, and quick add works", () => {
@@ -206,4 +213,15 @@ test("the same order request twice gives the same day, with no duplicate adds", 
   assert.equal(show(once.days), show(twice.days));
   assert.equal(once.days[0].items.filter((e) => e.name === "Sydney Opera House").length, 1);
   assert.equal(once.days[0].items.map((e) => e.id).slice(0, 3).join(","), "b,a,u");
+});
+
+test("chat can move a flight step and drop a protected stop when asked", () => {
+  const t = trip();
+  t.days[0].items.push({ id: "fl", time: "19:10", name: "인천국제공항", anchorKey: "flight-tw", location: { label: "ICN", query: "ICN", description: "" } });
+  t.days[0].items.push({ id: "mala", time: "20:00", name: "Zhang Liang Malatang", must: true, location: { label: "Z", query: "Z", description: "" } });
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "SET|fl|2027-02-01|21:40|0" }, { action: "DROP|mala" }, { action: "REPLY|했어요" }] }, "2027-02-02");
+  const d = r.days[0].items;
+  assert.equal(d.find((e) => e.id === "fl").time, "21:40");
+  assert.ok(!d.some((e) => e.id === "mala"));
+  assert.equal(r.skipped.length, 0);
 });

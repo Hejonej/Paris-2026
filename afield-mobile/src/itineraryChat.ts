@@ -14,15 +14,18 @@ const softAnchor = (e: Entry) =>
   !!e.anchorKey && /^(점심|저녁|휴식)-\d{4}-|^(meal|rest)[-:]/.test(e.anchorKey);
 /** Why a stop may not be moved by chat. Visited stops CAN move: the traveler is fixing the record. */
 // Hotel check-in / luggage drop: the traveler knows when they actually did it.
-const stayStep = (e: Entry) => /^(in|drop)-/.test(e.anchorKey || "");
-export function moveLock(trip: Trip, date: string, e: Entry) {
-  if (softAnchor(e) || stayStep(e)) return "";
-  const why = lockReason(trip, date, e);
-  return why === "다녀온 장소 보호" || why === "꼭 갈 곳 보호" || why === "기록 연결됨" ? "" : why;
-}
-/** Why a stop may not be removed or replaced by chat. */
-export function dropLock(trip: Trip, date: string, e: Entry) {
+// A stop the traveler did NOT mention is never moved as a side effect of another change.
+function sideEffectLock(trip: Trip, date: string, e: Entry) {
   return softAnchor(e) ? "" : lockReason(trip, date, e);
+}
+/** What kind of stop this is, so the AI can tell flights and hotels from visits. */
+function kindOf(trip: Trip, date: string, e: Entry) {
+  const k = e.anchorKey || "";
+  if (softAnchor(e)) return /휴식|rest/.test(k) ? "rest slot" : "meal slot";
+  if (/^flight-/.test(k)) return "flight";
+  if (/^(in|drop|out)-/.test(k)) return "hotel";
+  if (/^fixed-/.test(k) || lockReason(trip, date, e) === "예약 보호") return "reservation";
+  return "place";
 }
 
 /** Every place the traveler saved for this trip that has an address (confirmed or not). */
@@ -70,9 +73,9 @@ export function buildItineraryChatRequest(
         category: e.tag,
         placeId: e.placeId || e.location?.placeId,
         address: e.location?.query,
+        kind: kindOf(trip, d.date, e),
         visited: e.visitedOn ? true : undefined,
-        cannotMove: moveLock(trip, d.date, e) || undefined,
-        cannotRemove: dropLock(trip, d.date, e) || undefined,
+        must: e.must ? true : undefined,
       })),
     }));
   const places = savedPlaces(trip)
@@ -86,6 +89,8 @@ export function buildItineraryChatRequest(
       memo: ("note" in p && p.note ? String(p.note) : "").slice(0, 120) || undefined,
     }));
   const request = [
+    "CHAT MODE. These chat instructions replace your default engine rules (Suggested Changes, preserving anchors, protecting MUST places, the type field): here the traveler edits their own itinerary by talking, and whatever they explicitly ask for is done, including changing or removing flights, hotel steps, reservations, MUST or visited stops, and any past date. The app keeps an undo, so never refuse an explicit request.",
+    "The `itinerary` JSON below is the complete, current data for EVERY day of the trip (past days included) and is the only source of truth. Items with kind \"flight\" are the flight steps (match them with trip.flights by date/time/airport; flight numbers are in trip.flights). If something the traveler mentions is in it, act on it. Never say an item is missing when it is in the JSON.",
     "You are Afield's travel planning chat. The traveler is on (or about to start) this trip and asks, in Korean, for small targeted changes to the CURRENT itinerary.",
     `Today is ${today}${focusDate ? `; the traveler is looking at ${focusDate}, so a request without a date means that day` : ""}. Every trip date can change, past ones included: the traveler is also keeping a record of what really happened (e.g. a flight they took yesterday). Never refuse because a date is in the past.`,
     "Change ONLY what the message asks for; everything else stays exactly as it is. Never rebuild the whole trip.",
@@ -103,9 +108,12 @@ export function buildItineraryChatRequest(
     "Never add a place that is already in that day's items: move it with SET instead. An ORDER list should contain every stop the traveler named, in their order, and ONLY those: stops the traveler did not mention keep their order and time, even when they come earlier in the day (e.g. hotel check-in before the first named stop). Never re-time or re-order unmentioned stops to make room.",
     "If the earlier conversation shows the app asked when an earlier stop really happened and the traveler now answers, SET that stop to the answered time and send the traveler's previous ORDER again.",
     "Hotel check-in/luggage drop items can be moved with SET when the traveler says when they actually did it; keep them before the day's visits they came before.",
-    "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Items with cannotRemove cannot be dropped or swapped; items with cannotMove cannot be moved. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
+    "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Do not touch flights, hotel steps, reservations, MUST or visited stops unless the traveler asks about them. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
-    "Earlier conversation (data): " + JSON.stringify(history.slice(-6).map((t) => ({ role: t.role, text: t.text.slice(0, 400) }))),
+    "Earlier conversation (context only). The app's earlier replies may be OUTDATED or WRONG (older app versions refused past dates and protected stops): never repeat a refusal or a claim from them; check the itinerary JSON instead. " +
+      JSON.stringify(
+        history.slice(-8).map((t) => (t.role === "user" ? { traveler: t.text.slice(0, 500) } : { app: t.text.slice(0, 200) })),
+      ),
     "Traveler message: " + message.slice(0, 1000),
   ].join("\n");
   return {
@@ -123,7 +131,17 @@ export function buildItineraryChatRequest(
       })),
       flights: c?.flights
         .filter((f) => !f.pending)
-        .map((f) => ({ kind: f.kind, date: f.date, time: f.time, airport: f.query })),
+        .map((f) => ({
+          kind: f.kind,
+          flight: [f.airline, f.number].filter(Boolean).join(" ") || undefined,
+          from: f.fromAirport,
+          to: f.toAirport,
+          depart: f.departDate ? `${f.departDate} ${f.departTime || ""}`.trim() : undefined,
+          arrive: f.arriveDate ? `${f.arriveDate} ${f.arriveTime || ""}`.trim() : undefined,
+          date: f.date,
+          time: f.time,
+          airport: f.query,
+        })),
       notes: c?.notes,
     },
     itinerary: days,
@@ -229,9 +247,8 @@ export function applyItineraryChat(
       const [id, date, time, mins] = f;
       if (outOfTrip(date)) continue;
       const at = locate(id || "");
-      const lock = at && moveLock(trip, at.date, at.entry);
-      if (!at || lock || !open.has(date) || !Number.isFinite(minutes(time))) {
-        skipped.push(lock ? `${at!.entry.name}: ${lock}` : action);
+      if (!at || !open.has(date) || !Number.isFinite(minutes(time))) {
+        skipped.push(action);
         continue;
       }
       const d = dur(mins);
@@ -242,9 +259,8 @@ export function applyItineraryChat(
     }
     if (op === "DROP" || op === "SWAP" || op === "SWAPNEW") {
       const at = locate(f[0] || "");
-      const lock = at && dropLock(trip, at.date, at.entry);
-      if (!at || lock) {
-        skipped.push(lock ? `${at!.entry.name}: ${lock}` : action);
+      if (!at) {
+        skipped.push(action);
         continue;
       }
       if (op === "DROP") {
@@ -272,9 +288,8 @@ export function applyItineraryChat(
       const day = days.find((d) => d.date === date);
       const ids = [...new Set((list || "").split(/[,\s]+/).filter(Boolean))];
       const items = ids.flatMap((id) => day?.items.filter((e) => e.id === id) || []);
-      const blocked = items.find((e) => moveLock(trip, date, e));
-      if (!day || !open.has(date) || items.length < 2 || blocked) {
-        skipped.push(blocked ? `${blocked.name}: ${moveLock(trip, date, blocked)}` : action);
+      if (!day || !open.has(date) || items.length < 2) {
+        skipped.push(action);
         continue;
       }
       const a = minutes(start || ""),
@@ -314,7 +329,7 @@ export function applyItineraryChat(
             !ids.includes(e.id) &&
             !e.anchorKey &&
             !e.visitedOn &&
-            !moveLock(trip, date, e) &&
+            !sideEffectLock(trip, date, e) &&
             minutes(e.time) > lo &&
             minutes(e.time) <= hi,
         )
@@ -355,7 +370,7 @@ export function applyItineraryChat(
             sameName(e.name, next.name),
         );
       if (twin) {
-        if (twin.time !== time && !moveLock(trip, date, twin)) {
+        if (twin.time !== time) {
           const before = twin.time;
           days = days.map((d) =>
             d.date === date
