@@ -550,7 +550,7 @@ export default function Itinerary() {
                   입국·수하물 수령 후 이동
                 </Text>
                 {airportNext?.location && (
-                  <View style={{ marginTop: 12 }}>
+                  <View style={[styles.legBox, { marginTop: 12 }]}>
                     <Text style={styles.legTitle}>
                       다음 · {placeText(airportNext.entry.name)}
                     </Text>
@@ -633,6 +633,16 @@ export default function Itinerary() {
             )}
           {day.items.map((item, index) => {
             if (item.id === arrivalEntry?.id) return null;
+            const kind = entryActivity(item, trip);
+            const stopNumber = kind === "stay" || kind === "transport"
+              ? undefined
+              : day.items
+                  .slice(0, index + 1)
+                  .filter((e) => {
+                    if (e.id === arrivalEntry?.id) return false;
+                    const k = entryActivity(e, trip);
+                    return k !== "stay" && k !== "transport";
+                  }).length;
             const stop = journeyStop(trip!, day, index);
             const location = stop.location;
             const next = day.items[index + 1];
@@ -683,14 +693,10 @@ export default function Itinerary() {
                           justifyContent: "center",
                         }}
                       >
-                        <Ionicons
-                          name={
-                            item.visitedOn
-                              ? "checkmark-circle"
-                              : "ellipse-outline"
-                          }
-                          size={23}
-                          color={item.visitedOn ? ui.blue : ui.muted}
+                        <StopMarker
+                          visited={!!item.visitedOn}
+                          kind={kind}
+                          number={stopNumber}
                         />
                       </Pressable>
                     )}
@@ -1035,6 +1041,7 @@ export default function Itinerary() {
                               accessibilityRole="button"
                               accessibilityLabel={`${placeText(item.name)}에서 ${next.name}까지 ${modeLabels[option]}`}
                               accessibilityState={{ selected: option === mode }}
+                              hitSlop={{ top: 5, bottom: 5 }}
                               onPress={() => {
                                 const result = setMode(
                                   tripId,
@@ -1461,7 +1468,7 @@ export default function Itinerary() {
   );
 }
 const styles = StyleSheet.create({
-  entry: { flexDirection: "row", gap: 12, paddingTop: 12, paddingBottom: 12 },
+  entry: { flexDirection: "row", gap: 12, paddingTop: 14, paddingBottom: 14 },
   time: {
     width: 44,
     color: ui.accent,
@@ -1508,28 +1515,35 @@ const styles = StyleSheet.create({
   textButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
   link: { fontSize: 14, fontWeight: "600", color: ui.blue },
   mutedLink: { fontSize: 14, color: ui.muted },
+  // A move between two stops: a quiet grey strip, so stops (white) and moves (grey) alternate
+  // and each place reads as its own block.
   leg: {
     marginLeft: 56,
-    borderLeftWidth: 1,
-    borderColor: ui.line,
-    paddingLeft: 14,
-    paddingVertical: 8,
-    backgroundColor: "transparent",
-    paddingRight: 12,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: ui.subtle,
+    borderRadius: 10,
+  },
+  legBox: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: ui.subtle,
+    borderRadius: 10,
   },
   legTitle: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 19,
     fontWeight: "600",
-    color: ui.ink,
-    marginBottom: 8,
+    color: ui.muted,
+    marginBottom: 6,
   },
   modes: { flexDirection: "row", gap: 2, flexWrap: "wrap" },
   mode: {
-    minHeight: 44,
+    minHeight: 34,
     paddingHorizontal: 12,
     justifyContent: "center",
-    borderRadius: 9,
+    borderRadius: 8,
   },
   duration: { fontSize: 14, lineHeight: 22, color: ui.muted, marginTop: 6 },
   routeButton: {
@@ -1540,7 +1554,53 @@ const styles = StyleSheet.create({
     marginTop: 8,
     borderWidth: 1,
     borderColor: ui.line,
+    backgroundColor: ui.surface,
     borderRadius: 8,
-    backgroundColor: "#F1F1F1",
   },
 });
+// The tappable visit mark beside a stop: its order number in the day, a bed for a stay
+// (like the airplane on the airport arrival), and a blue check once visited.
+function StopMarker({
+  visited,
+  kind,
+  number,
+}: {
+  visited: boolean;
+  kind: string;
+  number?: number;
+}) {
+  if (visited)
+    return <Ionicons name="checkmark-circle" size={26} color={ui.blue} />;
+  if (kind === "stay" || kind === "transport" || number === undefined)
+    return (
+      <Ionicons
+        name={kind === "transport" ? "bus-outline" : "bed-outline"}
+        size={23}
+        color={ui.ink}
+      />
+    );
+  return (
+    <View
+      style={{
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        borderWidth: 1.5,
+        borderColor: ui.ink,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 12,
+          fontWeight: "700",
+          color: ui.ink,
+          fontVariant: ["tabular-nums"],
+        }}
+      >
+        {number}
+      </Text>
+    </View>
+  );
+}
