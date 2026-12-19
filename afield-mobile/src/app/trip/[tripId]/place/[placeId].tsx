@@ -133,28 +133,17 @@ export default function Place() {
       });
     }
   }
+  // Search inside the app first: picking a result fills the name and address, no trip out to
+  // Google Maps and back with a copied address. Typing an address stays as a fallback.
   const editor = (
     <View>
-      <P>
-        Google Maps에서 주소를 복사해 붙여넣어 주세요. 주소를 저장해도 일정에는
-        추가하지 않아요.
-      </P>
-      <Action
-        title="Google Maps에서 주소 확인 ↗"
-        tone="secondary"
-        onPress={() =>
-          Linking.openURL(
-            "https://www.google.com/maps/search/?api=1&query=" +
-              encodeURIComponent(`${manualName}, ${trip.city}`),
-          ).catch(() => setMessage("지도를 열지 못했어요."))
-        }
-      />
-      <Label>장소 이름</Label>
-      <Field
-        accessibilityLabel="확인할 장소 이름"
-        value={manualName}
-        onChangeText={setManualName}
-        maxLength={80}
+      <PlaceSearch
+        city={trip.city}
+        country={trip.country}
+        choices={searchCities(trip)}
+        name={manualName}
+        onNameChange={setManualName}
+        onSelect={accept}
       />
       <Label>메모·설명</Label>
       <Field
@@ -166,16 +155,40 @@ export default function Place() {
         maxLength={1000}
         style={{ minHeight: 72, textAlignVertical: "top" }}
       />
-      <Label>주소 붙여넣기</Label>
-      <Field
-        accessibilityLabel="확인할 지도 검색어"
-        placeholder="확인한 주소 · 도시 포함"
-        value={manualQuery}
-        onChangeText={setManualQuery}
-        maxLength={300}
-        multiline
-        scrollEnabled={false}
+      <Action
+        title={showSearch ? "직접 입력 닫기" : "검색에 없으면 주소 직접 입력"}
+        tone="link"
+        onPress={() => setShowSearch(!showSearch)}
       />
+      {showSearch && (
+        <>
+          <Label>장소 이름</Label>
+          <Field
+            accessibilityLabel="확인할 장소 이름"
+            value={manualName}
+            onChangeText={setManualName}
+            maxLength={80}
+          />
+          <Label>주소</Label>
+          <Field
+            accessibilityLabel="확인할 지도 검색어"
+            placeholder="주소 · 도시 포함"
+            value={manualQuery}
+            onChangeText={setManualQuery}
+            maxLength={300}
+            multiline
+            scrollEnabled={false}
+          />
+          <Action
+            title="이 주소로 가고 싶은 곳에 저장"
+            tone="primary"
+            disabled={!manualName.trim() || !manualQuery.trim()}
+            onPress={() =>
+              accept({ name: manualName, query: manualQuery, address: manualQuery })
+            }
+          />
+        </>
+      )}
       {!!message && (
         <Text
           accessibilityRole="alert"
@@ -184,32 +197,6 @@ export default function Place() {
           {message}
         </Text>
       )}
-      <Action
-        title="이 주소로 가고 싶은 곳에 저장"
-        tone="primary"
-        disabled={!manualName.trim() || !manualQuery.trim()}
-        onPress={() =>
-          accept({ name: manualName, query: manualQuery, address: manualQuery })
-        }
-      />
-      <Action
-        title="다른 방법으로 주소 검색"
-        tone="link"
-        onPress={() => setShowSearch(!showSearch)}
-      />
-      {showSearch && (
-        <PlaceSearch
-          city={trip.city}
-          country={trip.country}
-          choices={searchCities(trip)}
-          name={manualName}
-          onSelect={accept}
-        />
-      )}
-      <P>
-        외부 지도에서 본 주소는 자동으로 전달되지 않아요. 같은 이름의 다른
-        지점이 아닌지 확인하세요.
-      </P>
     </View>
   );
   return (

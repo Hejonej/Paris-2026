@@ -15,6 +15,8 @@ import { useTrips } from "../../../../store";
 import { places, tripPlaces } from "../../../../data";
 import { entryLocation, locationUrl } from "../../../../routing";
 import { ui } from "../../../../theme";
+import { PlaceSearch } from "../../../../placeSearch";
+import { searchCities } from "../../../../segments";
 export default function EntryPlace() {
   const { tripId, entryId, date } = useTripParams();
   const router = useRouter();
@@ -95,6 +97,22 @@ export default function EntryPlace() {
             </Text>
           </View>
         )}
+        {!!trip && (
+          <View style={{ marginBottom: 6 }}>
+            <Label>지도에서 검색</Label>
+            <PlaceSearch
+              city={trip.city}
+              country={trip.country}
+              choices={searchCities(trip)}
+              name={entry.name}
+              onSelect={(r) => {
+                setLabel(r.name);
+                setQuery(r.address);
+                setPlaceId(undefined);
+              }}
+            />
+          </View>
+        )}
         {!!available.length && (
           <View style={{ marginBottom: 18 }}>
             <Label>등록된 장소에서 선택</Label>
@@ -134,7 +152,7 @@ export default function EntryPlace() {
           }}
           placeholder="예: 산책을 시작할 광장"
         />
-        <Label>주소 또는 Google Maps 검색어</Label>
+        <Label>주소</Label>
         <Field
           accessibilityLabel="지도 검색어"
           value={query}
@@ -145,10 +163,9 @@ export default function EntryPlace() {
           }}
           placeholder="장소 이름, 도로명, 도시를 구체적으로 입력"
         />
-        <P>직접 입력한 위치는 지도에서 원하는 지점이 맞는지 확인해 주세요.</P>
         <Action
-          title="지도에서 위치 확인"
-          secondary
+          title="Google Maps에서 위치 보기 ↗"
+          tone="link"
           disabled={!query.trim()}
           onPress={() =>
             Linking.openURL(locationUrl({ label, query, description })).catch(
