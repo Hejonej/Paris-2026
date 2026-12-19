@@ -195,10 +195,10 @@ export const s = StyleSheet.create({
     letterSpacing: -0.7,
     marginBottom: 12,
   },
-  p: { color: ui.muted, fontSize: 15, lineHeight: 23, marginBottom: 12 },
+  p: { color: ui.muted, fontSize: 16, lineHeight: 23, marginBottom: 12 },
   label: {
     color: ui.accent,
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: "600",
     letterSpacing: 0,
     marginBottom: 8,

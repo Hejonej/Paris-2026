@@ -266,7 +266,7 @@ export default function Chapters() {
                   >
                     {t.name}
                   </Text>
-                  <Text style={{ fontSize: 15, color: ui.muted }}>
+                  <Text style={{ fontSize: 16, color: ui.muted }}>
                     {cityLabel(t)} · 일정과 저장한 장소 보관 중
                   </Text>
                   <Action
@@ -394,7 +394,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 18,
   },
-  eyebrow: { fontSize: 15, color: ui.muted, marginBottom: 7 },
+  eyebrow: { fontSize: 16, color: ui.muted, marginBottom: 7 },
   headingTitle: {
     fontSize: 32,
     fontWeight: "700",
@@ -418,7 +418,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     marginBottom: 4,
   },
-  summaryText: { fontSize: 14, color: ui.accent, flex: 1 },
+  summaryText: { fontSize: 16, color: ui.accent, flex: 1 },
   card: {
     flexDirection: "row",
     paddingVertical: 18,
@@ -437,7 +437,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  numberText: { fontSize: 14, fontWeight: "700", color: ui.accent },
+  numberText: { fontSize: 16, fontWeight: "700", color: ui.accent },
   body: { flex: 1, minWidth: 0, justifyContent: "center" },
   row: {
     flexDirection: "row",
@@ -446,7 +446,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 6,
   },
-  city: { fontSize: 14, color: ui.muted },
+  city: { fontSize: 16, color: ui.muted },
   status: {
     flexDirection: "row",
     alignItems: "center",
@@ -457,7 +457,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: ui.accent },
-  statusText: { fontSize: 13, fontWeight: "600", color: ui.accent },
+  statusText: { fontSize: 16, fontWeight: "600", color: ui.accent },
   title: {
     fontSize: 21,
     fontWeight: "700",
@@ -465,14 +465,14 @@ const styles = StyleSheet.create({
     letterSpacing: -0.6,
     marginTop: 8,
   },
-  dates: { fontSize: 14, color: ui.muted, lineHeight: 21, marginTop: 5 },
+  dates: { fontSize: 16, color: ui.muted, lineHeight: 22, marginTop: 5 },
   footer: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     marginTop: 13,
   },
-  meta: { fontSize: 14, color: ui.ink, fontWeight: "500" },
+  meta: { fontSize: 16, color: ui.ink, fontWeight: "500" },
   preview: {
     borderTopWidth: 1,
     borderColor: ui.line,
@@ -482,5 +482,5 @@ const styles = StyleSheet.create({
     gap: 4,
     alignItems: "center",
   },
-  previewText: { flex: 1, fontSize: 13, color: ui.muted },
+  previewText: { flex: 1, fontSize: 16, color: ui.muted },
 });

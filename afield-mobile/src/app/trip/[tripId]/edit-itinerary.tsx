@@ -101,7 +101,7 @@ function DragRow({
       >
         <Text
           style={{
-            fontSize: 15,
+            fontSize: 16,
             fontWeight: "600",
             color: locked ? ui.muted : ui.blue,
             fontVariant: ["tabular-nums"],
@@ -114,8 +114,8 @@ function DragRow({
         <Text
           numberOfLines={2}
           style={{
-            fontSize: 15,
-            lineHeight: 21,
+            fontSize: 16,
+            lineHeight: 22,
             fontWeight: "600",
             color: ui.ink,
           }}
@@ -130,7 +130,7 @@ function DragRow({
             hitSlop={8}
             style={{ alignSelf: "flex-start", marginTop: 4 }}
           >
-            <Text style={{ fontSize: 13, color: ui.blue }}>꼭 가기 ✕</Text>
+            <Text style={{ fontSize: 16, color: ui.blue }}>꼭 가기 ✕</Text>
           </Pressable>
         )}
       </View>
@@ -503,7 +503,7 @@ export default function EditItinerary() {
               <Text
                 style={{
                   color: date === d.date ? "white" : ui.ink,
-                  fontSize: 14,
+                  fontSize: 16,
                 }}
               >
                 {d.date.slice(5).replace("-", "/")}
@@ -514,7 +514,7 @@ export default function EditItinerary() {
         {!!error && (
           <Text
             accessibilityRole="alert"
-            style={{ color: ui.danger, lineHeight: 21, marginBottom: 8 }}
+            style={{ color: ui.danger, lineHeight: 22, marginBottom: 8 }}
           >
             {error}
           </Text>
@@ -524,8 +524,8 @@ export default function EditItinerary() {
             accessibilityLiveRegion="polite"
             style={{
               color: ui.muted,
-              fontSize: 13,
-              lineHeight: 20,
+              fontSize: 16,
+              lineHeight: 22,
               marginBottom: 8,
             }}
           >
@@ -538,7 +538,7 @@ export default function EditItinerary() {
             onPress={restoreRemoved}
             style={{ minHeight: 36, justifyContent: "center", marginBottom: 4 }}
           >
-            <Text style={{ color: ui.blue, fontSize: 14, fontWeight: "600" }}>
+            <Text style={{ color: ui.blue, fontSize: 16, fontWeight: "600" }}>
               지울 예정 {removed.length}개 · 마지막 삭제 되돌리기
             </Text>
           </Pressable>
@@ -628,7 +628,7 @@ export default function EditItinerary() {
         }}
       >
         {!!validation && (
-          <Text style={{ color: ui.danger, fontSize: 13, lineHeight: 20 }}>
+          <Text style={{ color: ui.danger, fontSize: 16, lineHeight: 22 }}>
             {validation}
           </Text>
         )}
@@ -727,8 +727,8 @@ export default function EditItinerary() {
             <Text style={s.title}>{placeText(c.entry.name)}</Text>
             <Text
               style={{
-                fontSize: 13,
-                lineHeight: 21,
+                fontSize: 16,
+                lineHeight: 22,
                 color: ui.muted,
                 marginTop: 8,
               }}

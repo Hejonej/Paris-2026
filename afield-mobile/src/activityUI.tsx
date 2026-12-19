@@ -47,7 +47,7 @@ export function ActivityButton({
         >
           <Text
             numberOfLines={2}
-            style={{ fontSize: 13, fontWeight: "500", color: ui.accent }}
+            style={{ fontSize: 16, fontWeight: "500", color: ui.accent }}
           >
             {customValue || activityLabels[value]} ▾
           </Text>
@@ -58,10 +58,10 @@ export function ActivityButton({
         title="이 일정은 어떤 시간인가요?"
         onClose={() => setOpen(false)}
       >
-        <Text style={{ fontSize: 14, color: ui.muted, marginBottom: 14 }}>
+        <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 14 }}>
           {name}
         </Text>
-        <Text style={{ fontSize: 15, color: ui.ink, marginBottom: 8 }}>
+        <Text style={{ fontSize: 16, color: ui.ink, marginBottom: 8 }}>
           나만의 태그 · 직접 입력
         </Text>
         <TextInput
@@ -152,7 +152,7 @@ export function ActivityBadge({ value }: { value: ActivityTag }) {
         marginVertical: 5,
       }}
     >
-      <Text style={{ fontSize: 13, fontWeight: "500", color: ui.accent }}>
+      <Text style={{ fontSize: 16, fontWeight: "500", color: ui.accent }}>
         {activityLabels[value]}
       </Text>
     </View>

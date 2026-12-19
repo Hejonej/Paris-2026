@@ -34,7 +34,7 @@ export function MediaStrip({
             }}
           />
           {m.frameAtMs !== undefined && (
-            <Text style={{ fontSize: 13, color: ui.muted, marginTop: 2 }}>{clock(m.frameAtMs)}</Text>
+            <Text style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>{clock(m.frameAtMs)}</Text>
           )}
         </View>
       ))}
@@ -97,7 +97,7 @@ export function CapturePanel({
     return (
       <View style={{ marginBottom: 12, paddingVertical: 4 }}>
         {busy ? (
-          <Text style={{ fontSize: 13, color: ui.muted }}>{busy}</Text>
+          <Text style={{ fontSize: 16, color: ui.muted }}>{busy}</Text>
         ) : (
           <>
             <Action
@@ -106,7 +106,7 @@ export function CapturePanel({
               onPress={() => void attach()}
             />
             {isVideo && (
-              <Text style={{ fontSize: 13, lineHeight: 18, color: ui.muted }}>
+              <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
                 릴스는 링크만으로 장소를 읽을 수 없어요. 영상을 화면 녹화하거나 캡처해서 붙이면 화면 글자에서 장소를 찾아줘요.
               </Text>
             )}
@@ -126,7 +126,7 @@ export function CapturePanel({
   return (
     <View style={{ marginBottom: 12 }}>
       {!!capture.media.length && <MediaStrip media={capture.media} />}
-      <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4 }}>
+      <Text style={{ fontSize: 16, color: ui.muted, marginTop: 4 }}>
         {capture.kind === "screen_recording"
           ? `화면 녹화 ${Math.round((capture.videoDurationMs || 0) / 1000)}초 · 장면 ${capture.media.length}장 보관`
           : `스크린샷 ${capture.media.length}장 보관`}
@@ -136,14 +136,14 @@ export function CapturePanel({
           : statusText[capture.extraction.status]}
       </Text>
       {!!capture.note && (
-        <Text style={{ fontSize: 14, lineHeight: 21, color: ui.ink, marginTop: 8 }}>
+        <Text style={{ fontSize: 16, lineHeight: 22, color: ui.ink, marginTop: 8 }}>
           메모 · {capture.note}
         </Text>
       )}
       {busy ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginVertical: 12 }}>
           <ActivityIndicator />
-          <Text style={{ fontSize: 13, color: ui.muted }}>{busy}</Text>
+          <Text style={{ fontSize: 16, color: ui.muted }}>{busy}</Text>
         </View>
       ) : (
         <>
@@ -165,7 +165,7 @@ export function CapturePanel({
             onPress={() => setShowText(!showText)}
           />
           {showText && (
-            <Text selectable style={{ fontSize: 14, lineHeight: 22, color: ui.ink, marginBottom: 12 }}>
+            <Text selectable style={{ fontSize: 16, lineHeight: 22, color: ui.ink, marginBottom: 12 }}>
               {capture.screenText}
             </Text>
           )}

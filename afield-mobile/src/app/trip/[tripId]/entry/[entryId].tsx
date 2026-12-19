@@ -92,7 +92,7 @@ export default function EntryPlace() {
             <Label>추천 시작점</Label>
             <Text style={s.title}>{stop.location?.label}</Text>
             <P>{stop.suggestion.reason}</P>
-            <Text style={{ fontSize: 13, lineHeight: 20, color: ui.muted }}>
+            <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
               추천 위치를 미리 채웠어요. 그대로 저장하거나 다른 시작점으로 바꿀
               수 있어요.
             </Text>

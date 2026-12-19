@@ -126,7 +126,7 @@ export function DayReorder({
 
   return (
     <View style={{ flex: 1 }}>
-      <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginBottom: 10 }}>
+      <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginBottom: 10 }}>
         ≡ 를 잡고 끌어서 순서를 바꾸고, 휴지통으로 지울 수 있어요. 순서는 그대로 두고 첫 시각과 마지막 시각 사이에서 시간만 다시
         계산해요. 항공·예약 시간은 그대로예요.
       </Text>
@@ -163,13 +163,13 @@ export function DayReorder({
       </View>
       {!!removed.length && (
         <Pressable accessibilityRole="button" onPress={restore} style={{ minHeight: 40, justifyContent: "center" }}>
-          <Text style={{ fontSize: 14, fontWeight: "600", color: ui.blue }}>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue }}>
             지울 예정 {removed.length}개 · 마지막 삭제 되돌리기
           </Text>
         </Pressable>
       )}
       {!!error && (
-        <Text accessibilityRole="alert" style={{ color: ui.danger, fontSize: 14, marginTop: 8 }}>
+        <Text accessibilityRole="alert" style={{ color: ui.danger, fontSize: 16, marginTop: 8 }}>
           {error}
         </Text>
       )}
@@ -311,7 +311,7 @@ function ReorderRow({
           {entry.time}
         </Text>
         {moved && (
-          <Text style={{ fontSize: 12, color: ui.muted, textDecorationLine: "line-through", fontVariant: ["tabular-nums"] }}>
+          <Text style={{ fontSize: 16, color: ui.muted, textDecorationLine: "line-through", fontVariant: ["tabular-nums"] }}>
             {oldTime}
           </Text>
         )}
@@ -321,7 +321,7 @@ function ReorderRow({
           {placeText(entry.name)}
         </Text>
         {(pinned || !!entry.visitedOn) && (
-          <Text numberOfLines={1} style={{ fontSize: 12, color: ui.muted, marginTop: 2 }}>
+          <Text numberOfLines={1} style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>
             {[entry.visitedOn ? "다녀옴" : "", pinned ? "시간 고정" : ""].filter(Boolean).join(" · ")}
           </Text>
         )}

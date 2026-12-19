@@ -73,7 +73,7 @@ export function PhotoStrip({
           onPress={onAdd}
           style={{ width: size, height: size, borderRadius: 6, borderWidth: 1, borderColor: ui.line, borderStyle: "dashed", alignItems: "center", justifyContent: "center" }}
         >
-          <Text style={{ fontSize: 13, color: ui.muted }}>＋ 사진</Text>
+          <Text style={{ fontSize: 16, color: ui.muted }}>＋ 사진</Text>
         </Pressable>
       )}
     </ScrollView>
@@ -112,15 +112,15 @@ export function ProductReview({
             style={{ flexDirection: "row", gap: 10, paddingVertical: 8, alignItems: "flex-start" }}
           >
             <View style={{ width: 20, height: 20, marginTop: 1, borderRadius: 4, borderWidth: 1.5, borderColor: on ? ui.ink : ui.muted, backgroundColor: on ? ui.ink : "transparent", alignItems: "center", justifyContent: "center" }}>
-              {on && <Text style={{ color: ui.surface, fontSize: 13, fontWeight: "700" }}>✓</Text>}
+              {on && <Text style={{ color: ui.surface, fontSize: 16, fontWeight: "700" }}>✓</Text>}
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 15, color: ui.ink }}>
+              <Text style={{ fontSize: 16, color: ui.ink }}>
                 {d.name}
                 {d.brand ? <Text style={{ color: ui.muted }}>{`  ${d.brand}`}</Text> : null}
               </Text>
-              {!!d.where && <Text style={{ fontSize: 13, color: ui.muted, marginTop: 2 }}>{d.where}</Text>}
-              {!!d.note && <Text numberOfLines={3} style={{ fontSize: 13, color: ui.ink, marginTop: 2, lineHeight: 19 }}>{d.note}</Text>}
+              {!!d.where && <Text style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>{d.where}</Text>}
+              {!!d.note && <Text numberOfLines={3} style={{ fontSize: 16, color: ui.ink, marginTop: 2, lineHeight: 22 }}>{d.note}</Text>}
             </View>
             {!!photo && <Image source={{ uri: photo }} style={{ width: 44, height: 44, borderRadius: 6, backgroundColor: ui.line }} />}
           </Pressable>
@@ -155,7 +155,7 @@ export function BoughtBox({ item, onToggle }: { item: ShoppingItem; onToggle: ()
         justifyContent: "center",
       }}
     >
-      {on && <Text style={{ color: ui.surface, fontSize: 13, fontWeight: "700" }}>✓</Text>}
+      {on && <Text style={{ color: ui.surface, fontSize: 16, fontWeight: "700" }}>✓</Text>}
     </Pressable>
   );
 }
@@ -190,7 +190,7 @@ export function ShoppingRow({
       >
         <Text
           style={{
-            fontSize: 15,
+            fontSize: 16,
             color: done ? ui.muted : ui.ink,
             textDecorationLine: done ? "line-through" : "none",
           }}
@@ -198,9 +198,9 @@ export function ShoppingRow({
           {item.name}
           {item.brand ? <Text style={{ color: ui.muted }}>{`  ${item.brand}`}</Text> : null}
         </Text>
-        {!!meta && <Text style={{ fontSize: 13, color: ui.muted, marginTop: 2 }}>{meta}</Text>}
+        {!!meta && <Text style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>{meta}</Text>}
         {!!item.note && !expanded && (
-          <Text numberOfLines={2} style={{ fontSize: 13, color: done ? ui.muted : ui.ink, marginTop: 3, lineHeight: 19 }}>
+          <Text numberOfLines={2} style={{ fontSize: 16, color: done ? ui.muted : ui.ink, marginTop: 3, lineHeight: 22 }}>
             {item.note}
           </Text>
         )}
@@ -254,7 +254,7 @@ function ShoppingForm({
         onAdd={addPhotos}
         onRemove={(uri) => set({ photos: (v.photos || []).filter((p) => p !== uri) })}
       />
-      {!!photoError && <Text style={{ fontSize: 13, color: ui.danger, marginBottom: 6 }}>{photoError}</Text>}
+      {!!photoError && <Text style={{ fontSize: 16, color: ui.danger, marginBottom: 6 }}>{photoError}</Text>}
       <Field accessibilityLabel="상품 이름" placeholder="상품 이름 · 예: 핸드크림" value={v.name} onChangeText={(name) => set({ name })} maxLength={90} style={small} />
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1 }}>
@@ -381,7 +381,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
 
   return (
     <>
-      <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 8, lineHeight: 19 }}>
+      <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 8, lineHeight: 22 }}>
         SNS에서 본 쇼핑템을 사진과 함께 모아 두고, 산 건 동그라미를 눌러 구매완료로 체크하세요.
       </Text>
       {(tripsWithItems.length > 0 || all.some((s) => !s.tripId)) && all.length > 0 && (
@@ -435,7 +435,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
       {!!busy && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8 }}>
           <ActivityIndicator />
-          <Text style={{ fontSize: 13, color: ui.muted }}>{busy}</Text>
+          <Text style={{ fontSize: 16, color: ui.muted }}>{busy}</Text>
         </View>
       )}
       {scan && (
@@ -450,22 +450,22 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
         />
       )}
       {!!message && (
-        <Text accessibilityLiveRegion="polite" style={{ fontSize: 14, color: ui.ink, marginTop: 8 }}>
+        <Text accessibilityLiveRegion="polite" style={{ fontSize: 16, color: ui.ink, marginTop: 8 }}>
           {message}
         </Text>
       )}
       {!all.length && (
-        <Text style={{ fontSize: 14, color: ui.muted, marginTop: 10, lineHeight: 21 }}>
+        <Text style={{ fontSize: 16, color: ui.muted, marginTop: 10, lineHeight: 22 }}>
           아직 쇼핑템이 없어요. 직접 추가하거나, 쇼핑템 추천 스크린샷을 올리면 상품을 찾아 드려요. 받은 공유 게시물에서 ‘쇼핑템으로’를 눌러도 여기 모여요.
         </Text>
       )}
       {!!shown.length && (
-        <Text style={{ fontSize: 14, fontWeight: "700", color: ui.ink, marginTop: 14 }}>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink, marginTop: 14 }}>
           살 것 · {toBuy.length}
         </Text>
       )}
       {!!shown.length && !toBuy.length && (
-        <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4 }}>다 샀어요!</Text>
+        <Text style={{ fontSize: 16, color: ui.muted, marginTop: 4 }}>다 샀어요!</Text>
       )}
       {toBuy.map(row)}
       {bought.length > 0 && (
@@ -476,7 +476,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
             onPress={() => setShowBought(!showBought)}
             style={{ minHeight: 40, justifyContent: "center", marginTop: 12 }}
           >
-            <Text style={{ fontSize: 14, fontWeight: "700", color: ui.muted }}>
+            <Text style={{ fontSize: 16, fontWeight: "700", color: ui.muted }}>
               구매완료 · {bought.length} {showBought ? "▾" : "▸"}
             </Text>
           </Pressable>

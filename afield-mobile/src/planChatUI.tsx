@@ -40,11 +40,11 @@ function Bubble({ turn, onPress }: { turn: ChatTurn; onPress?: () => void }) {
   const mine = turn.role === "user";
   const content = (
     <>
-      <Text style={{ fontSize: 15, lineHeight: 22, color: mine ? "#FFFFFF" : ui.ink }}>
+      <Text style={{ fontSize: 16, lineHeight: 22, color: mine ? "#FFFFFF" : ui.ink }}>
         {turn.text}
       </Text>
       {turn.changes?.map((c, j) => (
-        <Text key={j} style={{ fontSize: 13, lineHeight: 20, color: ui.muted, marginTop: 4 }}>
+        <Text key={j} style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 4 }}>
           · {c}
         </Text>
       ))}
@@ -189,7 +189,7 @@ export function ChatBox({
                 paddingHorizontal: 14,
               }}
             >
-              <Text style={{ fontSize: 14, color: ui.blue }}>{q}</Text>
+              <Text style={{ fontSize: 16, color: ui.blue }}>{q}</Text>
             </Pressable>
           ))}
         </View>
@@ -211,13 +211,13 @@ export function ChatBox({
           }}
         >
           <ActivityIndicator color={ui.blue} />
-          <Text style={{ fontSize: 14, color: ui.muted, flexShrink: 1 }}>
+          <Text style={{ fontSize: 16, color: ui.muted, flexShrink: 1 }}>
             일정을 살펴보는 중이에요. 새 장소를 찾으면 조금 걸려요.
           </Text>
         </View>
       )}
       {!!error && (
-        <Text accessibilityRole="alert" style={{ fontSize: 14, color: ui.danger, marginTop: 10 }}>
+        <Text accessibilityRole="alert" style={{ fontSize: 16, color: ui.danger, marginTop: 10 }}>
           {error}
         </Text>
       )}
@@ -234,7 +234,7 @@ export function ChatBox({
               }}
               style={{ minHeight: 40, justifyContent: "center" }}
             >
-              <Text style={{ fontSize: 14, color: ui.blue }}>방금 바꾼 것 되돌리기</Text>
+              <Text style={{ fontSize: 16, color: ui.blue }}>방금 바꾼 것 되돌리기</Text>
             </Pressable>
           )}
           <Pressable
@@ -245,7 +245,7 @@ export function ChatBox({
             }}
             style={{ minHeight: 40, justifyContent: "center" }}
           >
-            <Text style={{ fontSize: 14, color: ui.muted }}>대화 지우기</Text>
+            <Text style={{ fontSize: 16, color: ui.muted }}>대화 지우기</Text>
           </Pressable>
         </View>
       )}
@@ -299,7 +299,7 @@ export function ChatBox({
             backgroundColor: busy || !text.trim() ? ui.line : ui.ink,
           }}
         >
-          <Text style={{ color: "#FFFFFF", fontSize: 15, fontWeight: "600" }}>보내기</Text>
+          <Text style={{ color: "#FFFFFF", fontSize: 16, fontWeight: "600" }}>보내기</Text>
         </Pressable>
       </View>
     </View>

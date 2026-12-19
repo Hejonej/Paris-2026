@@ -5,6 +5,7 @@ export function routeValue(value: string | string[] | undefined): string {
 export function useTripParams() {
   const params = useLocalSearchParams<{
     writeRecord?: string | string[];
+    tab?: string | string[];
     manualEdited?: string | string[];
     addToDay?: string | string[];
     returnTo?: string | string[];
@@ -29,6 +30,7 @@ export function useTripParams() {
   const global = useGlobalSearchParams<{ tripId?: string | string[] }>();
   return {
     writeRecord: routeValue(params.writeRecord),
+    tab: routeValue(params.tab),
     manualEdited: routeValue(params.manualEdited),
     addToDay: routeValue(params.addToDay),
     returnTo: routeValue(params.returnTo),

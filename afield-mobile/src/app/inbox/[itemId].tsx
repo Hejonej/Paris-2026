@@ -148,25 +148,25 @@ export default function InboxItemScreen() {
   const extraction = current.post.capture?.extraction;
   return (
     <Page>
-      <Text style={{ fontSize: 13, color: ui.muted }}>
+      <Text style={{ fontSize: 16, color: ui.muted }}>
         {platformLabel(current.post.platform)} · {current.via === "share" ? "공유로 받음" : "붙여넣기"} ·{" "}
         {current.receivedAt.slice(0, 10)}
       </Text>
       <Text style={{ fontSize: 20, fontWeight: "700", color: ui.ink, marginTop: 4 }}>{current.post.name}</Text>
       {!!link && <Action title="원본 열기" tone="link" onPress={() => Linking.openURL(link)} />}
       {!!current.post.caption && current.post.caption !== current.post.name && (
-        <Text numberOfLines={6} style={{ fontSize: 13, color: ui.muted, lineHeight: 19, marginBottom: 6 }}>
+        <Text numberOfLines={6} style={{ fontSize: 16, color: ui.muted, lineHeight: 22, marginBottom: 6 }}>
           {current.post.caption}
         </Text>
       )}
       {!!hint[current.readable] && (
-        <Text style={{ fontSize: 13, color: ui.ink, lineHeight: 19, backgroundColor: ui.subtle, padding: 10, borderRadius: 8, marginVertical: 6 }}>
+        <Text style={{ fontSize: 16, color: ui.ink, lineHeight: 22, backgroundColor: ui.subtle, padding: 10, borderRadius: 8, marginVertical: 6 }}>
           {hint[current.readable]}
         </Text>
       )}
       {!!current.post.capture?.media.length && <MediaStrip media={current.post.capture.media} />}
       {extraction && extraction.status !== "done" && extraction.status !== "not_requested" && (
-        <Text style={{ fontSize: 13, color: ui.danger, marginVertical: 4 }}>{extraction.message || "인식하지 못했어요."}</Text>
+        <Text style={{ fontSize: 16, color: ui.danger, marginVertical: 4 }}>{extraction.message || "인식하지 못했어요."}</Text>
       )}
       <View style={{ flexDirection: "row", gap: 16 }}>
         <Action
@@ -182,15 +182,15 @@ export default function InboxItemScreen() {
       {!!busy && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginVertical: 8 }}>
           <ActivityIndicator />
-          <Text style={{ fontSize: 13, color: ui.muted }}>{busy}</Text>
+          <Text style={{ fontSize: 16, color: ui.muted }}>{busy}</Text>
         </View>
       )}
 
-      <Text style={{ fontSize: 15, fontWeight: "700", color: ui.ink, marginTop: 14 }}>
+      <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink, marginTop: 14 }}>
         장소 후보 {pending.length ? `· 확인할 ${pending.length}곳` : ""}
       </Text>
       {!pending.length && (
-        <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4 }}>
+        <Text style={{ fontSize: 16, color: ui.muted, marginTop: 4 }}>
           {current.post.candidates.length ? "모든 후보를 정리했어요." : "아직 찾은 장소가 없어요. 스크린샷을 추가하거나 직접 입력해 주세요."}
         </Text>
       )}
@@ -227,11 +227,11 @@ export default function InboxItemScreen() {
                 justifyContent: "center",
               }}
             >
-              {on && <Text style={{ color: ui.surface, fontSize: 13, fontWeight: "700" }}>✓</Text>}
+              {on && <Text style={{ color: ui.surface, fontSize: 16, fontWeight: "700" }}>✓</Text>}
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 15, color: ui.ink }}>{c.name}</Text>
-              <Text style={{ fontSize: 13, color: ui.muted }}>
+              <Text style={{ fontSize: 16, color: ui.ink }}>{c.name}</Text>
+              <Text style={{ fontSize: 16, color: ui.muted }}>
                 {candidateSource(c)}
                 {c.confidence === "low" && c.kind !== "screen" ? " · 불확실" : ""}
                 {c.evidence ? ` · “${c.evidence}”` : ""}
@@ -261,13 +261,13 @@ export default function InboxItemScreen() {
           }}
           style={{ minHeight: 42, paddingHorizontal: 14, justifyContent: "center", borderRadius: 10, borderWidth: 1, borderColor: ui.line, opacity: name.trim().length < 2 ? 0.4 : 1 }}
         >
-          <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>추가</Text>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>추가</Text>
         </Pressable>
       </View>
 
       {pending.length > 0 && (
         <>
-          <Text style={{ fontSize: 13, color: ui.muted, marginTop: 16, marginBottom: 6 }}>저장할 곳</Text>
+          <Text style={{ fontSize: 16, color: ui.muted, marginTop: 16, marginBottom: 6 }}>저장할 곳</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
             <Chip label="내 보관함 (여행 미정)" selected={target === "library"} onPress={() => setTarget("library")} />
             {live.map((t) => (
@@ -305,22 +305,22 @@ export default function InboxItemScreen() {
             />
           </View>
           {target !== "library" && (
-            <Text style={{ fontSize: 13, color: ui.muted }}>
+            <Text style={{ fontSize: 16, color: ui.muted }}>
               여행의 ‘가고 싶은 곳’에 주소 미확인으로 들어가요. 주소 확인과 일정은 나중에 해도 돼요.
             </Text>
           )}
         </>
       )}
       {!!message && (
-        <Text accessibilityLiveRegion="polite" style={{ fontSize: 14, color: ui.ink, marginTop: 10 }}>
+        <Text accessibilityLiveRegion="polite" style={{ fontSize: 16, color: ui.ink, marginTop: 10 }}>
           {message}
         </Text>
       )}
-      <Text style={{ fontSize: 15, fontWeight: "700", color: ui.ink, marginTop: 20 }}>
+      <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink, marginTop: 20 }}>
         쇼핑템 {postShopping.length ? `· ${postShopping.length}개` : ""}
       </Text>
       {!postShopping.length && (
-        <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4, lineHeight: 19 }}>
+        <Text style={{ fontSize: 16, color: ui.muted, marginTop: 4, lineHeight: 22 }}>
           쇼핑템 추천 게시물이면 상품을 여기 적어 두세요. 보관함 ‘쇼핑템’에서 구매완료로 체크할 수 있어요.
         </Text>
       )}
@@ -369,7 +369,7 @@ export default function InboxItemScreen() {
           }}
           style={{ minHeight: 42, paddingHorizontal: 14, justifyContent: "center", borderRadius: 10, borderWidth: 1, borderColor: ui.line, opacity: !product.trim() ? 0.4 : 1 }}
         >
-          <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>담기</Text>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>담기</Text>
         </Pressable>
       </View>
       {!pending.length && nextItem && (
@@ -382,15 +382,15 @@ export default function InboxItemScreen() {
 
       {decided.length > 0 && (
         <>
-          <Text style={{ fontSize: 13, color: ui.muted, marginTop: 18, marginBottom: 4 }}>정리한 후보</Text>
+          <Text style={{ fontSize: 16, color: ui.muted, marginTop: 18, marginBottom: 4 }}>정리한 후보</Text>
           {decided.map(({ d, c }) => (
             <View key={d.candidateId} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 6, gap: 8 }}>
-              <Text style={{ flex: 1, fontSize: 14, color: d.target === "rejected" ? ui.muted : ui.ink }}>{c!.name}</Text>
-              <Text style={{ fontSize: 13, color: ui.muted }}>
+              <Text style={{ flex: 1, fontSize: 16, color: d.target === "rejected" ? ui.muted : ui.ink }}>{c!.name}</Text>
+              <Text style={{ fontSize: 16, color: ui.muted }}>
                 {d.target === "rejected" ? "장소 아님" : d.target === "library" ? "내 보관함" : live.find((t) => t.id === d.tripId)?.name || "여행"}
               </Text>
               <Pressable accessibilityRole="button" onPress={() => setMessage(inbox.undo(current.id, d.candidateId).message)} style={{ minHeight: 32, justifyContent: "center", paddingHorizontal: 6 }}>
-                <Text style={{ fontSize: 13, color: ui.blue }}>되돌리기</Text>
+                <Text style={{ fontSize: 16, color: ui.blue }}>되돌리기</Text>
               </Pressable>
             </View>
           ))}

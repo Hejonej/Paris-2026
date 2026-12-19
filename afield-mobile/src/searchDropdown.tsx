@@ -56,7 +56,7 @@ export const searchStyles = StyleSheet.create({
     borderTopColor: ui.line,
   },
   name: { fontSize: 16, lineHeight: 22, fontWeight: "600", color: ui.ink },
-  detail: { fontSize: 13, lineHeight: 19, color: ui.muted, marginTop: 3 },
+  detail: { fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 3 },
   code: { fontSize: 16, fontWeight: "700", color: ui.ink },
   chevron: { fontSize: 24, color: ui.muted },
 });
@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   caption: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: "500",
     color: ui.muted,
     paddingHorizontal: 14,

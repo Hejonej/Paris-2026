@@ -43,7 +43,7 @@ export function AirportField({
       <Text
         style={{
           color: ui.ink,
-          fontSize: 15,
+          fontSize: 16,
           fontWeight: "600",
           marginBottom: 8,
         }}

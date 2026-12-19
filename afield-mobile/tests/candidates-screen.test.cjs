@@ -270,6 +270,11 @@ function tapText(view, text) {
   return n.props.onPress();
 }
 async function advancePlanner(view, target) {
+  // One-screen planning (decided 12-19): the place list opens from the 장소 row.
+  if (words(view.tree).includes("AI로 일정 짜기")) {
+    if (target === 1 && !words(view.tree).includes("모두 선택")) await act(async () => tapText(view, "장소"));
+    return;
+  }
   for (const [index, title] of [
     "저장하고 장소 모으기",
     "저장하고 여행 리듬 정하기",
@@ -1451,7 +1456,7 @@ test("ten imported posts resume as nine remaining after one is scheduled, while 
       .findAll(
         (n) =>
           n.type === "Text" &&
-          n.children.includes("남은 게시물 9개 보기"),
+          n.children.includes("안 본 게시물 9개 보기"),
       )[0]
       .parent.props.onPress(),
   );
@@ -1499,7 +1504,7 @@ test("activity pill is compact beside the place title with a separate larger tou
     (n) => n.type === "View" && n.props.style.backgroundColor === "#F1F1F1",
   )[0];
   assert.equal(pill.props.style.minHeight, 26);
-  assert.equal(pill.findByType("Text").props.style.fontSize, 13);
+  assert.equal(pill.findByType("Text").props.style.fontSize, 16);
   await act(async () => view.tree.unmount());
 });
 
@@ -1547,7 +1552,7 @@ test("native planning flows from a manual saved place to review, then explicit a
   await press("확인한 주소로 장소 저장");
   assert.equal(JSON.stringify(view.store.trips[0].days), before);
   await advancePlanner(view, 2);
-  await press("조건 저장하고 AI 제안받기");
+  await press("AI로 일정 만들기");
   assert.ok(words(view.tree).includes("이렇게 여행해 볼까요?"));
   assert.equal(JSON.stringify(view.store.trips[0].days), before);
   assert.equal(sent.mode, "mobile_itinerary_draft");
@@ -1612,7 +1617,7 @@ test("native planning reports AI connection failure without touching any existin
     form.tree.root
       .findAll(
         (n) =>
-          n.type === "Text" && n.children.includes("조건 저장하고 AI 제안받기"),
+          n.type === "Text" && n.children.includes("AI로 일정 만들기"),
       )[0]
       .parent.props.onPress(),
   );
@@ -1865,12 +1870,8 @@ test("transport controls independently toggle and keep at least one mode", async
     "src/app/trip/[tripId]/plan.tsx",
   );
   await advancePlanner(view, 2);
-  // Transport sits behind 자세히 (only 속도 shows first).
-  await act(async () =>
-    view.tree.root
-      .findAll((n) => n.type === "Text" && String(n.children.join("")).startsWith("자세히"))[0]
-      .parent.props.onPress(),
-  );
+  // Transport opens from its 이동 row (one-screen planning).
+  await act(async () => tapText(view, "이동"));
   const control = (mode) =>
     view.tree.root.findAll(
       (n) =>
@@ -1908,11 +1909,11 @@ test("legacy planning with unselected saved places exposes counts and explicit s
   const proposalButton = () =>
     view.tree.root.findAll(
       (n) =>
-        n.type === "Text" && n.children.includes("조건 저장하고 AI 제안받기"),
+        n.type === "Text" && n.children.includes("AI로 일정 만들기"),
     )[0].parent;
   await advancePlanner(view, 1);
-  assert.ok(words(view.tree).includes("아직 선택되지 않았어요"));
-  await act(async () => tapText(view, "미배치 장소 모두 선택"));
+  assert.ok(words(view.tree).includes("0곳 선택"));
+  await act(async () => tapText(view, "모두 선택"));
   await advancePlanner(view, 2);
   assert.equal(proposalButton().props.disabled, false);
   await act(async () => view.tree.unmount());
@@ -2046,7 +2047,7 @@ test("AI omissions are filled by the explicit constraint scheduling pass without
   const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
   const before = JSON.stringify(view.store.trips[0].days);
   await advancePlanner(view, 2);
-  await act(async () => tapText(view, "조건 저장하고 AI 제안받기"));
+  await act(async () => tapText(view, "AI로 일정 만들기"));
   assert.equal(calls, 2);
   assert.ok(words(view.tree).includes("이렇게 여행해 볼까요?"));
   assert.equal(view.store.trips[0].planDraft.rows.length, 1);
@@ -2300,7 +2301,7 @@ test("Tokyo can propose a geographic insertion with unknown transit, but require
   const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx"),
     before = JSON.stringify(view.store.trips[0].days);
   await advancePlanner(view, 2);
-  await act(async () => tapText(view, "조건 저장하고 AI 제안받기"));
+  await act(async () => tapText(view, "AI로 일정 만들기"));
   const visible = words(view.tree);
   assert.ok(
     visible.includes("Google API는 일본 대중교통 시간을 제공하지 않아요"),
@@ -2337,41 +2338,32 @@ test("Tokyo can propose a geographic insertion with unknown transit, but require
   await act(async () => view.tree.unmount());
 });
 
-test("planner wizard saves each stage, resumes after restart and keeps Instagram return in the place stage", async () => {
+test("AI planning is one screen: setting rows show their values, places open in place and Instagram returns to planning", async () => {
   const h = harness({ tripId: "paris" });
   const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
   const before = JSON.stringify(view.store.trips[0].days);
-  assert.ok(words(view.tree).includes("먼저 정해진 시간을 알려주세요"));
-  assert.equal(words(view.tree).includes("하루의 속도와 식사"), false);
-  assert.equal(words(view.tree).includes("조건 저장하고 AI 제안받기"), false);
-  await advancePlanner(view, 1);
-  assert.equal(view.store.trips[0].planning.wizardStep, 1);
-  assert.ok(words(view.tree).includes("Instagram JSON에서 장소 가져오기"));
-  assert.equal(words(view.tree).includes("하루의 속도와 식사"), false);
-  await act(async () => h.headerOptions.headerLeft().props.onPress());
-  assert.ok(words(view.tree).includes("먼저 정해진 시간을 알려주세요"));
-  await advancePlanner(view, 1);
+  assert.ok(words(view.tree).includes("AI로 일정 짜기"));
+  for (const label of ["장소", "기간", "하루 시간", "식사·휴식", "이동", "장소 사이 여유", "추가 요청", "숙소", "항공편", "예약"])
+    assert.ok(words(view.tree).includes(`"${label}"`), label);
+  // No hidden steps, no 자세히, one button.
+  assert.equal(words(view.tree).includes("자세히"), false);
+  assert.equal(words(view.tree).includes("이전 단계"), false);
+  assert.equal(words(view.tree).includes("조건만 저장"), false);
+  assert.ok(words(view.tree).includes("AI로 일정 만들기"));
+  assert.equal(h.headerOptions.headerLeft, undefined);
+  // A row opens just its setting.
+  assert.equal(words(view.tree).includes("하루 시작"), false);
+  await act(async () => tapText(view, "하루 시간"));
+  assert.ok(words(view.tree).includes("하루 시작"));
+  await act(async () => tapText(view, "장소"));
+  assert.equal(words(view.tree).includes("하루 시작"), false);
   await act(async () => tapText(view, "Instagram JSON에서 장소 가져오기"));
   assert.equal(h.navigation.at(-1).pathname, "/trip/[tripId]/instagram");
   assert.equal(h.navigation.at(-1).params.returnTo, "plan");
-  const raw = h.raw;
+  await act(async () => tapText(view, "예약"));
+  assert.equal(h.navigation.at(-1).params.focus, "fixed");
+  assert.equal(JSON.stringify(view.store.trips[0].days), before);
   await act(async () => view.tree.unmount());
-  const resumed = await mountScreen(
-    harness({ tripId: "paris" }, raw),
-    "src/app/trip/[tripId]/plan.tsx",
-  );
-  assert.ok(words(resumed.tree).includes("가고 싶은 곳을 모아보세요"));
-  await advancePlanner(resumed, 2);
-  assert.equal(resumed.store.trips[0].planning.wizardStep, 2);
-  assert.ok(words(resumed.tree).includes("하루의 속도와 식사"));
-  assert.equal(
-    words(resumed.tree).includes("Instagram JSON에서 장소 가져오기"),
-    false,
-  );
-  assert.equal(JSON.stringify(resumed.store.trips[0].days), before);
-  await act(async () => tapText(resumed, "이전 단계"));
-  assert.ok(words(resumed.tree).includes("가고 싶은 곳을 모아보세요"));
-  await act(async () => resumed.tree.unmount());
 });
 test("candidate navigation launched from the wizard returns to AI planning instead of chapters", async () => {
   const h = harness({ tripId: "paris", returnTo: "plan" }, null, {
@@ -2388,7 +2380,7 @@ test("candidate navigation launched from the wizard returns to AI planning inste
 });
 
 test("hotel search in the stay sheet keeps the typed name and displays permission failures", async () => {
-  const h = harness({ tripId: "paris" }, null, {
+  const h = harness({ tripId: "paris", focus: "stays" }, null, {
     fetcher: async () => ({
       ok: false,
       status: 403,
@@ -2415,7 +2407,7 @@ test("hotel search in the stay sheet keeps the typed name and displays permissio
 });
 
 test("airport autocomplete accepts Korean, English and codes; unfinished flights save and do not block the next step", async () => {
-  const h = harness({ tripId: "paris" });
+  const h = harness({ tripId: "paris", focus: "flights" });
   const v = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
   await act(async () => tapText(v, "＋ 가는 항공편 추가"));
   const field = (label) =>
@@ -2441,13 +2433,12 @@ test("airport autocomplete accepts Korean, English and codes; unfinished flights
   await act(async () => airport.props.onPress());
   await act(async () => tapText(v, "이 항공편 저장"));
   await act(async () => tapText(v, "＋ 돌아오는 항공편 추가"));
-  await act(async () => tapText(v, "저장하고 장소 모으기"));
+  await act(async () => tapText(v, "저장"));
   const flights = v.store.trips[0].planning.flights;
   assert.equal(flights.length, 2);
   assert.equal(flights[0].pending, false);
   assert.ok(flights[0].query.includes("CDG"));
   assert.equal(flights[1].pending, true);
-  assert.ok(words(v.tree).includes("가고 싶은 곳을 모아보세요"));
   const raw = h.raw;
   await act(async () => v.tree.unmount());
   const resumed = await mountScreen(
@@ -2732,7 +2723,7 @@ test("automatic route lookup recovers from a briefly busy previous request witho
 });
 
 test("arrival-day hotel preference and confirmed luggage storage save from the stay sheet", async () => {
-  const h = harness({ tripId: "paris" }),
+  const h = harness({ tripId: "paris", focus: "stays" }),
     v = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
   await act(async () => tapText(v, "숙소 찾기"));
   const field = (label) =>
@@ -2915,7 +2906,7 @@ test("planner flights: pasted booking text fills reviewed flights and saves them
 대한항공 KE902
 11월 17일
 16:00 ICN 인천국제공항`;
-  const h = harness({ tripId: "paris" }, null, { clipboard });
+  const h = harness({ tripId: "paris", focus: "flights" }, null, { clipboard });
   const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
   await act(async () => tapText(view, "예약 내역 글자 붙여넣기"));
   await act(async () => tapText(view, "클립보드에서 붙여넣기"));
@@ -2972,7 +2963,7 @@ test("planner flights: a mid-trip flight proposes city segments the traveler can
 });
 test("saved flights show as boarding passes; kind changes and deletes save immediately", async () => {
   const clipboard = `2026년 11월 12일\n06:00 ICN 인천국제공항\n대한항공 KE901\n11:00 CDG 파리 샤를드골 공항`;
-  const h = harness({ tripId: "paris" }, null, { clipboard });
+  const h = harness({ tripId: "paris", focus: "flights" }, null, { clipboard });
   const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
   await act(async () => tapText(view, "예약 내역 글자 붙여넣기"));
   await act(async () => tapText(view, "클립보드에서 붙여넣기"));

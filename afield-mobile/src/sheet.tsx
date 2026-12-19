@@ -169,8 +169,8 @@ export function StatusLine({
       />
       <Text
         style={{
-          fontSize: 13,
-          lineHeight: 20,
+          fontSize: 16,
+          lineHeight: 22,
           color: verified ? ui.blue : ui.muted,
         }}
       >

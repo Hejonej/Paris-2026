@@ -66,35 +66,35 @@ export function FlightTicket({
             backgroundColor: ui.ink,
           }}
         >
-          <Text style={{ color: "#fff", fontSize: 13, fontWeight: "600", letterSpacing: 0.4 }}>
+          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "600", letterSpacing: 0.4 }}>
             {[flight.airline, flight.number].filter(Boolean).join("  ") || "항공편"}
           </Text>
-          <Text style={{ color: "#fff", fontSize: 13, opacity: 0.8 }}>BOARDING PASS</Text>
+          <Text style={{ color: "#fff", fontSize: 16, opacity: 0.8 }}>BOARDING PASS</Text>
         </View>
         <View style={{ flexDirection: "row", alignItems: "flex-end", paddingHorizontal: 16, paddingTop: 16 }}>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 34, fontWeight: "700", color: ui.ink, letterSpacing: 1 }}>{from.code}</Text>
-            <Text numberOfLines={1} style={{ fontSize: 13, color: ui.muted }}>{from.place}</Text>
+            <Text numberOfLines={1} style={{ fontSize: 16, color: ui.muted }}>{from.place}</Text>
           </View>
           <Text style={{ fontSize: 20, color: ui.muted, paddingBottom: 22, paddingHorizontal: 8 }}>✈</Text>
           <View style={{ flex: 1, alignItems: "flex-end" }}>
             <Text style={{ fontSize: 34, fontWeight: "700", color: ui.ink, letterSpacing: 1 }}>{to.code}</Text>
-            <Text numberOfLines={1} style={{ fontSize: 13, color: ui.muted, textAlign: "right" }}>{to.place}</Text>
+            <Text numberOfLines={1} style={{ fontSize: 16, color: ui.muted, textAlign: "right" }}>{to.place}</Text>
           </View>
         </View>
         <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 13, color: ui.muted }}>출발 · 현지</Text>
+            <Text style={{ fontSize: 16, color: ui.muted }}>출발 · 현지</Text>
             <Text style={{ fontSize: 22, fontWeight: "600", color: ui.ink }}>{flight.departTime || flight.time}</Text>
-            <Text style={{ fontSize: 13, color: ui.muted }}>{md(departDate)}</Text>
+            <Text style={{ fontSize: 16, color: ui.muted }}>{md(departDate)}</Text>
           </View>
           <View style={{ flex: 1, alignItems: "flex-end" }}>
-            <Text style={{ fontSize: 13, color: ui.muted }}>도착 · 현지</Text>
+            <Text style={{ fontSize: 16, color: ui.muted }}>도착 · 현지</Text>
             <Text style={{ fontSize: 22, fontWeight: "600", color: ui.ink }}>
               {flight.arriveTime || "--:--"}
-              {nextDay ? <Text style={{ fontSize: 13, color: ui.danger }}> +1</Text> : null}
+              {nextDay ? <Text style={{ fontSize: 16, color: ui.danger }}> +1</Text> : null}
             </Text>
-            <Text style={{ fontSize: 13, color: ui.muted }}>{md(arriveDate)}</Text>
+            <Text style={{ fontSize: 16, color: ui.muted }}>{md(arriveDate)}</Text>
           </View>
         </View>
         {/* Perforation between the pass and its stub. */}
@@ -121,11 +121,11 @@ export function FlightTicket({
                   backgroundColor: flight.kind === k ? ui.ink : "transparent",
                 }}
               >
-                <Text style={{ fontSize: 13, color: flight.kind === k ? "#fff" : ui.muted }}>{KIND[k]}</Text>
+                <Text style={{ fontSize: 16, color: flight.kind === k ? "#fff" : ui.muted }}>{KIND[k]}</Text>
               </Pressable>
             ))}
           </View>
-          <Text style={{ fontSize: 13, color: ui.muted, marginTop: 8, lineHeight: 18 }}>
+          <Text style={{ fontSize: 16, color: ui.muted, marginTop: 8, lineHeight: 22 }}>
             {flight.kind === "arrival"
               ? `도착 후 ${flight.buffer}분은 입국·수하물 시간으로 비워 둬요.`
               : flight.kind === "departure"
@@ -134,16 +134,16 @@ export function FlightTicket({
           </Text>
           <View style={{ flexDirection: "row", gap: 16, marginTop: 6 }}>
             <Pressable accessibilityRole="button" onPress={onEdit} style={{ paddingVertical: 6 }}>
-              <Text style={{ fontSize: 14, color: ui.blue }}>수정</Text>
+              <Text style={{ fontSize: 16, color: ui.blue }}>수정</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={`${flight.number || "항공편"} 삭제`} onPress={onDelete} style={{ paddingVertical: 6 }}>
-              <Text style={{ fontSize: 14, color: ui.muted }}>삭제</Text>
+              <Text style={{ fontSize: 16, color: ui.muted }}>삭제</Text>
             </Pressable>
           </View>
         </View>
       </View>
       {!!note && (
-        <Text accessibilityLiveRegion="polite" style={{ fontSize: 13, color: ui.ink, marginTop: 6 }}>
+        <Text accessibilityLiveRegion="polite" style={{ fontSize: 16, color: ui.ink, marginTop: 6 }}>
           {note}
         </Text>
       )}
