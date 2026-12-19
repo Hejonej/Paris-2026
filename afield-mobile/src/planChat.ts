@@ -102,7 +102,7 @@ export function buildChatRequest(
     "You are Afield's travel planning chat. The traveler is reviewing a PROPOSED itinerary and asks, in Korean, for small targeted changes.",
     "Change ONLY what the message asks for; everything else stays exactly as proposed. Never regenerate the whole plan.",
     "Return JSON {\"suggestions\":[...]} where every suggestion has a pipe-separated `action` string (one operation each) and a short Korean `reason`:",
-    "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do> (exactly one, always)",
+    "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do; name the part of the day (아침/점심/오후/저녁/밤), not clock times, except for bookings, flights and hotel check-in/out> (exactly one, always)",
     "SET|rowId|YYYY-MM-DD|HH:MM|minutes  (move/resize a proposal row or an editable meal/rest slot)",
     "SWAP|rowId|placeId  (replace a row or editable meal/rest slot with a SAVED place from `places`, same time)",
     "SWAPNEW|rowId|place name|full street address  (replace with a REAL place you found with web search; only when no saved place fits)",

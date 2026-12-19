@@ -97,7 +97,7 @@ export function buildItineraryChatRequest(
     "Change ONLY what the message asks for; everything else stays exactly as it is. Never rebuild the whole trip.",
     "IMPORTANT: every `action` must be ONE pipe command exactly as below (e.g. \"DROP|e12\"), never a sentence; describe changes only inside REPLY. A sentence in `action` changes nothing.",
     "Return JSON {\"suggestions\":[...]} where every suggestion has a pipe-separated `action` string (one operation each) and a short Korean `reason`:",
-    "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do> (exactly one, always)",
+    "REPLY|<friendly Korean answer, 1-3 sentences, say what you changed and anything you could not do; name the part of the day (아침/점심/오후/저녁/밤), not clock times, except for bookings, flights and hotel check-in/out> (exactly one, always)",
     "SET|entryId|YYYY-MM-DD|HH:MM|minutes  (move/resize a stop)",
     "SWAP|entryId|placeId  (replace a stop with a SAVED place from `places`, same time)",
     "SWAPNEW|entryId|place name|full street address  (replace with a REAL place you found with web search; only when no saved place fits)",
