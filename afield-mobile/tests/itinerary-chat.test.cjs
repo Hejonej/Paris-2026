@@ -225,3 +225,41 @@ test("chat can move a flight step and drop a protected stop when asked", () => {
   assert.ok(!d.some((e) => e.id === "mala"));
   assert.equal(r.skipped.length, 0);
 });
+
+function flightTrip() {
+  const t = trip();
+  t.start = "2027-01-31";
+  t.days.unshift({ date: "2027-01-31", items: [{ id: "mala", time: "20:00", name: "Zhang Liang Malatang", location: { label: "Z", query: "Z", description: "" } }] });
+  t.planning.flights = [{ id: "tw", kind: "arrival", airline: "T'way", number: "TW501", fromAirport: "ICN", toAirport: "SYD", departDate: "2027-01-31", departTime: "21:40", arriveDate: "2027-02-01", arriveTime: "10:15", date: "2027-02-01", time: "10:15", query: "SYD", buffer: 60 }];
+  return t;
+}
+
+test("registered flight goes in from the traveler's own flight data when asked", () => {
+  const t = flightTrip();
+  const r = chat.applyItineraryChat(t, { suggestions: [{ type: "ADD", action: "2027-01-31 21:40에 TW501 인천 출발 항공편 추가", reason: "" }] }, "2027-02-01", 1, "31일에 출발 항공편 박아줘");
+  const d = r.days[0].items;
+  const dep = d.find((e) => e.name.includes("TW501"));
+  assert.ok(dep && dep.time === "21:40" && dep.name.startsWith("출발"), JSON.stringify(d));
+  assert.equal(d.filter((e) => e.name.includes("TW501")).length, 1, "added once");
+  assert.ok(!r.days[1].items.some((e) => e.name.includes("TW501")), "arrival not added when departure asked");
+  const again = chat.applyItineraryChat({ ...t, days: r.days }, { suggestions: [] }, "2027-02-01", 2, "31일 출발 항공편 넣어줘");
+  assert.equal(again.days[0].items.filter((e) => e.name.includes("TW501")).length, 1, "no duplicate");
+});
+
+test("engine-style sentences become commands, negations do not", () => {
+  const t = flightTrip();
+  const r = chat.applyItineraryChat(t, { suggestions: [
+    { type: "DROP", action: "12/31 Zhang Liang Malatang 삭제", reason: "" },
+    { type: "MOVE", action: "Hyde Park를 2027-02-02 14:00로 이동", reason: "" },
+  ] }, "2027-02-01", 1, "마라탕 빼고 하이드파크 2시로");
+  assert.ok(!r.days[0].items.some((e) => e.id === "mala"));
+  assert.equal(r.days[2].items.find((e) => e.id === "park").time, "14:00");
+  const n = chat.applyItineraryChat(t, { suggestions: [{ type: "WARNING", action: "Zhang Liang Malatang은 빼지 않았어요", reason: "" }] }, "2027-02-01", 1, "확인");
+  assert.ok(n.days[0].items.some((e) => e.id === "mala"));
+});
+
+test("FLIGHT command adds the registered flight step", () => {
+  const r = chat.applyItineraryChat(flightTrip(), { suggestions: [{ action: "FLIGHT|TW501-dep" }, { action: "REPLY|넣었어요" }] }, "2027-02-01", 1, "");
+  assert.ok(r.days[0].items.some((e) => e.name.includes("TW501") && e.time === "21:40"));
+  assert.equal(r.reply.split("\n")[0], "넣었어요");
+});
