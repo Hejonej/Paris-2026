@@ -9,6 +9,7 @@ import { localToday } from "../../../../planner";
 import { CHAPTERS, chapterLabel, guessChapters, placeKey } from "../../../../placeBook";
 import type { ChapterId } from "../../../../placeBook";
 import { usePlaceBookOverrides } from "../../../../placeBookStore";
+import { TaskRow } from "../../../../taskRow";
 import { placeText } from "../../../../placeText";
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -642,48 +643,6 @@ export default function Candidates() {
         )}
       </View>
     )}
-    </View>
-  );
-}
-
-// One line of "something to do here" above the list: icon, what, and the action in blue.
-function TaskRow({
-  icon,
-  text,
-  action,
-  label,
-  onPress,
-  onMore,
-}: {
-  icon: React.ComponentProps<typeof Ionicons>["name"];
-  text: string;
-  action: string;
-  label?: string;
-  onPress: () => void;
-  onMore?: () => void;
-}) {
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", minHeight: 44, borderBottomWidth: 1, borderColor: ui.line }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label || `${text} ${action}`}
-        onPress={onPress}
-        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 }}
-      >
-        <Ionicons name={icon} size={18} color={ui.ink} />
-        <Text style={{ flex: 1, fontSize: 15, color: ui.ink }}>{text}</Text>
-        <Text style={{ fontSize: 14, fontWeight: "600", color: ui.blue }}>{action} ›</Text>
-      </Pressable>
-      {onMore && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="가져온 게시물 전체 보기"
-          onPress={onMore}
-          style={{ minHeight: 44, justifyContent: "center", paddingLeft: 12 }}
-        >
-          <Text style={{ fontSize: 14, color: ui.muted }}>전체</Text>
-        </Pressable>
-      )}
     </View>
   );
 }

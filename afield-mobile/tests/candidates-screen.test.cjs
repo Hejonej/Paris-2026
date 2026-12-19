@@ -983,14 +983,11 @@ test("home focuses on saved places and keeps examples and import off a populated
     harness({ tripId: "paris" }),
     "src/app/trip/[tripId]/(tabs)/index.tsx",
   );
-  assert.ok(words(view.tree).includes("Instagram 저장 목록에서 가져오기"));
+  assert.ok(words(view.tree).includes("가고 싶은 장소 모으기"));
   await act(async () => view.store.saveCandidate("paris", "ofr"));
-  assert.ok(words(view.tree).includes("가고 싶은 곳"));
+  assert.ok(words(view.tree).includes("저장한 곳 모아보기"));
   assert.equal(words(view.tree).includes("이번 여행의 발견"), false);
-  assert.equal(
-    words(view.tree).includes("Instagram 저장 목록에서 가져오기"),
-    false,
-  );
+  assert.equal(words(view.tree).includes("가고 싶은 장소 모으기"), false);
   await act(async () => view.tree.unmount());
 });
 test("selected next stop explains the actual preceding recommended start", async () => {
@@ -1946,16 +1943,16 @@ test("modern travel home routes its next action by state without changing trip d
       tapText(
         view,
         kind === "discover"
-          ? "가고 싶은 곳 보기"
+          ? "가고 싶은 장소 모으기"
           : kind === "plan"
-            ? "여행 조건 입력하고 AI로 계획"
-            : "기록 열기",
+            ? "모은 장소 1곳으로 일정 만들기"
+            : "여행을 기록으로 남기기",
       ),
     );
     assert.equal(
       h.navigation.at(-1).pathname,
       kind === "discover"
-        ? "/trip/[tripId]/candidates"
+        ? "/trip/[tripId]/instagram"
         : kind === "plan"
           ? "/trip/[tripId]/plan"
           : "/trip/[tripId]/journal",
@@ -3076,9 +3073,8 @@ test("posts resume one at a time: home shows what is left, skip and save move to
 
   const homeH = harness({ tripId: "paris" }, raw);
   const home = await mountScreen(homeH, "src/app/trip/[tripId]/(tabs)/index.tsx");
-  assert.ok(words(home.tree).includes(`${posts.length - 1}`));
-  assert.ok(words(home.tree).includes("개 안 봤어요"));
-  await act(async () => tapText(home, "이어서 보기 · 2번째 게시물"));
+  assert.ok(words(home.tree).includes(`안 본 게시물 ${posts.length - 1}`));
+  await act(async () => tapText(home, `안 본 게시물 ${posts.length - 1}`));
   assert.deepEqual(JSON.parse(JSON.stringify(homeH.navigation.at(-1).params)), { tripId: "paris", postId: posts[1].id, review: "1" });
   await act(async () => home.tree.unmount());
 

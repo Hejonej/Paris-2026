@@ -6,18 +6,22 @@ import { useRouter } from "expo-router";
 import { GROUND_MODES, nightKey, tripOverview, type CityRow, type GroundMode, type MoveRow } from "./overview";
 import { Ionicons } from "@expo/vector-icons";
 import { useTrips } from "./store";
+import { cityName as displayCity } from "./segments";
 import { ui } from "./theme";
 import type { Trip } from "./data";
 
 const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 const range = (a: string, b: string) => (a.slice(0, 7) === b.slice(0, 7) ? `${md(a)}–${Number(b.slice(8, 10))}` : `${md(a)}–${md(b)}`);
 
-export function TripOverview({ trip }: { trip: Trip }) {
+// `today` (travelling): only the city the traveler is in and the next move show, the rest folds
+// behind "전체 경로 보기".
+export function TripOverview({ trip, today }: { trip: Trip; today?: string }) {
   const router = useRouter();
   const store = useTrips();
   const [error, setError] = useState("");
   // The move whose "how do I get there" choices are open.
   const [choosing, setChoosing] = useState("");
+  const [all, setAll] = useState(false);
   const { rows, gaps } = tripOverview(trip);
   if (!rows.length) return null;
   // `date`: the city whose stay to open right away (its first day).
@@ -28,7 +32,7 @@ export function TripOverview({ trip }: { trip: Trip }) {
     setError(r.ok ? "" : r.message);
   };
 
-  const cityName = (c: string) => (/^[a-z]/.test(c) ? c.charAt(0).toUpperCase() + c.slice(1) : c);
+  const cityName = displayCity;
   // The first empty slot, top to bottom: the 빈칸 badge walks through them one by one.
   const firstGap = rows.find((r) => (r.kind === "move" ? !r.flight && !r.skipped : r.missingNights.length > 0));
   const fillNext = () => {
@@ -168,10 +172,16 @@ export function TripOverview({ trip }: { trip: Trip }) {
     );
   };
 
+  // Travelling: the city row of today (the later one on a travel day) and the first move after it.
+  const here = today
+    ? [...rows].reverse().find((r) => r.kind === "city" && r.segment.start <= today && today <= r.segment.end)
+    : undefined;
+  const nextMove = here ? rows.slice(rows.indexOf(here) + 1).find((r) => r.kind === "move") : undefined;
+  const shown = all || !here ? rows : [here, ...(nextMove ? [nextMove] : [])];
   return (
     <View style={styles.wrap}>
       <View style={styles.head}>
-        <Text style={styles.title}>여행 한눈에</Text>
+        <Text style={styles.title}>{here ? "경로" : "여행 한눈에"}</Text>
         {gaps ? (
           <Pressable accessibilityRole="button" accessibilityLabel={`빈칸 ${gaps}개 차례로 채우기`} onPress={fillNext} hitSlop={8}>
             <Text style={styles.badge}>{`빈칸 ${gaps}개 · 채우기 ›`}</Text>
@@ -182,8 +192,19 @@ export function TripOverview({ trip }: { trip: Trip }) {
       </View>
       <View style={styles.line}>
         <View style={styles.rail} />
-        {rows.map((r) => (r.kind === "move" ? move(r) : city(r)))}
+        {shown.map((r) => (r.kind === "move" ? move(r) : city(r)))}
       </View>
+      {shown.length < rows.length || all ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: all }}
+          onPress={() => setAll(!all)}
+          style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 }}
+        >
+          <Text style={styles.link}>{all ? "접기" : `전체 경로 보기 · 도시 ${rows.filter((r) => r.kind === "city").length}곳`}</Text>
+          <Ionicons name={all ? "chevron-up" : "chevron-down"} size={14} color={ui.blue} />
+        </Pressable>
+      ) : null}
       {!!error && (
         <Text accessibilityRole="alert" style={{ color: ui.danger, marginTop: 8 }}>
           {error}
