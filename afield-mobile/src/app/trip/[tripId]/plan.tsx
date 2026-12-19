@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { collectPendingTransfers } from "../../../routeChecks";
 import { planningRoutes } from "../../../liveRoutes";
 import { placeText } from "../../../placeText";
+import { entryNote } from "../../../routing";
 import { Sheet } from "../../../sheet";
 import { AirportField } from "../../../airportField";
 import { FlightImport } from "../../../flightImportUI";
@@ -586,6 +587,26 @@ export default function Plan() {
                           {row.edited ? "대화로 바꿈 · " : ""}
                           {row.reason}
                         </Text>
+                        {!!entryNote(
+                          { id: row.id, name: row.name, time: row.time, placeId: row.placeId },
+                          trip,
+                        ) && (
+                          <Text
+                            style={{
+                              fontSize: 14,
+                              lineHeight: 21,
+                              color: ui.ink,
+                              marginTop: 4,
+                            }}
+                            numberOfLines={3}
+                          >
+                            내 메모 ·{" "}
+                            {entryNote(
+                              { id: row.id, name: row.name, time: row.time, placeId: row.placeId },
+                              trip,
+                            )}
+                          </Text>
+                        )}
                       </Pressable>
                       <Pressable
                         style={{

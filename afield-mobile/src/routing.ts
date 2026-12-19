@@ -29,6 +29,22 @@ export function entryDescription(entry: Entry): string {
     return "마음에 드는 책과 독립출판물을 찾아보는 시간";
   return "방문할 장소와 짧은 메모를 정해 보세요.";
 }
+// The traveler's own memo on the saved place behind a schedule entry ("브런치는 주말만").
+// Matches by place id first; a hand-typed entry with the same name as a saved place also counts.
+export function entryNote(entry: Entry, trip?: Trip): string {
+  const saved = trip?.importedPlaces || [];
+  if (!saved.length) return "";
+  const id = entry.placeId || entry.location?.placeId;
+  const key = (v?: string) =>
+    (v || "").toLowerCase().replace(/[\s·.,'’"()\-]/g, "");
+  const byId = id ? saved.find((p) => p.id === id) : undefined;
+  const place =
+    byId ||
+    (key(entry.name)
+      ? saved.find((p) => !!p.note?.trim() && key(p.name) === key(entry.name))
+      : undefined);
+  return place?.note?.trim() || "";
+}
 export function locationUrl(location: EntryLocation): string {
   return (
     "https://www.google.com/maps/search/?api=1&query=" +
