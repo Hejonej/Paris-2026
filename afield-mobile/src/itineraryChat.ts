@@ -285,7 +285,8 @@ export function applyItineraryChat(
   message = "",
 ): ItineraryChatResult {
   const rescued = rescueOps(trip, data, message);
-  const ops = [...suggestionsOf(data), ...rescued.ops];
+  // FLIGHT commands are read by rescueOps; they are not words for the traveler.
+  const ops = [...suggestionsOf(data).filter((o) => !/^NOTE\|\s*FLIGHT\s*\|/i.test(o.action)), ...rescued.ops];
   let days: Day[] = trip.days.map((d) => ({ ...d, items: [...d.items] }));
   const pool = new Map(savedPlaces(trip).map((p) => [p.id, p]));
   const open = new Set(trip.days.map((d) => d.date));
@@ -547,6 +548,13 @@ export function applyItineraryChat(
       continue;
     }
     skipped.push(action);
+  }
+  // No REPLY from the AI: its own reasons say what it did better than a stock sentence.
+  if (!reply && changes.length) {
+    const said = [...new Set((Array.isArray((data as { suggestions?: unknown })?.suggestions) ? ((data as { suggestions: { reason?: unknown }[] }).suggestions) : [])
+      .map((x) => (x && typeof x.reason === "string" ? x.reason.trim() : ""))
+      .filter(Boolean))];
+    reply = cut(said.slice(0, 3).join(" "), 400);
   }
   reply = questions.length
     ? [...(changes.length ? [reply || "일부는 바꿨어요."] : []), ...questions].join(" ")
