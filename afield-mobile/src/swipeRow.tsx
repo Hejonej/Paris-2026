@@ -13,6 +13,7 @@ export function SwipeRow({
   accessibilityLabel,
   onSwiping,
   editing = false,
+  color = ui.danger,
 }: {
   children: React.ReactNode;
   onRemove: () => void;
@@ -22,6 +23,8 @@ export function SwipeRow({
   onSwiping?: (active: boolean) => void;
   // Edit mode (after a long press): the row wiggles and shows a "−" button instead of swiping.
   editing?: boolean;
+  // Background of the revealed action (red for removing, blue for "send back").
+  color?: string;
 }) {
   const x = useRef(new Animated.Value(0)).current;
   const open = useRef(false);
@@ -97,14 +100,14 @@ export function SwipeRow({
       onAccessibilityAction={(e) => e.nativeEvent.actionName === "remove" && onRemove()}
       style={{ overflow: "hidden" }}
     >
-      <View style={{ position: "absolute", top: 0, bottom: 0, right: 0, left: 0, backgroundColor: ui.danger, alignItems: "flex-end", justifyContent: "center" }}>
+      <View style={{ position: "absolute", top: 0, bottom: 0, right: 0, left: 0, backgroundColor: color, alignItems: "flex-end", justifyContent: "center" }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${accessibilityLabel} ${label}`}
           onPress={remove}
           style={{ width: REVEAL, height: "100%", alignItems: "center", justifyContent: "center" }}
         >
-          <Text style={{ color: "#fff", fontSize: 15, fontWeight: "700" }}>{label}</Text>
+          <Text numberOfLines={2} style={{ color: "#fff", fontSize: label.length > 4 ? 13 : 15, lineHeight: label.length > 4 ? 17 : 20, fontWeight: "700", textAlign: "center", paddingHorizontal: 6 }}>{label}</Text>
         </Pressable>
       </View>
       <Animated.View

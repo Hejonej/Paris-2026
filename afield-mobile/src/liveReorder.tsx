@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, PanResponder, ScrollView, View, useWindowDimensions } from "react-native";
 import { SwipeRow } from "./swipeRow";
+import { ui } from "./theme";
 import { editHaptic } from "./haptics";
 
 const HOLD_MS = 380;
@@ -238,7 +239,7 @@ export function LiveRow({
           : null),
       }}
     >
-      <SwipeRow onRemove={onDelete} label="삭제" accessibilityLabel={label} onSwiping={onSwiping}>
+      <SwipeRow onRemove={onDelete} label="가고 싶은 곳으로" color={ui.blue} accessibilityLabel={label} onSwiping={onSwiping}>
         <View style={{ flex: 1 }}>{children}</View>
       </SwipeRow>
     </Animated.View>

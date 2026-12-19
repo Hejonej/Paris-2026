@@ -248,28 +248,6 @@ export default function Itinerary() {
         >
           <H>일정</H>
           <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-            {!!day && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="이 날 일정에 장소 바로 추가"
-                onPress={() => {
-                  editHaptic();
-                  setAddOpen(true);
-                }}
-                style={{
-                  flexDirection: "row",
-                  gap: 4,
-                  minHeight: 44,
-                  paddingHorizontal: 8,
-                  alignItems: "center",
-                }}
-              >
-                <Ionicons name="add" size={18} color={ui.blue} />
-                <Text style={{ fontSize: 15, fontWeight: "600", color: ui.blue }}>
-                  추가
-                </Text>
-              </Pressable>
-            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="일정 메뉴 더 보기"
@@ -1399,17 +1377,32 @@ export default function Itinerary() {
       <View style={{ height: 72 }} />
     </Page>
     {!!trip?.days.length && (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="말로 일정 고치기"
-        onPress={() => setChatOpen(true)}
-        style={styles.chatBar}
-      >
-        <Ionicons name="chatbubble-ellipses-outline" size={18} color={ui.muted} />
-        <Text style={styles.chatBarText} numberOfLines={1}>
-          말로 고치기 · "점심은 브런치로 바꿔줘"
-        </Text>
-      </Pressable>
+      <View style={styles.bottomBar}>
+        {!!day && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="이 날 일정에 장소 바로 추가"
+            onPress={() => {
+              editHaptic();
+              setAddOpen(true);
+            }}
+            style={styles.addButton}
+          >
+            <Ionicons name="add" size={26} color="white" />
+          </Pressable>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="말로 일정 고치기"
+          onPress={() => setChatOpen(true)}
+          style={styles.chatBar}
+        >
+          <Ionicons name="chatbubble-ellipses-outline" size={18} color={ui.muted} />
+          <Text style={styles.chatBarText} numberOfLines={1}>
+            말로 고치기 · "점심은 브런치로 바꿔줘"
+          </Text>
+        </Pressable>
+      </View>
     )}
     {!!toast && (
       <View
@@ -1488,11 +1481,30 @@ const styles = StyleSheet.create({
     borderBottomColor: ui.line,
   },
   menuText: { fontSize: 16, color: ui.ink, flex: 1 },
-  chatBar: {
+  bottomBar: {
     position: "absolute",
     left: 16,
     right: 16,
     bottom: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  addButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: ui.ink,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  chatBar: {
+    flex: 1,
     minHeight: 48,
     borderRadius: 24,
     paddingHorizontal: 16,
