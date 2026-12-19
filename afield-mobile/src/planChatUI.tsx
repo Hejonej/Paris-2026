@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, Pressable, ActivityIndicator } from "react-native";
+import { View, Text, Pressable, ActivityIndicator, ScrollView } from "react-native";
 import type { Trip } from "./data";
 import type { PlanDraft } from "./planner";
 import { askPlanChat, type ChatTurn } from "./planChat";
@@ -22,6 +22,7 @@ export function ChatBox({
   title = "대화로 고치기",
   hint = "바꾸고 싶은 부분만 편하게 말해 주세요. 나머지 일정은 그대로 둬요.",
   framed = true,
+  pinned = false,
 }: {
   ask: (message: string, history: ChatTurn[], signal: AbortSignal) => Promise<ChatAnswer>;
   onUndo?: () => boolean;
@@ -29,7 +30,10 @@ export function ChatBox({
   title?: string;
   hint?: string;
   framed?: boolean;
+  /** Fill the parent: messages scroll, the input stays at the bottom (above the keyboard). */
+  pinned?: boolean;
 }) {
+  const scroll = useRef<ScrollView>(null);
   const [history, setHistory] = useState<ChatTurn[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -70,11 +74,22 @@ export function ChatBox({
   return (
     <View
       style={
-        framed
-          ? { paddingVertical: 16, borderBottomWidth: 1, borderColor: ui.line, marginBottom: 20 }
-          : undefined
+        pinned
+          ? { flex: 1 }
+          : framed
+            ? { paddingVertical: 16, borderBottomWidth: 1, borderColor: ui.line, marginBottom: 20 }
+            : undefined
       }
     >
+      {pinned ? (
+        <ScrollView
+          ref={scroll}
+          style={{ flex: 1 }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          contentContainerStyle={{ paddingBottom: 8 }}
+          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+        >
       {!!title && <Text style={s.title}>{title}</Text>}
       <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginTop: 4 }}>{hint}</Text>
       {!history.length && (
@@ -124,6 +139,61 @@ export function ChatBox({
         <Text accessibilityRole="alert" style={{ fontSize: 14, color: ui.danger, marginTop: 10 }}>
           {error}
         </Text>
+      )}
+        </ScrollView>
+      ) : (
+        <>
+      {!!title && <Text style={s.title}>{title}</Text>}
+      <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted, marginTop: 4 }}>{hint}</Text>
+      {!history.length && (
+        <View style={{ marginTop: 10, gap: 6 }}>
+          {examples.map((e) => (
+            <Pressable
+              key={e}
+              accessibilityRole="button"
+              onPress={() => setText(e)}
+              style={{ minHeight: 36, justifyContent: "center" }}
+            >
+              <Text style={{ fontSize: 14, color: ui.blue }}>“{e}”</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {history.map((t, i) => (
+        <View
+          key={i}
+          style={{
+            marginTop: 10,
+            alignSelf: t.role === "user" ? "flex-end" : "flex-start",
+            maxWidth: "88%",
+            backgroundColor: t.role === "user" ? ui.blueSoft : ui.subtle,
+            borderRadius: 10,
+            paddingVertical: 8,
+            paddingHorizontal: 12,
+          }}
+        >
+          <Text style={{ fontSize: 15, lineHeight: 22, color: ui.ink }}>{t.text}</Text>
+          {t.changes?.map((c, j) => (
+            <Text key={j} style={{ fontSize: 13, lineHeight: 20, color: ui.muted, marginTop: 4 }}>
+              · {c}
+            </Text>
+          ))}
+        </View>
+      ))}
+      {busy && (
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 10 }}>
+          <ActivityIndicator color={ui.blue} />
+          <Text style={{ fontSize: 14, color: ui.muted }}>
+            일정을 살펴보고 고치는 중이에요. 새 장소를 찾으면 조금 걸려요.
+          </Text>
+        </View>
+      )}
+      {!!error && (
+        <Text accessibilityRole="alert" style={{ fontSize: 14, color: ui.danger, marginTop: 10 }}>
+          {error}
+        </Text>
+      )}
+        </>
       )}
       <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", marginTop: 12 }}>
         <Field
