@@ -3,11 +3,13 @@ import { View, Text, Pressable, Linking, Image, ScrollView, ActivityIndicator } 
 import { useRouter } from "expo-router";
 import { Action, Field } from "./ui";
 import { ui } from "./theme";
-import { useInbox } from "./inboxStore";
+import { useInbox, useOptionalInbox } from "./inboxStore";
 import { useTrips } from "./store";
 import { Chip } from "./inboxUI";
 import { platformLabel } from "./capture";
-import { shoppingList, sortShopping, MAX_SHOPPING_PHOTOS } from "./shopping";
+import { shoppingList, sortShopping, placeShopping, MAX_SHOPPING_PHOTOS } from "./shopping";
+import { Ionicons } from "@expo/vector-icons";
+import { tripPlaces } from "./data";
 import type { ShoppingItem, ShoppingInput, ProductDraft } from "./shopping";
 import { pickPhotos, uploadImages } from "./captureMedia";
 import { requestProductExtraction, MAX_PRODUCT_IMAGES } from "./productExtraction";
@@ -161,6 +163,84 @@ export function BoughtBox({ item, onToggle }: { item: ShoppingItem; onToggle: ()
 }
 
 // One dense row: ○ name · brand / where · trip · source / memo.
+// The saved place that sells this item, in its trip (or any trip when the item has none).
+function usePlaceLink(item: ShoppingItem) {
+  const router = useRouter();
+  const { trips } = useTrips();
+  const name = item.place || item.where;
+  if (!name) return null;
+  const k = name.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  if (k.length < 2) return null;
+  for (const t of trips.filter((t) => !t.deletedAt && (!item.tripId || t.id === item.tripId))) {
+    const p = tripPlaces(t).find((x) => x.name.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") === k);
+    if (p)
+      return {
+        name: p.name,
+        open: () => router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId: t.id, placeId: p.id } }),
+      };
+  }
+  return item.place ? { name: item.place, open: undefined } : null;
+}
+
+// 장소 화면 '여기서 살 것': items linked to this place; ticking here ticks the shopping list too.
+export function PlaceShopping({ placeName, tripId }: { placeName: string; tripId: string }) {
+  const maybe = useOptionalInbox();
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  if (!maybe) return null;
+  const inbox = maybe;
+  const items = placeShopping(shoppingList(inbox.state), placeName, tripId);
+  const { toBuy, bought } = sortShopping(items);
+  if (!items.length && !open)
+    return (
+      <Pressable accessibilityRole="button" onPress={() => setOpen(true)} style={{ minHeight: 44, justifyContent: "center" }}>
+        <Text style={{ fontSize: 16, fontWeight: "600", color: ui.muted }}>＋ 여기서 살 것 추가</Text>
+      </Pressable>
+    );
+  return (
+    <View>
+      {[...toBuy, ...bought].map((x) => (
+        <View key={x.id} style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 9 }}>
+          <View style={{ paddingTop: 1 }}>
+            <BoughtBox item={x} onToggle={() => inbox.setBought(x.id, !x.boughtAt)} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 17, color: x.boughtAt ? ui.muted : ui.ink, textDecorationLine: x.boughtAt ? "line-through" : "none" }}>
+              {[x.brand, x.name].filter(Boolean).join(" ")}
+            </Text>
+            {!!x.note && !x.boughtAt && (
+              <Text numberOfLines={2} style={{ fontSize: 15, color: ui.muted, marginTop: 2, lineHeight: 21 }}>{x.note}</Text>
+            )}
+          </View>
+        </View>
+      ))}
+      <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+        <View style={{ flex: 1 }}>
+          <Field
+            accessibilityLabel="여기서 살 것 추가"
+            placeholder="여기서 살 것 · 예: 티 틴 세트"
+            value={text}
+            onChangeText={setText}
+            maxLength={90}
+            style={{ marginBottom: 0, minHeight: 44 }}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          disabled={!text.trim()}
+          onPress={() => {
+            const r = inbox.addShopping({ name: text, where: placeName, place: placeName, tripId });
+            if (r.ok) setText("");
+          }}
+          style={{ minHeight: 44, paddingHorizontal: 16, justifyContent: "center", borderRadius: 10, backgroundColor: ui.ink, opacity: text.trim() ? 1 : 0.3 }}
+        >
+          <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>추가</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export function ShoppingRow({
   item,
   tripName,
@@ -175,7 +255,8 @@ export function ShoppingRow({
   onPress?: () => void;
 }) {
   const done = !!item.boughtAt;
-  const meta = [item.where, tripName, item.sourceUrl ? platformLabel(item.platform) : ""].filter(Boolean).join(" · ");
+  const placeLink = usePlaceLink(item);
+  const meta = [placeLink ? "" : item.where, tripName, item.sourceUrl ? platformLabel(item.platform) : ""].filter(Boolean).join(" · ");
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 10 }}>
       <View style={{ paddingTop: 1 }}>
@@ -198,6 +279,18 @@ export function ShoppingRow({
           {item.name}
           {item.brand ? <Text style={{ color: ui.muted }}>{`  ${item.brand}`}</Text> : null}
         </Text>
+        {!!placeLink && (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`${placeLink.name} 장소 보기`}
+            onPress={placeLink.open}
+            hitSlop={6}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", marginTop: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: ui.lemon }}
+          >
+            <Ionicons name="location-outline" size={15} color={ui.ink} />
+            <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>{placeLink.name}</Text>
+          </Pressable>
+        )}
         {!!meta && <Text style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>{meta}</Text>}
         {!!item.note && !expanded && (
           <Text numberOfLines={2} style={{ fontSize: 16, color: done ? ui.muted : ui.ink, marginTop: 3, lineHeight: 22 }}>

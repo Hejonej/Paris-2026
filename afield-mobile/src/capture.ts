@@ -26,7 +26,7 @@ export function platformLabel(p?: SourcePlatform): string {
   return platforms.find((x) => x.id === (p || "instagram"))?.label || "기타";
 }
 
-const placeKey = (s: string) =>
+export const placeKey = (s: string) =>
   s
     .normalize("NFKC")
     .toLocaleLowerCase()

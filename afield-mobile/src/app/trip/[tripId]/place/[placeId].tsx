@@ -20,6 +20,7 @@ import { setPendingUndo } from "../../../../candidateUndo";
 import { RevisitButton } from "../../../../revisitUI";
 import { placeNoteFromPost } from "../../../../instagram";
 import { ui } from "../../../../theme";
+import { PlaceShopping } from "../../../../shoppingUI";
 export default function Place() {
   const {
     tripId,
@@ -351,6 +352,12 @@ export default function Place() {
               }}
             />
           )}
+        </View>
+      )}
+      {!addressOpen && (
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>여기서 살 것</Text>
+          <PlaceShopping placeName={info.name} tripId={tripId} />
         </View>
       )}
       {confirmed ? (
