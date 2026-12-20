@@ -339,7 +339,7 @@ for (const arrayParams of [false, true])
     );
     const view = await mount(h);
     const before = JSON.stringify(view.store.trips[0].days);
-    assert.ok(words(view.tree).includes("아직 저장한 장소가 없어요"));
+    assert.ok(words(view.tree).includes("아직 저장한 곳이 없어요"));
     const save = view.tree.root.findAll(
       (x) => x.type === "Text" && x.children.includes("가고 싶은 곳에 저장"),
     )[0].parent;

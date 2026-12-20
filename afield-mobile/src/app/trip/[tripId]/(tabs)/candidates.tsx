@@ -1,4 +1,6 @@
 import { SwipeRow } from "../../../../swipeRow";
+import * as Clipboard from "expo-clipboard";
+import { useInbox } from "../../../../inboxStore";
 import { takePendingUndo } from "../../../../candidateUndo";
 import { findDuplicates } from "../../../../duplicates";
 import { PostStatus, postState } from "../../../../postStatus";
@@ -49,6 +51,8 @@ export default function Candidates() {
     section === "inspiration" ? "posts" : "places",
   );
   const [placeFilter, setPlaceFilter] = useState("all");
+  const [linkNote, setLinkNote] = useState("");
+  const inbox = useInbox();
   // Multi-city chapters: places by city ("" = city not known yet).
   const cityTabs = trip && multiCity(trip) ? tripCities(trip).map((c) => c.city) : [];
   // While travelling, the city the traveler is in today comes first (decided 12-19).
@@ -57,8 +61,13 @@ export default function Candidates() {
     trip && cityTabs.length && trip.start <= today && today <= trip.end
       ? cityTabs.find((c) => c.toLowerCase() === citiesOn(trip, today).at(-1)?.city.toLowerCase()) || ""
       : "";
-  const [cityFilter, setCityFilter] = useState(todayCity || "all");
   const cityOf = (p: (typeof list)[number]) => (trip ? placeCity(trip, p as { area?: string; address?: string; note?: string; description?: string }) : "");
+  // Today's city opens first only when something is saved there (none in Uluru yet → 전체).
+  const todayHas = !!todayCity && list.some((p) => cityOf(p) === todayCity);
+  const [cityFilter, setCityFilter] = useState(todayHas ? todayCity : "all");
+  useEffect(() => {
+    if (cityFilter && cityFilter !== "all" && cityFilter === todayCity && !todayHas) setCityFilter("all");
+  }, [todayHas]);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [filtering, setFiltering] = useState(false);
@@ -129,32 +138,34 @@ export default function Candidates() {
   const unseen = reviewProgress(trip);
   const nextUnseen =
     unseen.left.find((p) => p.id === startPost) || nextPostToReview(trip);
+  // A copied Instagram link: saved like a share, then reviewed with this trip already chosen.
+  async function pasteLink() {
+    setLinkNote("");
+    const raw = await Clipboard.getStringAsync().catch(() => "");
+    if (!raw.trim()) return setLinkNote("복사한 링크가 없어요. 인스타에서 ‘링크 복사’를 누른 뒤 다시 눌러 주세요.");
+    const r = await inbox.receive({ text: raw, via: "clipboard" });
+    if (!r.ok || !r.itemId) return setLinkNote(r.message);
+    router.push({ pathname: "/inbox/[itemId]", params: { itemId: r.itemId, tripId } });
+  }
+  const importRow = (icon: React.ComponentProps<typeof Ionicons>["name"], title: string, pathname: "/trip/[tripId]/capture" | "/trip/[tripId]/instagram" | "paste") => (
+    <Pressable
+      key={pathname}
+      accessibilityRole="button"
+      onPress={() => (pathname === "paste" ? void pasteLink() : router.push({ pathname, params: { tripId, returnTo, date } }))}
+      style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingHorizontal: 14, borderRadius: 14, backgroundColor: ui.surface, marginBottom: 8 }}
+    >
+      <Ionicons name={icon} size={22} color={ui.ink} />
+      <Text style={{ flex: 1, fontSize: 16, fontWeight: "600", color: ui.ink }}>{title}</Text>
+      <Ionicons name="chevron-forward" size={18} color={ui.muted} />
+    </Pressable>
+  );
   const importMore = (
     <>
-    <Action
-      title="스크린샷·화면 녹화에서 장소 찾기"
-      tone="secondary"
-      onPress={() =>
-        router.push({
-          pathname: "/trip/[tripId]/capture",
-          params: { tripId, returnTo, date },
-        })
-      }
-    />
-    <Action
-      title={
-        posts.length
-          ? "다른 Instagram JSON 가져오기"
-          : "Instagram JSON 가져오기"
-      }
-      tone="secondary"
-      onPress={() =>
-        router.push({
-          pathname: "/trip/[tripId]/instagram",
-          params: { tripId, returnTo, date },
-        })
-      }
-    />
+      <Text style={{ fontSize: 16, fontWeight: "800", color: ui.ink, marginBottom: 8 }}>더 가져오기</Text>
+      {importRow("link", "복사한 인스타 링크 붙여넣기", "paste")}
+      {!!linkNote && <Text accessibilityRole="alert" style={{ fontSize: 16, color: ui.danger, marginBottom: 8 }}>{linkNote}</Text>}
+      {importRow("images-outline", "스크린샷 · 화면 녹화에서 찾기", "/trip/[tripId]/capture")}
+      {importRow("document-text-outline", posts.length ? "다른 Instagram JSON 가져오기" : "Instagram JSON 가져오기", "/trip/[tripId]/instagram")}
     </>
   );
   return (
@@ -284,7 +295,7 @@ export default function Candidates() {
                 { id: "all", label: `전체 ${list.length}` },
                 ...cityTabs
                   .map((c) => ({ id: c, n: list.filter((p) => cityOf(p) === c).length }))
-                  .filter((c) => c.n > 0 || c.id === cityFilter || c.id === todayCity)
+                  .filter((c) => c.n > 0 || c.id === cityFilter)
                   .map((c) => ({ id: c.id, label: `${cityName(c.id)} ${c.n}` })),
                 ...(list.some((p) => !cityOf(p)) ? [{ id: "", label: `도시 미정 ${list.filter((p) => !cityOf(p)).length}` }] : []),
               ].map((c) => (
@@ -419,11 +430,30 @@ export default function Candidates() {
             <P>여행 정보를 불러올 수 없어요.</P>
           ) : (
             !rows.length && (
-              <P>
-                {q || filterCount || cityFilter !== "all"
-                  ? "조건에 맞는 장소가 없어요. 도시나 필터를 바꿔 보세요."
-                  : "아직 저장한 장소가 없어요. Instagram 저장 목록을 가져오거나 장소를 직접 추가하세요."}
-              </P>
+              <View style={{ alignItems: "center", paddingVertical: 36, gap: 10 }}>
+                <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: ui.lemon, alignItems: "center", justifyContent: "center" }}>
+                  <Ionicons name="bookmark-outline" size={28} color={ui.ink} />
+                </View>
+                <Text style={{ fontSize: 18, fontWeight: "800", color: ui.ink, textAlign: "center" }}>
+                  {q || filterCount
+                    ? "조건에 맞는 곳이 없어요"
+                    : cityFilter !== "all"
+                      ? `${cityFilter ? cityName(cityFilter) : "도시 미정"}에 저장한 곳이 아직 없어요`
+                      : "아직 저장한 곳이 없어요"}
+                </Text>
+                {q || filterCount ? (
+                  <Text style={{ fontSize: 16, color: ui.muted }}>검색어나 필터를 바꿔 보세요</Text>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push({ pathname: "/trip/[tripId]/recommend", params: { tripId, tab: "manual" } })}
+                    style={{ height: 44, paddingHorizontal: 18, borderRadius: 22, backgroundColor: ui.ink, flexDirection: "row", alignItems: "center", gap: 6 }}
+                  >
+                    <Ionicons name="add" size={20} color={ui.lemon} />
+                    <Text style={{ fontSize: 16, fontWeight: "800", color: ui.lemon }}>장소 추가</Text>
+                  </Pressable>
+                )}
+              </View>
             )
           )}
         </View>
@@ -432,18 +462,6 @@ export default function Candidates() {
       ListFooterComponent={
         <View style={{ marginTop: 20 }}>
           {importMore}
-          {tab === "places" && (
-            <Action
-              title="장소 찾아 추가하기"
-              tone="link"
-              onPress={() =>
-                router.push({
-                  pathname: "/trip/[tripId]/recommend",
-                  params: { tripId },
-                })
-              }
-            />
-          )}
         </View>
       }
       renderItem={({ item: r }) =>
