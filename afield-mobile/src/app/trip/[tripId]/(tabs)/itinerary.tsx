@@ -138,9 +138,20 @@ export default function Itinerary() {
           .map((_, i) => journeyStop(trip, day, i))
           .filter((stop) => !!stop.location)
       : [];
-  const arrivalFlight = timedFlights(trip?.planning?.flights || [])
-    .filter((f) => f.kind === "arrival" && f.date === day?.date)
+  const dayFlights = timedFlights(trip?.planning?.flights || []).filter((f) => f.date === day?.date);
+  const firstArrival = dayFlights
+    .filter((f) => f.kind === "arrival")
     .sort((a, b) => a.time.localeCompare(b.time))[0];
+  // The arrival card sits on top only when the day starts with landing. On a travel day (check out,
+  // fly out, land) the arrival is an ordinary stop in its place, and it can be dragged like any other.
+  const arrivalFlight =
+    firstArrival &&
+    !dayFlights.some((f) => f.kind === "departure" && f.time <= firstArrival.time) &&
+    !day?.items.some(
+      (e) => e.anchorKey !== `flight-${firstArrival.id}-${day.date}` && e.time < firstArrival.time,
+    )
+      ? firstArrival
+      : undefined;
   const arrivalEntry =
     arrivalFlight &&
     day?.items.find(

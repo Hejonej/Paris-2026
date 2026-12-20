@@ -25,7 +25,7 @@ export function exactTime(trip: Trip | undefined, date: string, entry: Entry): b
 /** What to show in the time column: the clock for fixed stops, otherwise the part of the day. */
 export const PARTS = ["아침", "점심", "오후", "저녁", "밤"] as const;
 export function whenLabel(trip: Trip | undefined, date: string, entry: Entry): string {
-  return exactTime(trip, date, entry) ? entry.time : entry.part || partOfDay(entry.time);
+  return exactTime(trip, date, entry) ? entry.time : entry.meal || entry.part || partOfDay(entry.time);
 }
 
 /**

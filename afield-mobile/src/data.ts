@@ -24,11 +24,17 @@ export type Entry = {
   location?: EntryLocation;
   /** Part of the day the traveler set by hand (e.g. dinner was really 저녁); wins over the clock. */
   part?: string;
+  /** The meal slot (아침 · 점심 · 저녁) this stop fills. */
+  meal?: string;
 };
 export type Day = {
   date: string;
   items: Entry[];
   travelModes?: Record<string, TravelMode>;
+  /** Meal slots were set by hand on this day (otherwise they are guessed from the plan). */
+  mealsSet?: boolean;
+  /** Meal slots skipped on this day, e.g. no breakfast. */
+  skipMeals?: string[];
 };
 export type JournalEntry = {
   id: string;
