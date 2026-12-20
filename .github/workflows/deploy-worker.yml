@@ -41,3 +41,11 @@ jobs:
           sleep 5
           curl -s https://afield-claude-ai.luckyjungheywon.workers.dev/health | tee /tmp/health.json
           grep -q '/read-post' /tmp/health.json
+      - name: Try reading a post
+        run: |
+          curl -s -X POST https://afield-claude-ai.luckyjungheywon.workers.dev/read-post \
+            -H 'Content-Type: application/json' \
+            -d '{"text":"멜버른 Queen Victoria Market 가면 T2 티 틴 세트 꼭 사기. 화요일 휴무 아니에요, 월·수 휴무! 트램은 컨택리스 카드로 그냥 타면 돼요","city":"Melbourne","platform":"instagram","images":[]}' \
+            | tee /tmp/read.json
+          echo
+          node -e 'const r=require("/tmp/read.json"); console.log("places",r.candidates.length,"products",r.products.length,"tips",r.tips.length); if(!r.candidates.length) process.exit(1)'
