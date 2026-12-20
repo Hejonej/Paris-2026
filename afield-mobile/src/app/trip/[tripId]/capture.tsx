@@ -1,6 +1,8 @@
 import React, { useRef, useState } from "react";
 import { View, Text, Pressable, ActivityIndicator, Image, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
+import { useInbox } from "../../../inboxStore";
 import { useRouter } from "expo-router";
 import { Page, Field } from "../../../ui";
 import { ui } from "../../../theme";
@@ -17,6 +19,7 @@ export default function CaptureImport() {
   const { trips, addCapture, applyCaptureExtraction } = useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const router = useRouter();
+  const inbox = useInbox();
   const [platform, setPlatform] = useState<SourcePlatform>("xiaohongshu");
   const [picked, setPicked] = useState<PickedCapture>();
   const [link, setLink] = useState("");
@@ -45,6 +48,21 @@ export default function CaptureImport() {
       locked.current = false;
       setBusy("");
     }
+  }
+  // Instagram (or any SNS) link copied to the clipboard: saved like a share, then its places are
+  // reviewed on the usual screen with this trip already chosen.
+  async function pasteLink() {
+    if (locked.current) return;
+    setError("");
+    const raw = await Clipboard.getStringAsync().catch(() => "");
+    if (!raw.trim()) return setError("복사한 링크가 없어요. 인스타에서 ‘링크 복사’를 누른 뒤 다시 눌러 주세요.");
+    locked.current = true;
+    setBusy("링크 저장 중");
+    const r = await inbox.receive({ text: raw, via: "clipboard" });
+    setBusy("");
+    locked.current = false;
+    if (!r.ok || !r.itemId) return setError(r.message);
+    router.push({ pathname: "/inbox/[itemId]", params: { itemId: r.itemId, tripId } });
   }
   async function save(extract: boolean) {
     if (locked.current || !trip) return;
@@ -93,19 +111,34 @@ export default function CaptureImport() {
           <>
             <Text style={c.h1}>캡처로 장소 찾기</Text>
             <Text style={c.sub}>{trip?.name || "여행"}에 저장돼요</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="스크린샷·화면 녹화 고르기"
-              disabled={!!busy}
-              onPress={choose}
-              style={c.drop}
-            >
-              <View style={c.dropIcon}>
-                <Ionicons name="add" size={34} color={ui.lemon} />
-              </View>
-              <Text style={c.dropTitle}>스크린샷·화면 녹화 고르기</Text>
-              <Text style={c.dropHint}>스크린샷 20장까지{"\n"}녹화는 장면을 뽑아 글자를 읽어요</Text>
-            </Pressable>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="스크린샷·화면 녹화 고르기"
+                disabled={!!busy}
+                onPress={choose}
+                style={[c.drop, { flex: 1 }]}
+              >
+                <View style={c.dropIcon}>
+                  <Ionicons name="images-outline" size={28} color={ui.lemon} />
+                </View>
+                <Text style={c.dropTitle}>스크린샷·{"\n"}화면 녹화</Text>
+                <Text style={c.dropHint}>20장까지 · 녹화는 장면을 뽑아 읽어요</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="복사한 인스타 링크 붙여넣기"
+                disabled={!!busy}
+                onPress={pasteLink}
+                style={[c.drop, c.linkTile, { flex: 1 }]}
+              >
+                <View style={c.dropIcon}>
+                  <Ionicons name="link" size={28} color={ui.lemon} />
+                </View>
+                <Text style={c.dropTitle}>인스타 링크{"\n"}붙여넣기</Text>
+                <Text style={[c.dropHint, { color: ui.muted }]}>‘링크 복사’ 후 누르세요</Text>
+              </Pressable>
+            </View>
           </>
         ) : (
           <>
@@ -278,7 +311,7 @@ const c = StyleSheet.create({
   h1: { fontSize: 27, fontWeight: "800", color: ui.ink, marginTop: 4 },
   sub: { fontSize: 16, color: ui.muted, marginTop: 4, marginBottom: 18 },
   drop: {
-    minHeight: 240,
+    minHeight: 220,
     borderRadius: 20,
     borderWidth: 1.5,
     borderStyle: "dashed",
@@ -289,8 +322,9 @@ const c = StyleSheet.create({
     gap: 10,
     padding: 20,
   },
+  linkTile: { backgroundColor: ui.surface, borderColor: "#BBBBBB" },
   dropIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center" },
-  dropTitle: { fontSize: 19, fontWeight: "800", color: ui.ink },
+  dropTitle: { fontSize: 18, lineHeight: 24, fontWeight: "800", color: ui.ink, textAlign: "center" },
   dropHint: { fontSize: 16, lineHeight: 22, color: ui.lemonInk, textAlign: "center" },
   head: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 4, marginBottom: 10 },
   headTitle: { fontSize: 19, fontWeight: "800", color: ui.ink, flexShrink: 1 },

@@ -28,7 +28,10 @@ const hint = {
 
 export default function InboxItemScreen() {
   const router = useRouter();
-  const itemId = routeValue(useLocalSearchParams<{ itemId?: string }>().itemId);
+  const params = useLocalSearchParams<{ itemId?: string; tripId?: string }>();
+  const itemId = routeValue(params.itemId);
+  // Opened from a trip's capture screen: save to that trip unless the traveler picks another.
+  const fromTrip = routeValue(params.tripId);
   const inbox = useInbox();
   const { trips } = useTrips();
   const live = trips.filter((t) => !t.deletedAt);
@@ -66,7 +69,7 @@ export default function InboxItemScreen() {
       item.post.caption,
       item.post.capture?.screenText,
     );
-    setTarget(guess || "library");
+    setTarget((fromTrip && live.some((t) => t.id === fromTrip) ? fromTrip : guess) || "library");
   }, [item?.id, live.length]);
   if (!item)
     return (

@@ -269,6 +269,11 @@ function tapText(view, text) {
   if (!n) throw Error("No action for " + text);
   return n.props.onPress();
 }
+function tapLabel(view, label) {
+  return view.tree.root
+    .findAll((x) => x.props && x.props.accessibilityLabel === label && typeof x.props.onPress === "function")[0]
+    .props.onPress();
+}
 // Place screen: secondary actions sit behind its ··· button.
 function openMore(view) {
   return view.tree.root
@@ -2804,7 +2809,7 @@ test("screen recording import keeps sampled frames, records an undeployed server
   const h = harness({ tripId: "paris" }, null, options);
   const view = await mountScreen(h, "src/app/trip/[tripId]/capture.tsx");
   const before = JSON.stringify(view.store.trips[0].days);
-  await act(async () => tapText(view, "스크린샷·화면 녹화 고르기"));
+  await act(async () => tapLabel(view, "스크린샷·화면 녹화 고르기"));
   assert.ok(words(view.tree).includes("장면 "));
   await act(async () => tapText(view, "3장에서 장소 찾기"));
   const post = view.store.trips[0].inspirations[0];
@@ -3249,5 +3254,16 @@ test("opening the app during a trip goes straight to today's itinerary", async (
   const to = view.tree.root.findAll((n) => n.type === "Redirect")[0].props.href;
   assert.equal(to.pathname, "/trip/[tripId]/itinerary");
   assert.equal(JSON.stringify(to.params), JSON.stringify({ tripId: "paris", date: "2026-11-14" }));
+  await act(async () => view.tree.unmount());
+});
+
+test("capture screen: a copied Instagram link is saved and opened for review with this trip chosen", async () => {
+  const h = harness({ tripId: "paris" }, null, { clipboard: "https://www.instagram.com/p/ABC123/ 멜버른 카페" });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/capture.tsx");
+  await act(async () => tapLabel(view, "복사한 인스타 링크 붙여넣기"));
+  const nav = h.navigation.at(-1);
+  assert.ok(nav.pathname.endsWith("/inbox/[itemId]"));
+  assert.equal(nav.params.tripId, "paris");
+  assert.equal(view.inbox.state.items.length, 1);
   await act(async () => view.tree.unmount());
 });
