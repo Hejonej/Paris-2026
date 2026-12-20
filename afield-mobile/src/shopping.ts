@@ -16,6 +16,8 @@ export type ShoppingItem = {
   // The shared post it came from, and which of its candidates it was.
   sourceItemId?: string;
   candidateId?: string;
+  // The saved place that sells it (a place name from the same post), so the place and the item link.
+  place?: string;
   sourceUrl: string;
   platform?: SourcePlatform;
   addedAt: string;
@@ -31,6 +33,7 @@ export type ShoppingInput = {
   note?: string;
   tripId?: string;
   sourceItemId?: string;
+  place?: string;
   photos?: string[];
 };
 export const MAX_SHOPPING_PHOTOS = 6;
@@ -72,6 +75,7 @@ export function addShopping(state: InboxState, input: ShoppingInput, now: string
     where: one(input.where, 80),
     note: text(input.note, 500),
     tripId: input.tripId || undefined,
+    ...(one(input.place, 90) ? { place: one(input.place, 90) } : {}),
     sourceItemId: source?.id,
     sourceUrl: source?.post.url || "",
     platform: source?.post.platform,
@@ -215,6 +219,7 @@ export function validShopping(list: unknown): list is ShoppingItem[] {
         optStr(s.tripId) &&
         optStr(s.sourceItemId) &&
         optStr(s.candidateId) &&
+        optStr(s.place) &&
         optStr(s.platform) &&
         optStr(s.boughtAt) &&
         (s.photos === undefined || (Array.isArray(s.photos) && s.photos.every(str))),

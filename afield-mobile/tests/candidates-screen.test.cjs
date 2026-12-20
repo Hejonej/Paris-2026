@@ -2891,20 +2891,46 @@ test("share review screen lists candidates, saves to 내 보관함 and offers sc
   const [linkOnly, textItem] = home.inbox.state.items;
   await act(async () => home.tree.unmount());
   options.localParams = { itemId: textItem.id };
+  // The post is read once on open: places, things to buy and tips in one call.
+  const asked = [];
+  options.fetcher = async (url, config) => {
+    asked.push(String(url));
+    assert.match(String(url), /\/read-post$/);
+    assert.match(JSON.parse(config.body).text, /Glitch Coffee/);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        screenText: "",
+        candidates: [{ name: "Glitch Coffee", evidence: "Glitch Coffee", description: "", confidence: "high", imageIds: [] }],
+        products: [{ name: "드립백", brand: "Glitch", place: "Glitch Coffee", where: "", note: "선물용", imageIds: [] }],
+        tips: [
+          { text: "Glitch는 아침 8시 전에 가야 줄이 짧아요", kind: "place", place: "Glitch Coffee" },
+          { text: "스이카 카드로 지하철을 타요", kind: "city", place: "" },
+        ],
+      }),
+    };
+  };
   const view = await mountScreen(h, "src/app/inbox/[itemId].tsx");
+  await act(async () => {});
+  assert.equal(asked.length, 1);
   const text = words(view.tree);
   assert.match(text, /Glitch Coffee/);
-  assert.match(text, /내 보관함 \(여행 미정\)/);
-  const saveButton = view.tree.root.findAll(
-    (n) => n.type === "Text" && /곳 → 내 보관함에 저장/.test(n.children.join("")),
-  )[0];
+  assert.match(text, /살 것 1/);
+  assert.match(text, /스이카 카드로 지하철을 타요/);
+  const saveButton = view.tree.root.findAll((n) => n.type === "Text" && /^내 보관함에 저장$/.test(n.children.join("")))[0];
   await act(async () => saveButton.parent.props.onPress());
   assert.equal(view.inbox.state.library.length, 3);
-  assert.match(words(view.tree), /모든 후보를 정리했어요/);
+  assert.equal(view.inbox.state.shopping.length, 1);
+  assert.equal(view.inbox.state.shopping[0].place, "Glitch Coffee");
+  assert.equal(view.inbox.state.tips.length, 2);
+  assert.match(words(view.tree), /장소 3 · 살 것 1 · 꿀팁 2 저장했어요/);
+  assert.match(words(view.tree), /이 게시물은 모두 정리했어요/);
+  options.fetcher = undefined;
   await act(async () => view.tree.unmount());
   options.localParams = { itemId: linkOnly.id };
   const second = await mountScreen(h, "src/app/inbox/[itemId].tsx");
-  assert.match(words(second.tree), /스크린샷·화면 녹화 추가/);
+  assert.match(words(second.tree), /스크린샷 넣기/);
   assert.match(words(second.tree), /SNS 페이지를 대신 열어 읽지 않아요/);
   await act(async () => second.tree.unmount());
 });

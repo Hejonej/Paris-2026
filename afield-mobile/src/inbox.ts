@@ -3,6 +3,8 @@ import { platformLabel, sourceLink, mergeExtraction, validCandidate, validSource
 import type { ExtractionOutcome } from "./capture";
 import { validShopping } from "./shopping";
 import type { ShoppingItem } from "./shopping";
+import { validReading, validTips } from "./postReading";
+import type { PostReading, SavedTip } from "./postReading";
 import type {
   Trip,
   InspirationPost,
@@ -41,6 +43,8 @@ export type InboxItem = {
   // Candidates moved to the shopping list (products, not places). Kept apart from `decisions` so
   // older app versions, which only know library/trip/rejected, still read the inbox.
   shopped?: string[];
+  // What the one-call post reader found besides places (things to buy, tips), until saved.
+  reading?: PostReading;
   archivedAt?: string;
 };
 export type LibraryPlace = {
@@ -57,7 +61,13 @@ export type LibraryPlace = {
   // Trips this place was later linked to. The place stays in the library.
   tripIds?: string[];
 };
-export type InboxState = { version: 1; items: InboxItem[]; library: LibraryPlace[]; shopping?: ShoppingItem[] };
+export type InboxState = {
+  version: 1;
+  items: InboxItem[];
+  library: LibraryPlace[];
+  shopping?: ShoppingItem[];
+  tips?: SavedTip[];
+};
 export const emptyInbox = (): InboxState => ({ version: 1, items: [], library: [] });
 
 const key = (s: string) =>
@@ -509,6 +519,7 @@ export function validInbox(raw: unknown): raw is InboxState {
     Array.isArray(s.items) &&
     Array.isArray(s.library) &&
     (s.shopping === undefined || validShopping(s.shopping)) &&
+    (s.tips === undefined || validTips(s.tips)) &&
     s.items.every(
       (i: any) =>
         i &&
@@ -517,6 +528,7 @@ export function validInbox(raw: unknown): raw is InboxState {
         ["share", "clipboard", "typed"].includes(i.via) &&
         ["link_only", "title", "text", "screen"].includes(i.readable) &&
         (i.archivedAt === undefined || typeof i.archivedAt === "string") &&
+        validReading(i.reading) &&
         (i.shopped === undefined || (Array.isArray(i.shopped) && i.shopped.every((x: unknown) => typeof x === "string"))) &&
         Array.isArray(i.decisions) &&
         i.decisions.every(
