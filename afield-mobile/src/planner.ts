@@ -1043,7 +1043,8 @@ export function applyDraft(
               (a.kind === "rest" && r.tag === "cafe")),
         ),
     );
-  const all = [...rows, ...anchors];
+  // Meal and rest wishes with no place are shown as meal slots in the app, not as empty rows.
+  const all = [...rows, ...anchors].filter((r) => !((r.kind === "meal" || r.kind === "rest") && !r.query && !r.placeId));
   const next = {
     ...trip,
     planDraft: undefined,

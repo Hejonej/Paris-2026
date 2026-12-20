@@ -160,3 +160,21 @@ export function withMeals(day: Day, items: Entry[], meals: Record<string, Meal>,
     }),
   };
 }
+
+/**
+ * The old plan left empty "점심 · 저녁 · 휴식" rows with no place, just a wish time. Meal slots replace
+ * them, so a row like that (no place, not visited, nothing written) is dropped.
+ */
+export function isEmptyPlaceholder(e: Entry): boolean {
+  return (
+    /^(점심|저녁|휴식)-\d{4}-\d{2}-\d{2}$/.test(e.anchorKey || "") &&
+    /^(점심|저녁|휴식)$/.test(e.name.trim()) &&
+    !e.location &&
+    !e.placeId &&
+    !e.visitedOn
+  );
+}
+export function withoutPlaceholders<T extends { days: Day[] }>(trip: T): T {
+  if (!trip.days.some((d) => d.items.some(isEmptyPlaceholder))) return trip;
+  return { ...trip, days: trip.days.map((d) => ({ ...d, items: d.items.filter((e) => !isEmptyPlaceholder(e)) })) };
+}

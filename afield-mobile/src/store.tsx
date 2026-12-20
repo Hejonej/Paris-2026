@@ -3,6 +3,8 @@ import {
   validMoveHistory,
   type ReplanProposal,
 } from "./replanning";
+import { repairTripList } from "./tripRepair";
+import { withoutPlaceholders } from "./mealSlots";
 import { placeCity } from "./tripCity";
 import { setVisit } from "./visits";
 import { applyManualEdit, applyChatDays, editSnapshot } from "./manualEditing";
@@ -356,11 +358,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.getItem(KEY)
       .then((raw) => {
         if (raw) {
-          const parsed: unknown = JSON.parse(raw);
+          const parsed: unknown = repairTripList(JSON.parse(raw));
           if (!validTripList(parsed))
             throw Error("invalid");
-          current.current = parsed;
-          setList(parsed);
+          // Old empty 점심·저녁·휴식 rows (no place) are replaced by meal slots.
+          const clean = parsed.map((t) => withoutPlaceholders(t));
+          current.current = clean;
+          setList(clean);
         }
       })
       .catch(() => {
@@ -372,6 +376,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setReady(true));
   }, []);
   function update(next: Trip[]) {
+    next = repairTripList(next);
     current.current = next;
     setList(next);
     queue.current = queue.current

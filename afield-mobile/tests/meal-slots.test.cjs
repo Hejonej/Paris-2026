@@ -63,3 +63,20 @@ test("a stop dropped right under an empty slot becomes that meal; a later drag k
   assert.equal(day.items.find((x) => x.id === "palazzo").meal, "저녁");
   assert.equal(day.items.find((x) => x.id === "lulu").meal, undefined);
 });
+
+test("a visited stop moved to another day by chat no longer locks the app: it goes back, and empty rows go", () => {
+  const { repairTripList } = load("src/tripRepair.ts");
+  const trips = [{ id: "t", days: [
+    { date: "2026-12-21", items: [e("a", "10:00")] },
+    { date: "2026-12-25", items: [e("tour", "08:00"), e("rest", "18:00", { visitedOn: "2026-12-21", anchorKey: "휴식-2026-12-21" }), e("old", "19:00", { visitedOn: "2026-12-01" })] },
+  ] }];
+  const fixed = repairTripList(trips)[0];
+  assert.deepEqual(plain(fixed.days[0].items.map((x) => x.id)), ["a", "rest"]);
+  assert.deepEqual(plain(fixed.days[1].items.map((x) => x.id)), ["tour", "old"]);
+  assert.equal(fixed.days[1].items[1].visitedOn, undefined);
+  for (const d of fixed.days) for (const x of d.items) assert.ok(!x.visitedOn || x.visitedOn === d.date);
+  // Empty 점심·저녁·휴식 rows with no place are dropped; ones with a place or a visit stay.
+  const { withoutPlaceholders } = m;
+  const clean = withoutPlaceholders({ days: [{ date: "d", items: [e("x", "18:00", { anchorKey: "저녁-2026-12-22" , name: "저녁" }), e("y", "12:00", { anchorKey: "점심-2026-12-22", name: "점심", location: { label: "L", query: "Q", description: "" } })] }] });
+  assert.deepEqual(plain(clean.days[0].items.map((x) => x.id)), ["y"]);
+});

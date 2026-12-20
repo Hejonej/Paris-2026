@@ -318,7 +318,8 @@ test("regeneration preserves previously applied anchors without duplicating them
   ]);
   assert.equal(second.ok, true);
   for (const day of second.trips[0].days)
-    assert.equal(day.items.filter((e) => e.name === "점심").length, 1);
+    // Empty meal wishes are meal slots in the app now, never rows (so never duplicated either).
+    assert.equal(day.items.filter((e) => e.name === "점심").length, 0);
 });
 test("AI errors, malformed responses and cancellation do not mutate schedules", async () => {
   const t = trip(),

@@ -338,3 +338,12 @@ test("MEAL/PART put a stop in a meal slot and SKIP closes one; a claimed change 
   assert.equal(fake.changes.length, 0);
   assert.match(fake.reply, /반영되지 않았어요/);
 });
+
+test("a stop moves to another day only when the traveler named that day or the stop", () => {
+  assert.equal(chat.movedOnPurpose("25일 종일 투어: 메모리얼 아치, 아폴로 베이…", "2026-12-21", "휴식"), false);
+  assert.equal(chat.movedOnPurpose("25일 투어 설명. 저녁은 호텔에서", "2026-12-22", "저녁"), false);
+  assert.equal(chat.movedOnPurpose("21일 휴식을 25일로 옮겨줘", "2026-12-21", "휴식"), true);
+  assert.equal(chat.movedOnPurpose("12/22 저녁 빼고 25일로", "2026-12-22", "저녁"), true);
+  assert.equal(chat.movedOnPurpose("Paramount Coffee 내일로 옮겨", "2026-12-20", "Paramount Coffee"), true);
+  assert.equal(chat.movedOnPurpose("2일 뒤에", "2026-12-21", "휴식"), false);
+});
