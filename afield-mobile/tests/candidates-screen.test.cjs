@@ -269,6 +269,12 @@ function tapText(view, text) {
   if (!n) throw Error("No action for " + text);
   return n.props.onPress();
 }
+// Place screen: secondary actions sit behind its ··· button.
+function openMore(view) {
+  return view.tree.root
+    .findAll((x) => x.props && x.props.accessibilityLabel === "더 보기" && typeof x.props.onPress === "function")[0]
+    .props.onPress();
+}
 async function advancePlanner(view, target) {
   // One-screen planning (decided 12-19): the place list opens from the 장소 row.
   if (words(view.tree).includes("AI로 일정 짜기")) {
@@ -1724,6 +1730,7 @@ test("default date and suggested time add without editing; a conflict is visible
     "src/app/trip/[tripId]/place/[placeId].tsx",
   );
   const count = plain.store.trips[0].days[0].items.length;
+  await act(async () => openMore(plain));
   await act(async () => tapText(plain, "일정에 추가"));
   await act(async () => tapText(plain, "날짜와 시간이 정해졌어요"));
   await act(async () =>
@@ -1746,6 +1753,7 @@ test("default date and suggested time add without editing; a conflict is visible
     h,
     "src/app/trip/[tripId]/place/[placeId].tsx",
   );
+  await act(async () => openMore(detail));
   await act(async () => tapText(detail, "일정에 추가"));
   await act(async () => tapText(detail, "날짜와 시간이 정해졌어요"));
   const field = () =>
@@ -3197,6 +3205,7 @@ test("long-press edit mode and the place screen button both take a place out", a
   const other = base.store.trips[0].importedPlaces.find((p) => p.name === "Du Pain et des Idees");
   const ph = harness({ tripId: "paris", placeId: other.id }, seed.raw);
   const place = await mountScreen(ph, "src/app/trip/[tripId]/place/[placeId].tsx");
+  await act(async () => openMore(place));
   const button = place.tree.root.findAll((n) => n.props && n.props.accessibilityLabel === "Du Pain et des Idees 가고 싶은 곳에서 빼기" && typeof n.props.onPress === "function")[0];
   assert.ok(button, "place screen has a remove button at the bottom");
   await act(async () => button.props.onPress());
