@@ -2804,9 +2804,9 @@ test("screen recording import keeps sampled frames, records an undeployed server
   const h = harness({ tripId: "paris" }, null, options);
   const view = await mountScreen(h, "src/app/trip/[tripId]/capture.tsx");
   const before = JSON.stringify(view.store.trips[0].days);
-  await act(async () => tapText(view, "스크린샷·화면 녹화 선택"));
+  await act(async () => tapText(view, "스크린샷·화면 녹화 고르기"));
   assert.ok(words(view.tree).includes("장면 "));
-  await act(async () => tapText(view, "저장하고 장소 인식"));
+  await act(async () => tapText(view, "3장에서 장소 찾기"));
   const post = view.store.trips[0].inspirations[0];
   assert.equal(post.platform, "xiaohongshu");
   assert.equal(post.capture.kind, "screen_recording");

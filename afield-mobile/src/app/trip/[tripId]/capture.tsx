@@ -1,7 +1,8 @@
 import React, { useRef, useState } from "react";
-import { View, Text, Pressable, ActivityIndicator } from "react-native";
+import { View, Text, Pressable, ActivityIndicator, Image, ScrollView, StyleSheet } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { Page, H, P, Label, Action, Field, s } from "../../../ui";
+import { Page, Field } from "../../../ui";
 import { ui } from "../../../theme";
 import { useTripParams } from "../../../route";
 import { useTrips } from "../../../store";
@@ -9,7 +10,6 @@ import { platforms, captureError, createCapturePost } from "../../../capture";
 import { pickCapture } from "../../../captureMedia";
 import type { PickedCapture } from "../../../captureMedia";
 import { extractCapture } from "../../../captureRun";
-import { MediaStrip } from "../../../captureUI";
 import type { SourcePlatform } from "../../../data";
 
 export default function CaptureImport() {
@@ -82,129 +82,253 @@ export default function CaptureImport() {
     });
   }
   const count = picked?.media.length || 0;
+  const extras = [link, title, note, pasted].filter((v) => v.trim()).length;
+  const tile = { width: "23.5%" as const, aspectRatio: 9 / 16, borderRadius: 10 };
   return (
-    <Page>
-      <Label>{trip?.name || "여행"} · 캡처에서 장소 찾기</Label>
-      <H>스크린샷·화면 녹화</H>
-      <P>
-        장소 이름이 화면 글자로만 나오는 릴스나 샤오홍슈 글도 저장할 수 있어요. 원본 이미지는
-        이 기기에 보관하고, 찾은 이름은 확인 전까지 후보로만 둬요.
-      </P>
-      <Text style={s.title}>출처</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 10 }}>
-        {platforms.map((p) => (
+    <View style={{ flex: 1, backgroundColor: ui.bg }}>
+      <Page>
+        {!count ? (
+          <>
+            <Text style={c.h1}>캡처로 장소 찾기</Text>
+            <Text style={c.sub}>{trip?.name || "여행"}에 저장돼요</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="스크린샷·화면 녹화 고르기"
+              disabled={!!busy}
+              onPress={choose}
+              style={c.drop}
+            >
+              <View style={c.dropIcon}>
+                <Ionicons name="add" size={34} color={ui.lemon} />
+              </View>
+              <Text style={c.dropTitle}>스크린샷·화면 녹화 고르기</Text>
+              <Text style={c.dropHint}>스크린샷 20장까지{"\n"}녹화는 장면을 뽑아 글자를 읽어요</Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <View style={c.head}>
+              <Text style={c.headTitle}>
+                {picked!.kind === "screen_recording"
+                  ? `화면 녹화 ${Math.round((picked!.videoDurationMs || 0) / 1000)}초 · 장면 ${count}장`
+                  : `스크린샷 ${count}장`}
+              </Text>
+              <Pressable accessibilityRole="button" onPress={() => setPicked(undefined)} disabled={!!busy} hitSlop={8}>
+                <Text style={c.headLink}>모두 지우기</Text>
+              </Pressable>
+            </View>
+            <View style={c.grid}>
+              {picked!.media.map((m, i) => (
+                <View key={m.id} style={tile}>
+                  <Image
+                    accessibilityLabel={`${i + 1}번 캡처`}
+                    source={{ uri: m.uri }}
+                    style={{ width: "100%", height: "100%", borderRadius: 10, backgroundColor: ui.line }}
+                  />
+                  <Text style={c.num}>{i + 1}</Text>
+                </View>
+              ))}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="다시 고르기"
+                disabled={!!busy}
+                onPress={choose}
+                style={[tile, c.addTile]}
+              >
+                <Ionicons name="images-outline" size={24} color={ui.ink} />
+                <Text style={c.addText}>다시 고르기</Text>
+              </Pressable>
+            </View>
+          </>
+        )}
+        <Text style={c.label}>어디서 봤나요</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
+          {platforms.map((p) => {
+            const on = platform === p.id;
+            return (
+              <Pressable
+                key={p.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                onPress={() => setPlatform(p.id)}
+                style={[c.chip, on && c.chipOn]}
+              >
+                <Text style={[c.chipText, on && { fontWeight: "800" }]}>{p.label}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showPaste }}
+          onPress={() => setShowPaste(!showPaste)}
+          style={c.row}
+        >
+          <Text style={c.rowText} numberOfLines={1}>링크 · 제목 · 메모 · 글 붙여 넣기</Text>
+          <Text style={c.rowAction}>{showPaste ? "접기" : extras ? `${extras}개 입력함 ›` : "추가 ›"}</Text>
+        </Pressable>
+        {showPaste && (
+          <View style={{ marginTop: 10 }}>
+            <Field
+              accessibilityLabel="원본 링크"
+              placeholder="원본 링크"
+              value={link}
+              onChangeText={setLink}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              maxLength={2000}
+            />
+            <Field
+              accessibilityLabel="제목"
+              placeholder="제목 · 예: 상하이 우캉루 카페 모음"
+              value={title}
+              onChangeText={setTitle}
+              maxLength={200}
+            />
+            <Field
+              accessibilityLabel="메모"
+              placeholder="메모 · 인식에 참고해요"
+              value={note}
+              onChangeText={setNote}
+              multiline
+              maxLength={2000}
+            />
+            <Field
+              accessibilityLabel="붙여 넣은 글"
+              placeholder="화면 글자나 캡션 붙여 넣기 (사진 앱 ‘텍스트 인식’으로 복사)"
+              value={pasted}
+              onChangeText={setPasted}
+              multiline
+              maxLength={20000}
+              style={{ minHeight: 96, textAlignVertical: "top" }}
+            />
+          </View>
+        )}
+        {!!error && (
+          <Text accessibilityRole="alert" style={{ color: ui.danger, fontSize: 16, marginVertical: 10 }}>
+            {error}
+          </Text>
+        )}
+        <View style={{ height: 150 }} />
+      </Page>
+      <View style={c.bar}>
+        {busy ? (
+          <View style={[c.btn, c.btnOff, { flexDirection: "row", gap: 10 }]}>
+            <ActivityIndicator color="#fff" />
+            <Text style={c.btnText}>{busy}</Text>
+          </View>
+        ) : (
           <Pressable
-            key={p.id}
             accessibilityRole="button"
-            accessibilityState={{ selected: platform === p.id }}
-            onPress={() => setPlatform(p.id)}
-            style={{
-              minHeight: 36,
-              paddingHorizontal: 12,
-              justifyContent: "center",
-              borderRadius: 6,
-              borderWidth: 1,
-              borderColor: platform === p.id ? ui.ink : ui.line,
-              backgroundColor: platform === p.id ? ui.ink : ui.surface,
-            }}
+            accessibilityState={{ disabled: !count && !pasted.trim() }}
+            disabled={!count && !pasted.trim()}
+            onPress={() => save(true)}
+            style={[c.btn, !count && !pasted.trim() && c.btnOff]}
           >
-            <Text style={{ fontSize: 16, color: platform === p.id ? ui.surface : ui.ink }}>
-              {p.label}
+            <Text style={[c.btnText, !(!count && !pasted.trim()) && { color: ui.lemon }]}>
+              {count ? `${count}장에서 장소 찾기` : pasted.trim() ? "붙여 넣은 글에서 장소 찾기" : "장소 찾기"}
             </Text>
           </Pressable>
-        ))}
+        )}
+        {!!count && !busy && (
+          <Pressable accessibilityRole="button" onPress={() => save(false)} hitSlop={6}>
+            <Text style={c.saveOnly}>찾지 않고 원본만 저장</Text>
+          </Pressable>
+        )}
       </View>
-      <Action
-        title={count ? "다시 선택" : "스크린샷·화면 녹화 선택"}
-        tone={count ? "secondary" : undefined}
-        onPress={choose}
-        disabled={!!busy}
-      />
-      <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginBottom: 8 }}>
-        스크린샷 최대 20장 또는 화면 녹화. 영상은 1.5초 간격으로 최대 24장면을 뽑아 읽어요.
-        음성으로만 말하는 장소는 아직 인식하지 않아요.
-      </Text>
-      {!!picked && (
-        <View style={{ marginBottom: 12 }}>
-          <Text style={{ fontSize: 16, color: ui.ink, marginBottom: 6 }}>
-            {picked.kind === "screen_recording"
-              ? `화면 녹화 ${Math.round((picked.videoDurationMs || 0) / 1000)}초 · 장면 ${count}장`
-              : `스크린샷 ${count}장`}
-          </Text>
-          <MediaStrip media={picked.media} />
-        </View>
-      )}
-      <Field
-        accessibilityLabel="원본 링크"
-        placeholder="원본 링크 (선택)"
-        value={link}
-        onChangeText={setLink}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="url"
-        maxLength={2000}
-      />
-      <Field
-        accessibilityLabel="제목"
-        placeholder="제목 (선택) · 예: 상하이 우캉루 카페 모음"
-        value={title}
-        onChangeText={setTitle}
-        maxLength={200}
-      />
-      <Field
-        accessibilityLabel="메모"
-        placeholder="메모 (선택) · 인식에 참고해요"
-        value={note}
-        onChangeText={setNote}
-        multiline
-        maxLength={2000}
-      />
-      <Action
-        title={showPaste ? "붙여 넣은 글 접기" : "화면 글자·캡션 직접 붙여 넣기"}
-        tone="link"
-        onPress={() => setShowPaste(!showPaste)}
-      />
-      {showPaste && (
-        <>
-          <Field
-            accessibilityLabel="붙여 넣은 글"
-            placeholder="사진 앱 ‘텍스트 인식’으로 복사한 글이나 캡션"
-            value={pasted}
-            onChangeText={setPasted}
-            multiline
-            maxLength={20000}
-            style={{ minHeight: 96, textAlignVertical: "top" }}
-          />
-          <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 8 }}>
-            붙여 넣은 글은 서버 없이 이 기기에서 줄 단위로 후보를 만들어요.
-          </Text>
-        </>
-      )}
-      {!!busy && (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginVertical: 12 }}>
-          <ActivityIndicator />
-          <Text style={{ fontSize: 16, color: ui.muted }}>{busy}</Text>
-        </View>
-      )}
-      {!!error && (
-        <Text accessibilityRole="alert" style={{ color: ui.danger, marginVertical: 10 }}>
-          {error}
-        </Text>
-      )}
-      <Action
-        title={count ? "저장하고 장소 인식" : "저장"}
-        tone="primary"
-        disabled={!!busy || (!count && !pasted.trim())}
-        onPress={() => save(true)}
-      />
-      {!!count && (
-        <Action
-          title="인식 없이 원본만 저장"
-          tone="link"
-          disabled={!!busy}
-          onPress={() => save(false)}
-        />
-      )}
-    </Page>
+    </View>
   );
 }
+
+const c = StyleSheet.create({
+  h1: { fontSize: 27, fontWeight: "800", color: ui.ink, marginTop: 4 },
+  sub: { fontSize: 16, color: ui.muted, marginTop: 4, marginBottom: 18 },
+  drop: {
+    minHeight: 240,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: ui.ink,
+    backgroundColor: ui.lemon,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    padding: 20,
+  },
+  dropIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center" },
+  dropTitle: { fontSize: 19, fontWeight: "800", color: ui.ink },
+  dropHint: { fontSize: 16, lineHeight: 22, color: ui.lemonInk, textAlign: "center" },
+  head: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 4, marginBottom: 10 },
+  headTitle: { fontSize: 19, fontWeight: "800", color: ui.ink, flexShrink: 1 },
+  headLink: { fontSize: 16, color: ui.muted },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  num: {
+    position: "absolute",
+    left: 5,
+    top: 5,
+    fontSize: 12,
+    color: "#fff",
+    backgroundColor: "rgba(0,0,0,0.55)",
+    borderRadius: 8,
+    overflow: "hidden",
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  addTile: {
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: "#BBBBBB",
+    backgroundColor: ui.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  addText: { fontSize: 15, color: ui.ink, textAlign: "center" },
+  label: { fontSize: 17, fontWeight: "800", color: ui.ink, marginTop: 24, marginBottom: 10 },
+  chip: {
+    height: 42,
+    paddingHorizontal: 16,
+    borderRadius: 21,
+    borderWidth: 1,
+    borderColor: ui.line,
+    backgroundColor: ui.surface,
+    justifyContent: "center",
+  },
+  chipOn: { backgroundColor: ui.lemon, borderColor: ui.ink, borderWidth: 1.5 },
+  chipText: { fontSize: 16, color: ui.ink },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    minHeight: 56,
+    marginTop: 14,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: ui.surface,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  rowText: { fontSize: 16, color: ui.muted, flexShrink: 1 },
+  rowAction: { fontSize: 16, fontWeight: "700", color: ui.ink },
+  bar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 30,
+    backgroundColor: ui.bg,
+    borderTopWidth: 1,
+    borderTopColor: ui.line,
+  },
+  btn: { minHeight: 56, borderRadius: 16, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center" },
+  btnOff: { backgroundColor: "#D6D6D6" },
+  btnText: { fontSize: 18, fontWeight: "800", color: "#fff" },
+  saveOnly: { fontSize: 16, color: "#555", textAlign: "center", textDecorationLine: "underline", marginTop: 10 },
+});
