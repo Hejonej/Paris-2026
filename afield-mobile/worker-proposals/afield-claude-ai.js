@@ -1,6 +1,7 @@
 // Afield — Claude-built AI Worker (separate from the ChatGPT-built travel-ai Worker).
 // Deploy as its own Worker, e.g. "afield-claude-ai". Secrets: OPENAI_API_KEY, GOOGLE_MAPS_API_KEY (for /routes).
 // Optional plain-text variable: EXTRACT_MODEL (default below).
+// Deploy without a Mac: push a commit with [deploy-worker] (.github/workflows/deploy-worker.yml).
 // Routes: GET /health, POST /extract-places (screenshot / screen-recording place candidates),
 //         POST /extract-flights (flight booking screenshot → flight legs),
 //         POST /extract-products (쇼핑템 screenshots → products to review),
