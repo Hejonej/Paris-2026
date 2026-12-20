@@ -313,13 +313,17 @@ async function mount(h) {
       React.createElement(
         TripProvider,
         null,
-        React.createElement(Watch),
         React.createElement(
-          "CandidateScreen",
+          h.load("src/inboxStore.tsx").InboxProvider,
           null,
-          React.createElement(Candidate),
+          React.createElement(Watch),
+          React.createElement(
+            "CandidateScreen",
+            null,
+            React.createElement(Candidate),
+          ),
+          React.createElement("DetailScreen", null, React.createElement(Detail)),
         ),
-        React.createElement("DetailScreen", null, React.createElement(Detail)),
       ),
     );
   });
