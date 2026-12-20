@@ -145,6 +145,7 @@ export function LiveRow({
   boxes,
   label,
   onDelete,
+  onErase,
   onSwiping,
   children,
 }: {
@@ -160,6 +161,8 @@ export function LiveRow({
   boxes: React.MutableRefObject<Record<string, Box>>;
   label: string;
   onDelete: () => void;
+  /** Delete for good (duplicates): the red button next to 가고 싶은 곳으로. */
+  onErase?: () => void;
   onSwiping: (active: boolean) => void;
   children: React.ReactNode;
 }) {
@@ -239,7 +242,7 @@ export function LiveRow({
           : null),
       }}
     >
-      <SwipeRow onRemove={onDelete} label="가고 싶은 곳으로" color={ui.blue} accessibilityLabel={label} onSwiping={onSwiping}>
+      <SwipeRow onRemove={onDelete} label="가고 싶은 곳으로" color={ui.blue} extraLabel={onErase ? "삭제" : undefined} onExtra={onErase} accessibilityLabel={label} onSwiping={onSwiping}>
         <View style={{ flex: 1 }}>{children}</View>
       </SwipeRow>
     </Animated.View>

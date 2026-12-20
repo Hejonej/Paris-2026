@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, Pressable, Image, Alert } from "react-native";
+import { View, Text, Pressable, Image, Alert, ScrollView, StyleSheet } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { TaskRow } from "../../../../taskRow";
 import { Page, H, P, Label, Action, Field, s } from "../../../../ui";
 import { Sheet } from "../../../../sheet";
 import { useTripParams } from "../../../../route";
 import { useTrips } from "../../../../store";
 import { dateLabel } from "../../../../data";
+import { localToday } from "../../../../planner";
 import type { JournalEntry } from "../../../../data";
 import { chooseTripPhoto } from "../../../../tripPhoto";
 import { ui } from "../../../../theme";
@@ -34,18 +37,29 @@ export default function Journal() {
     (a, b) =>
       b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
   );
+  // One day at a time (today first): a flat list of the whole trip buried new or changed stops.
+  const today = localToday();
   const locations =
     trip?.days
       .flatMap((day) =>
         day.items
           .filter((e) => !e.anchorKey || !!e.location)
           .map((entry) => ({ date: day.date, entry })),
-      )
-      .sort(
-        (a, b) =>
-          Number(!!b.entry.visitedOn) - Number(!!a.entry.visitedOn) ||
-          b.date.localeCompare(a.date),
       ) || [];
+  const placeDays = [...new Set(locations.map((x) => x.date))];
+  const defaultDay =
+    placeDays.find((d) => d === today) ||
+    [...placeDays].reverse().find((d) => d < today && locations.some((x) => x.date === d && x.entry.visitedOn)) ||
+    [...placeDays].reverse().find((d) => d < today) ||
+    placeDays[0] ||
+    "";
+  const [pickDate, setPickDate] = useState("");
+  const shownDay = pickDate || defaultDay;
+  const dayLocations = locations.filter((x) => x.date === shownDay);
+  const recordedIds = new Set((trip?.journal || []).map((r) => r.date + r.entryId));
+  const unrecordedToday = locations.filter(
+    (x) => x.date === today && x.entry.visitedOn && !recordedIds.has(x.date + x.entry.id),
+  );
   function start(record?: JournalEntry) {
     photoSession.current++;
     saving.current = false;
@@ -54,6 +68,7 @@ export default function Journal() {
     setPhotoUri(record?.photoUri || "");
     setDate(record?.date || "");
     setEntryId(record?.entryId || "");
+    setPickDate(record?.date || "");
     setError("");
     setConfirmDelete(false);
     setOpen(true);
@@ -140,82 +155,59 @@ export default function Journal() {
         tone="primary"
         onPress={() => start()}
       />
+      {!!unrecordedToday.length && (
+        <View style={{ marginTop: 12 }}>
+          <TaskRow
+            icon="camera-outline"
+            text={`오늘 다녀온 곳 ${unrecordedToday.length}곳`}
+            action="남기기"
+            onPress={() => {
+              start();
+              setPickDate(today);
+            }}
+          />
+        </View>
+      )}
       {!records.length && (
-        <View
-          style={{
-            paddingVertical: 40,
-            borderBottomWidth: 1,
-            borderColor: ui.line,
-          }}
-        >
+        <View style={{ paddingVertical: 40 }}>
           <Text style={s.title}>아직 기록이 없어요</Text>
-          <P>
-            일정에서 방문한 곳을 선택해 남겨 주세요. 기록을 써도 일정이
-            이동하거나 완료 처리되지는 않아요.
-          </P>
+          <P>다녀온 곳에 사진 한 장, 짧은 기억을 남겨 보세요.</P>
         </View>
       )}
       {records.map((record, index) => (
-        <View
-          key={record.id}
-          style={{
-            paddingTop: 24,
-            paddingBottom: 20,
-            borderBottomWidth: 1,
-            borderColor: ui.line,
-          }}
-        >
+        <View key={record.id}>
           {(index === 0 || records[index - 1].date !== record.date) && (
-            <Label>{dateLabel(record.date)}</Label>
+            <Text style={js.dayTitle}>{dateLabel(record.date)}</Text>
           )}
-          <View
-            style={{ flexDirection: "row", gap: 14, alignItems: "flex-start" }}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${record.placeName} 기록 수정`}
+            onPress={() => start(record)}
+            style={js.row}
           >
-            {!!record.photoUri && (
+            {record.photoUri ? (
               <Image
                 source={{ uri: record.photoUri }}
                 accessibilityLabel={`${record.placeName} 기록 사진`}
-                style={{
-                  width: 96,
-                  height: 120,
-                  borderRadius: 8,
-                  backgroundColor: ui.line,
-                }}
+                style={js.thumb}
               />
+            ) : (
+              <View style={[js.thumb, { alignItems: "center", justifyContent: "center", backgroundColor: ui.lemon }]}>
+                <Ionicons name="footsteps-outline" size={24} color={ui.ink} />
+              </View>
             )}
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text
-                style={{
-                  fontSize: 17,
-                  lineHeight: 25,
-                  fontWeight: "600",
-                  color: ui.ink,
-                }}
-              >
+              <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 24, fontWeight: "700", color: ui.ink }}>
                 {record.placeName}
               </Text>
               {!!record.note && (
-                <Text
-                  style={{
-                    fontSize: 16,
-                    lineHeight: 24,
-                    color: ui.muted,
-                    marginTop: 8,
-                  }}
-                >
+                <Text numberOfLines={2} style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 4 }}>
                   {record.note}
                 </Text>
               )}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${record.placeName} 기록 수정`}
-                onPress={() => start(record)}
-                style={{ minHeight: 44, justifyContent: "center" }}
-              >
-                <Text style={{ fontSize: 16, color: ui.blue }}>기록 수정</Text>
-              </Pressable>
             </View>
-          </View>
+            <Ionicons name="chevron-forward" size={18} color={ui.muted} />
+          </Pressable>
         </View>
       ))}
       <Sheet
@@ -252,47 +244,51 @@ export default function Journal() {
                 연결해요.
               </P>
             )}
-            {locations.map(({ entry, date: d }) => (
-              <Pressable
-                key={d + entry.id}
-                accessibilityRole="radio"
-                accessibilityState={{
-                  checked: entryId === entry.id && date === d,
-                }}
-                onPress={() => {
-                  setEntryId(entry.id);
-                  setDate(d);
-                  setError("");
-                }}
-                style={{
-                  minHeight: 52,
-                  paddingVertical: 12,
-                  borderBottomWidth: 1,
-                  borderColor: ui.line,
-                  flexDirection: "row",
-                  gap: 10,
-                  alignItems: "center",
-                }}
-              >
-                <Text
-                  style={{
-                    color:
-                      entryId === entry.id && date === d ? ui.blue : ui.muted,
-                  }}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+              {(trip?.days || []).map((d) => (
+                <Pressable
+                  key={d.date}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: d.date === shownDay }}
+                  onPress={() => setPickDate(d.date)}
+                  style={[js.dayChip, d.date === shownDay && { backgroundColor: ui.lemon, borderColor: ui.ink }]}
                 >
-                  {entryId === entry.id && date === d ? "●" : "○"}
-                </Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 16, color: ui.ink }}>
-                    {entry.visitedOn ? "✓ " : ""}
+                  <Text style={{ fontSize: 16, fontWeight: d.date === shownDay ? "800" : "600", color: ui.ink }}>
+                    {d.date === today ? "오늘" : `${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8))}`}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            {!!locations.length && !dayLocations.length && (
+              <P>이 날은 일정에 장소가 없어요.</P>
+            )}
+            {dayLocations.map(({ entry, date: d }) => {
+              const on = entryId === entry.id && date === d;
+              return (
+                <Pressable
+                  key={d + entry.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: on }}
+                  onPress={() => {
+                    setEntryId(entry.id);
+                    setDate(d);
+                    setError("");
+                  }}
+                  style={[js.pick, on && { backgroundColor: ui.lemon, borderColor: ui.ink }]}
+                >
+                  <Ionicons
+                    name={on ? "radio-button-on" : "radio-button-off"}
+                    size={20}
+                    color={on ? ui.ink : ui.muted}
+                  />
+                  <Text style={{ flex: 1, fontSize: 16, fontWeight: on ? "700" : "500", color: ui.ink }} numberOfLines={1}>
                     {entry.name}
                   </Text>
-                  <Text style={{ fontSize: 16, color: ui.muted, marginTop: 4 }}>
-                    {dateLabel(d)}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
+                  {!!entry.visitedOn && <Ionicons name="checkmark-circle" size={18} color={ui.ink} />}
+                  {recordedIds.has(d + entry.id) && <Text style={{ fontSize: 16, color: ui.muted }}>기록 있음</Text>}
+                </Pressable>
+              );
+            })}
           </>
         )}
         <View style={{ marginTop: 20 }}>
@@ -392,3 +388,34 @@ export default function Journal() {
     </Page>
   );
 }
+
+const js = StyleSheet.create({
+  dayTitle: { fontSize: 20, fontWeight: "800", color: ui.ink, marginTop: 24, marginBottom: 8 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    padding: 12,
+    marginBottom: 8,
+    borderRadius: 16,
+    backgroundColor: ui.surface,
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  thumb: { width: 64, height: 64, borderRadius: 12, backgroundColor: ui.line },
+  dayChip: { minHeight: 40, paddingHorizontal: 14, justifyContent: "center", borderRadius: 20, borderWidth: 1.5, borderColor: ui.line, backgroundColor: ui.surface },
+  pick: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 12,
+    marginTop: 8,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: ui.line,
+  },
+});

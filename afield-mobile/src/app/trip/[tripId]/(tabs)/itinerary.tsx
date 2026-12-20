@@ -1,7 +1,8 @@
 import { dayVisits, visitEligible } from "../../../../visits";
 import { Sheet } from "../../../../sheet";
 import { LiveRow, useLiveReorder } from "../../../../liveReorder";
-import { moveItem, reorderedDays } from "../../../../dayReorder";
+import { moveItem, nearestOrder, pinnedTime, reorderedDays } from "../../../../dayReorder";
+import { locatePlaces } from "../../../../liveRoutes";
 import { QuickAdd } from "../../../../quickAddUI";
 import { ChatBox } from "../../../../planChatUI";
 import { askItineraryChat } from "../../../../itineraryChat";
@@ -11,7 +12,6 @@ import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
 import { rememberVisit } from "../../../../footprints";
 import { localToday } from "../../../../planner";
-import { pinnedTime } from "../../../../dayReorder";
 import { whenLabel, whenLabels } from "../../../../timeOfDay";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
@@ -80,6 +80,9 @@ export default function Itinerary() {
   const [editNotice, setEditNotice] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Quick 가까운 순 sort (no AI): pick stops, then reorder by straight-line distance.
+  const [sortPick, setSortPick] = useState<Set<string> | null>(null);
+  const [sortBusy, setSortBusy] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
@@ -158,9 +161,9 @@ export default function Itinerary() {
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
-  function saveDays(days: Day[], message: string) {
+  function saveDays(days: Day[], message: string, sendBack = true) {
     if (!trip) return;
-    const r = applyChatDays(trip.id, days, editSnapshot(trip), removedStops(trip.days, days));
+    const r = applyChatDays(trip.id, days, editSnapshot(trip), sendBack ? removedStops(trip.days, days) : undefined);
     if (!r.ok) return setError(r.message);
     setError("");
     editHaptic();
@@ -211,6 +214,41 @@ export default function Itinerary() {
           : `${placeText(item.name)}, 가고 싶은 곳으로 돌려보냈어요.`,
       ),
     );
+  }
+  // 삭제: gone for good (duplicates), not sent back to 가고 싶은 곳.
+  function eraseEntry(item: Entry) {
+    if (!trip || !day) return;
+    confirmPinned(item, "일정에서 삭제할까요", () =>
+      saveDays(
+        trip.days.map((d) =>
+          d.date === day.date ? { ...d, items: d.items.filter((e) => e.id !== item.id) } : d,
+        ),
+        `${placeText(item.name)} 삭제했어요.`,
+        false,
+      ),
+    );
+  }
+  const sortable = (e: Entry) => !!trip && !!day && !pinnedTime(trip, day.date, e) && !!entryLocation(e);
+  function startSort() {
+    if (!day) return;
+    editHaptic();
+    setSortPick(new Set(day.items.filter((e) => sortable(e) && !e.visitedOn && !e.anchorKey).map((e) => e.id)));
+  }
+  async function runSort() {
+    if (!trip || !day || !sortPick) return;
+    setSortBusy(true);
+    try {
+      const queries = day.items.map((e) => entryLocation(e)?.query || "").filter(Boolean);
+      const coords = await locatePlaces(queries);
+      const order = nearestOrder(trip, day.date, day.items, sortPick, (e) => coords.get(entryLocation(e)?.query || ""));
+      if (order.every((e, i) => e.id === day.items[i].id)) setToast("이미 가까운 순이에요.");
+      else saveDays(reorderedDays(trip, day.date, order), "가까운 순으로 정렬했어요.", false);
+      setSortPick(null);
+    } catch {
+      setError("위치를 불러오지 못했어요. 잠시 뒤 다시 해 주세요.");
+    } finally {
+      setSortBusy(false);
+    }
   }
   const isToday = day?.date === localToday();
   const nextUp = isToday ? visibleItems.find((e) => !e.visitedOn) : undefined;
@@ -433,6 +471,18 @@ export default function Itinerary() {
                     : ""}
                 </Text>
               </View>
+              {day.items.filter(sortable).length >= 2 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="가까운 순으로 빠르게 정렬"
+                  accessibilityState={{ selected: !!sortPick }}
+                  onPress={() => (sortPick ? setSortPick(null) : startSort())}
+                  style={[styles.sortChip, sortPick && { backgroundColor: ui.lemon, borderColor: ui.ink }]}
+                >
+                  <Ionicons name="swap-vertical" size={16} color={ui.ink} />
+                  <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>가까운 순</Text>
+                </Pressable>
+              )}
             </View>
             {!!visits?.places.length && (
               <View
@@ -729,6 +779,7 @@ export default function Itinerary() {
                 {...live.rowProps(item.id)}
                 label={placeText(item.name)}
                 onDelete={() => deleteEntry(item)}
+                onErase={() => eraseEntry(item)}
                 onSwiping={live.setSwiping}
               >
                 <View style={styles.entry}>
@@ -743,7 +794,15 @@ export default function Itinerary() {
                         accessibilityState={{
                           checked: item.visitedOn === day.date,
                         }}
-                        onPress={() => !live.pressBlocked() && toggleVisit(item)}
+                        onPress={() => {
+                          if (live.pressBlocked()) return;
+                          if (!sortPick) return toggleVisit(item);
+                          if (!sortable(item)) return;
+                          const next = new Set(sortPick);
+                          if (next.has(item.id)) next.delete(item.id);
+                          else next.add(item.id);
+                          setSortPick(next);
+                        }}
                         style={{
                           width: 44,
                           height: 44,
@@ -751,11 +810,19 @@ export default function Itinerary() {
                           justifyContent: "center",
                         }}
                       >
-                        <StopMarker
-                          visited={!!item.visitedOn}
-                          kind={kind}
-                          number={stopNumber}
-                        />
+                        {sortPick ? (
+                          <Ionicons
+                            name={!sortable(item) ? "lock-closed-outline" : sortPick.has(item.id) ? "checkbox" : "square-outline"}
+                            size={24}
+                            color={sortable(item) ? ui.ink : ui.muted}
+                          />
+                        ) : (
+                          <StopMarker
+                            visited={!!item.visitedOn}
+                            kind={kind}
+                            number={stopNumber}
+                          />
+                        )}
                       </Pressable>
                     )}
                   </View>
@@ -1420,7 +1487,25 @@ export default function Itinerary() {
       )}
       <View style={{ height: 72 }} />
     </Page>
-    {!!trip?.days.length && (
+    {!!trip?.days.length && !!sortPick && (
+      <View style={styles.bottomBar}>
+        <Pressable accessibilityRole="button" onPress={() => setSortPick(null)} style={[styles.chatBar, { flex: 0, paddingHorizontal: 18 }]}>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>취소</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: sortPick.size < 2 || sortBusy }}
+          disabled={sortPick.size < 2 || sortBusy}
+          onPress={runSort}
+          style={[styles.chatBar, { backgroundColor: ui.ink, borderColor: ui.ink, justifyContent: "center", opacity: sortPick.size < 2 ? 0.4 : 1 }]}
+        >
+          <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>
+            {sortBusy ? "정렬하는 중…" : `고른 ${sortPick.size}곳 가까운 순으로`}
+          </Text>
+        </Pressable>
+      </View>
+    )}
+    {!!trip?.days.length && !sortPick && (
       <View style={styles.bottomBar}>
         {!!day && (
           <Pressable
@@ -1548,6 +1633,17 @@ const styles = StyleSheet.create({
     borderBottomColor: ui.line,
   },
   menuText: { fontSize: 16, color: ui.ink, flex: 1 },
+  sortChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: ui.line,
+    backgroundColor: ui.surface,
+  },
   menuGroup: { fontSize: 16, fontWeight: "700", color: ui.muted, marginTop: 12, marginBottom: 2 },
   footRow: {
     flexDirection: "row",

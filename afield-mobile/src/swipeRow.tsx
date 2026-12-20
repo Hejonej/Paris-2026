@@ -14,6 +14,9 @@ export function SwipeRow({
   onSwiping,
   editing = false,
   color = ui.danger,
+  extraLabel,
+  onExtra,
+  extraColor = ui.danger,
 }: {
   children: React.ReactNode;
   onRemove: () => void;
@@ -25,7 +28,13 @@ export function SwipeRow({
   editing?: boolean;
   // Background of the revealed action (red for removing, blue for "send back").
   color?: string;
+  // Optional second button left of the main one (e.g. 삭제 next to 가고 싶은 곳으로). A full swipe
+  // still does the main action.
+  extraLabel?: string;
+  onExtra?: () => void;
+  extraColor?: string;
 }) {
+  const reveal = extraLabel ? REVEAL * 2 : REVEAL;
   const x = useRef(new Animated.Value(0)).current;
   const open = useRef(false);
   const wiggle = useRef(new Animated.Value(0)).current;
@@ -50,14 +59,20 @@ export function SwipeRow({
     return () => loop.stop();
   }, [editing]);
   // Latest callbacks: the pan responder is created once and must not call a stale closure.
-  const latest = useRef({ onRemove, onSwiping });
-  latest.current = { onRemove, onSwiping };
+  const latest = useRef({ onRemove, onSwiping, onExtra, reveal });
+  latest.current = { onRemove, onSwiping, onExtra, reveal };
   const width = useRef(360);
   const settle = (to: number, done?: () => void) =>
     Animated.timing(x, { toValue: to, duration: 160, useNativeDriver: true }).start(() => done?.());
   const remove = () =>
     settle(-width.current, () => {
       latest.current.onRemove();
+      x.setValue(0);
+      open.current = false;
+    });
+  const extra = () =>
+    settle(-width.current, () => {
+      latest.current.onExtra?.();
       x.setValue(0);
       open.current = false;
     });
@@ -74,22 +89,23 @@ export function SwipeRow({
       // Once a row is being swiped, keep it: don't hand the gesture to the scrolling list mid-drag.
       onPanResponderTerminationRequest: () => false,
       onShouldBlockNativeResponder: () => true,
-      onPanResponderMove: (_e, g) => x.setValue(Math.min(0, g.dx + (open.current ? -REVEAL : 0))),
+      onPanResponderMove: (_e, g) => x.setValue(Math.min(0, g.dx + (open.current ? -latest.current.reveal : 0))),
       onPanResponderRelease: (_e, g) => {
         end();
         if (open.current && Math.abs(g.dx) < 6) {
           open.current = false;
           return settle(0);
         }
-        const at = g.dx + (open.current ? -REVEAL : 0);
-        // A long drag, or a fast flick past the button, removes; a short or slow one just reveals.
-        if (at < -width.current * 0.5 || (at < -REVEAL && g.vx < -1.2)) return remove();
-        open.current = at < -REVEAL / 2 || (at < -16 && g.vx < -0.4);
-        settle(open.current ? -REVEAL : 0);
+        const R = latest.current.reveal;
+        const at = g.dx + (open.current ? -R : 0);
+        // A long drag, or a fast flick past the buttons, does the main action; a short or slow one just reveals.
+        if (at < -Math.max(width.current * 0.6, R + 40) || (at < -R && g.vx < -1.2)) return remove();
+        open.current = at < -R / 2 || (at < -16 && g.vx < -0.4);
+        settle(open.current ? -R : 0);
       },
       onPanResponderTerminate: () => {
         end();
-        settle(open.current ? -REVEAL : 0);
+        settle(open.current ? -latest.current.reveal : 0);
       },
     }),
   ).current;
@@ -100,7 +116,17 @@ export function SwipeRow({
       onAccessibilityAction={(e) => e.nativeEvent.actionName === "remove" && onRemove()}
       style={{ overflow: "hidden" }}
     >
-      <View style={{ position: "absolute", top: 0, bottom: 0, right: 0, left: 0, backgroundColor: color, alignItems: "flex-end", justifyContent: "center" }}>
+      <View style={{ position: "absolute", top: 0, bottom: 0, right: 0, left: 0, backgroundColor: color, flexDirection: "row", justifyContent: "flex-end" }}>
+        {!!extraLabel && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${accessibilityLabel} ${extraLabel}`}
+            onPress={extra}
+            style={{ width: REVEAL, height: "100%", alignItems: "center", justifyContent: "center", backgroundColor: extraColor }}
+          >
+            <Text style={{ color: "#fff", fontSize: 15, fontWeight: "700" }}>{extraLabel}</Text>
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${accessibilityLabel} ${label}`}

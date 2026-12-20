@@ -130,3 +130,46 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
   next.splice(Math.max(0, Math.min(next.length, to)), 0, item);
   return next;
 }
+
+/**
+ * Quick "가까운 순" sort, no AI: the picked stops are re-ordered by nearest neighbour (straight-line
+ * distance), starting from the stop just before the first picked one. Stops that weren't picked, and
+ * flights/reservations, stay in their places; picked stops without coordinates keep their order at the end.
+ */
+export function nearestOrder(
+  trip: Trip,
+  date: string,
+  items: Entry[],
+  picked: Set<string>,
+  where: (entry: Entry) => { lat: number; lng: number } | undefined,
+): Entry[] {
+  const movable = (e: Entry) => picked.has(e.id) && !pinnedTime(trip, date, e);
+  const slots = items.map((e, i) => (movable(e) ? i : -1)).filter((i) => i >= 0);
+  if (slots.length < 2) return items;
+  const pool = slots.map((i) => items[i]);
+  const located = pool.filter((e) => where(e));
+  const unlocated = pool.filter((e) => !where(e));
+  const dist = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+    const rad = (n: number) => (n * Math.PI) / 180;
+    const q =
+      Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+      Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+    return 2 * Math.asin(Math.sqrt(q));
+  };
+  let here = items.slice(0, slots[0]).reverse().map(where).find(Boolean);
+  const ordered: Entry[] = [];
+  const left = [...located];
+  if (!here && left.length) here = where(left[0]);
+  while (left.length) {
+    let best = 0;
+    for (let i = 1; i < left.length; i++)
+      if (dist(here!, where(left[i])!) < dist(here!, where(left[best])!)) best = i;
+    const [next] = left.splice(best, 1);
+    ordered.push(next);
+    here = where(next);
+  }
+  const fill = [...ordered, ...unlocated];
+  const out = [...items];
+  slots.forEach((slot, k) => (out[slot] = fill[k]));
+  return out;
+}
