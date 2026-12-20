@@ -22,6 +22,8 @@ export type Entry = {
   tag?: ActivityTag;
   customTag?: string;
   location?: EntryLocation;
+  /** Part of the day the traveler set by hand (e.g. dinner was really 저녁); wins over the clock. */
+  part?: string;
 };
 export type Day = {
   date: string;

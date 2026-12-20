@@ -12,7 +12,7 @@ import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
 import { rememberVisit } from "../../../../footprints";
 import { localToday } from "../../../../planner";
-import { whenLabel, whenLabels } from "../../../../timeOfDay";
+import { PARTS, exactTime, whenLabel, whenLabels } from "../../../../timeOfDay";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
 import { routeMode, timedFlights } from "../../../../planner";
@@ -80,6 +80,8 @@ export default function Itinerary() {
   const [editNotice, setEditNotice] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Fix the 아침/점심/오후/저녁/밤 label by hand (order and times stay).
+  const [partFor, setPartFor] = useState<Entry | null>(null);
   // Quick 가까운 순 sort (no AI): pick stops, then reorder by straight-line distance.
   const [sortPick, setSortPick] = useState<Set<string> | null>(null);
   const [sortBusy, setSortBusy] = useState(false);
@@ -784,9 +786,18 @@ export default function Itinerary() {
               >
                 <View style={styles.entry}>
                   <View style={{ width: 44, alignItems: "center" }}>
-                    <Text style={[styles.time, { width: undefined }]}>
-                      {whens[index]}
-                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${placeText(item.name)} 때 바꾸기${whens[index] ? `, 지금 ${whens[index]}` : ""}`}
+                      disabled={!trip || exactTime(trip, day.date, item) || !!sortPick}
+                      onPress={() => !live.pressBlocked() && setPartFor(item)}
+                      hitSlop={6}
+                      style={{ minHeight: 22, minWidth: 44, alignItems: "center" }}
+                    >
+                      <Text style={[styles.time, { width: undefined }]}>
+                        {whens[index]}
+                      </Text>
+                    </Pressable>
                     {!!trip && (
                       <Pressable
                         accessibilityRole="checkbox"
@@ -1432,6 +1443,38 @@ export default function Itinerary() {
             }}
             onUndo={() => undoManualEdit(trip.id).ok}
           />
+        </Sheet>
+      )}
+      {!!trip && !!day && (
+        <Sheet visible={!!partFor} title={partFor ? `${placeText(partFor.name)} · 언제였나요?` : ""} onClose={() => setPartFor(null)}>
+          {[...PARTS, ""].map((p) => {
+            const on = (partFor?.part || "") === p;
+            return (
+              <Pressable
+                key={p || "auto"}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+                onPress={() => {
+                  const it = partFor;
+                  setPartFor(null);
+                  if (!it) return;
+                  saveDays(
+                    trip.days.map((d) =>
+                      d.date === day.date
+                        ? { ...d, items: d.items.map((e) => (e.id === it.id ? { ...e, part: p || undefined } : e)) }
+                        : d,
+                    ),
+                    p ? `${placeText(it.name)}을 ${p}으로 표시했어요.` : "시각에 맞춰 다시 표시해요.",
+                    false,
+                  );
+                }}
+                style={[styles.menuRow, on && { backgroundColor: ui.lemon }]}
+              >
+                <Text style={[styles.menuText, on && { fontWeight: "800" }]}>{p || "시각에 맞춰 자동"}</Text>
+                {on && <Ionicons name="checkmark" size={20} color={ui.ink} />}
+              </Pressable>
+            );
+          })}
         </Sheet>
       )}
       {!!trip && (

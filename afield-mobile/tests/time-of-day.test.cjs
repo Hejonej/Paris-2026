@@ -63,3 +63,15 @@ test("a shared post goes to the trip whose city it names, upcoming trips first",
   assert.equal(suggestTrip(trips, "2026-12-19", "Best brunch in Sydney 🇦🇺"), "aus");
   assert.equal(suggestTrip(trips, "2026-12-19", "도쿄 맛집"), "");
 });
+
+test("a part set by hand wins, and an earlier stop can't show the same or a later part", () => {
+  const items = [
+    { id: "a", time: "14:00", name: "a" },
+    { id: "b", time: "18:30", name: "lululemon" },
+    { id: "c", time: "19:40", name: "chemist" },
+    { id: "d", time: "22:55", name: "Palazzo Salato", part: "저녁" },
+  ];
+  assert.deepEqual(t.dayParts(items), ["점심", "오후", "오후", "저녁"]);
+  assert.deepEqual(t.whenLabels(undefined, "2026-12-20", items), ["점심", "오후", "", "저녁"]);
+  assert.equal(t.whenLabel(undefined, "2026-12-20", items[3]), "저녁");
+});

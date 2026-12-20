@@ -100,6 +100,7 @@ export function buildItineraryChatRequest(
         kind: kindOf(trip, d.date, e),
         visited: e.visitedOn ? true : undefined,
         must: e.must ? true : undefined,
+        part: e.part || undefined,
       })),
     }));
   const places = savedPlaces(trip)
@@ -127,6 +128,7 @@ export function buildItineraryChatRequest(
     "ADD|YYYY-MM-DD|HH:MM|minutes|placeId  (add a saved place)",
     "ADDNEW|YYYY-MM-DD|HH:MM|minutes|place name|full street address  (add a real place found with web search)",
     "DROP|entryId  (remove a stop)",
+    "PART|entryId|아침/점심/오후/저녁/밤  (change ONLY the part-of-day label the app shows next to a stop, e.g. dinner was really 저녁; order and times stay. The app shows 아침/점심/오후/저녁/밤, never clock times, so use this whenever the traveler asks to move or fix such a label)",
     "FLIGHT|<flight number>-dep or FLIGHT|<flight number>-arr  (put a REGISTERED flight from trip.flights on the itinerary: its departure or arrival step, at its own date and time)",
     "ORDER|YYYY-MM-DD|entryId,entryId,...|startHH:MM|endHH:MM  (put these stops of that day in exactly this order; with start and end, spread them evenly between those times; without, they reuse their current time slots in the new order)",
     "THE TRAVELER IS THE SOURCE OF TRUTH about where they already went: when they tell you the order or times they actually visited, record exactly that (ORDER for the sequence, SET for any time they state; ORDER first, then SET). Never refuse, never 'protect' a visited stop from being re-ordered, and never apply opening hours, rest slots or overlap rules to visited stops. Stops not yet visited that sit between or before visited ones today should move after the last visited stop (or later).",
@@ -231,7 +233,7 @@ const timeIn = (text: string) => {
 export function rescueOps(trip: Trip, data: unknown, message = "") {
   const list = (data as { suggestions?: unknown })?.suggestions;
   const ops: { action: string; reason: string }[] = [];
-  const hasCommand = /(SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER)\s*\|/i;
+  const hasCommand = /(SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART)\s*\|/i;
   const items = trip.days.flatMap((d) => d.items.map((e) => ({ date: d.date, e })));
   const named = (text: string) => {
     const t = squash(text);
@@ -430,6 +432,19 @@ export function applyItineraryChat(
     }
     if (op === "NOTE") {
       notes.push(cut(f.join("|"), 300));
+      continue;
+    }
+    if (op === "PART") {
+      const at = locate(f[0] || "");
+      const part = (f[1] || "").trim();
+      if (!at || !["아침", "점심", "오후", "저녁", "밤"].includes(part)) {
+        skipped.push(action);
+        continue;
+      }
+      days = days.map((d) =>
+        d.date === at.date ? { ...d, items: d.items.map((e) => (e.id === at.entry.id ? { ...e, part } : e)) } : d,
+      );
+      changes.push(`${at.entry.name}을 ${part}으로 표시`);
       continue;
     }
     if (op === "SET") {

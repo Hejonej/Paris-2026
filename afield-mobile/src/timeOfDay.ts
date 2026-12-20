@@ -23,19 +23,42 @@ export function exactTime(trip: Trip | undefined, date: string, entry: Entry): b
 }
 
 /** What to show in the time column: the clock for fixed stops, otherwise the part of the day. */
+export const PARTS = ["아침", "점심", "오후", "저녁", "밤"] as const;
 export function whenLabel(trip: Trip | undefined, date: string, entry: Entry): string {
-  return exactTime(trip, date, entry) ? entry.time : partOfDay(entry.time);
+  return exactTime(trip, date, entry) ? entry.time : entry.part || partOfDay(entry.time);
+}
+
+/**
+ * Parts of the day for a day's stops. A part the traveler set by hand wins, and stops before it
+ * can't show a later part: if dinner (저녁) was set on a later stop, an earlier one reads 오후.
+ */
+export function dayParts(items: Entry[]): string[] {
+  const parts = items.map((e) => e.part || partOfDay(e.time));
+  let cap = Infinity;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const rank = PARTS.indexOf(parts[i] as (typeof PARTS)[number]);
+    if (items[i].part) {
+      cap = Math.min(cap, rank);
+      continue;
+    }
+    if (rank >= 0 && rank > cap) parts[i] = PARTS[cap];
+    else if (rank >= 0 && rank === cap && cap > 0 && i < items.length - 1 && items.slice(i + 1).some((e) => e.part === PARTS[cap]))
+      parts[i] = PARTS[cap - 1];
+    if (rank >= 0) cap = Math.min(cap, PARTS.indexOf(parts[i] as (typeof PARTS)[number]));
+  }
+  return parts;
 }
 
 /** Same as whenLabel, but a part of the day is shown only where it changes from the stop before. */
 export function whenLabels(trip: Trip | undefined, date: string, items: Entry[]): string[] {
   let last = "";
-  return items.map((e) => {
+  const parts = dayParts(items);
+  return items.map((e, i) => {
     if (exactTime(trip, date, e)) {
       last = partOfDay(e.time);
       return e.time;
     }
-    const part = partOfDay(e.time);
+    const part = parts[i];
     const show = part !== last ? part : "";
     last = part;
     return show;

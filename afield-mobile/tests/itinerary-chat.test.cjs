@@ -320,3 +320,18 @@ test("after a change the chat offers to re-sequence the rest of the day, and doe
   assert.equal(["p4", "p2", "p3"].map((id) => d.find((e) => e.id === id).time).join(","), "11:00,13:00,15:00");
   assert.ok(!yes.offer, "no second offer after a reflow");
 });
+
+test("PART moves only the shown part of the day; a claimed change with no command is not passed off as done", () => {
+  const t = trip();
+  const id = t.days[0].items[0].id;
+  const before = t.days[0].items.map((e) => e.id + e.time).join();
+  const r = chat.applyItineraryChat(t, { suggestions: [
+    { action: `PART|${id}|저녁` },
+    { action: "REPLY|저녁으로 표시했어요." },
+  ] }, "2027-02-02");
+  assert.equal(r.days[0].items[0].part, "저녁");
+  assert.equal(r.days[0].items.map((e) => e.id + e.time).join(), before);
+  const fake = chat.applyItineraryChat(t, { suggestions: [{ action: "REPLY|저녁 식사를 Palazzo Salato로 표시했어요." }] }, "2027-02-02");
+  assert.equal(fake.changes.length, 0);
+  assert.match(fake.reply, /반영되지 않았어요/);
+});
