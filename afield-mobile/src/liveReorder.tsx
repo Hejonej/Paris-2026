@@ -248,3 +248,33 @@ export function LiveRow({
     </Animated.View>
   );
 }
+
+/** A row that can't be dragged (a meal slot) but takes part in the list: it is measured and makes room. */
+export function StaticRow({
+  id,
+  shift,
+  boxes,
+  children,
+}: {
+  id: string;
+  shift: number;
+  boxes: React.MutableRefObject<Record<string, Box>>;
+  children: React.ReactNode;
+}) {
+  const offset = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (shift) Animated.timing(offset, { toValue: shift, duration: 140, useNativeDriver: true }).start();
+    else offset.setValue(0);
+  }, [shift]);
+  return (
+    <Animated.View
+      onLayout={(e) => {
+        const { y, height } = e.nativeEvent.layout;
+        boxes.current[id] = { y, h: height };
+      }}
+      style={{ transform: [{ translateY: offset }] }}
+    >
+      {children}
+    </Animated.View>
+  );
+}

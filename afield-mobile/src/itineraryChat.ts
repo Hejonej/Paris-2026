@@ -5,7 +5,8 @@ import type { Trip, Day, Entry } from "./data";
 import { partOfDay } from "./timeOfDay";
 import { minutes, localToday } from "./planner";
 import { tripPlaces } from "./data";
-import { inferActivity } from "./activities";
+import { entryActivity, inferActivity } from "./activities";
+import { dayMeals, isMeal, withMeals, type Meal } from "./mealSlots";
 import { lockReason } from "./manualEditing";
 import { reservedMinutes } from "./visitTiming";
 import { cut, finalReply, onlyProse, postChat, suggestionsOf, type ChatTurn } from "./planChat";
@@ -100,9 +101,15 @@ export function buildItineraryChatRequest(
         kind: kindOf(trip, d.date, e),
         visited: e.visitedOn ? true : undefined,
         must: e.must ? true : undefined,
-        part: e.part || undefined,
+        meal: undefined as string | undefined,
       })),
-    }));
+      skippedMeals: d.skipMeals?.length ? d.skipMeals : undefined,
+    }))
+    .map((d) => {
+      const day = trip.days.find((x) => x.date === d.date)!;
+      const meals = dayMeals(day, day.items, (e) => entryActivity(e, trip));
+      return { ...d, items: d.items.map((i) => ({ ...i, meal: meals[i.entryId] })) };
+    });
   const places = savedPlaces(trip)
     .filter((p) => !used.has(p.id))
     .slice(0, 260)
@@ -128,7 +135,8 @@ export function buildItineraryChatRequest(
     "ADD|YYYY-MM-DD|HH:MM|minutes|placeId  (add a saved place)",
     "ADDNEW|YYYY-MM-DD|HH:MM|minutes|place name|full street address  (add a real place found with web search)",
     "DROP|entryId  (remove a stop)",
-    "PART|entryId|아침/점심/오후/저녁/밤  (change ONLY the part-of-day label the app shows next to a stop, e.g. dinner was really 저녁; order and times stay. The app shows 아침/점심/오후/저녁/밤, never clock times, so use this whenever the traveler asks to move or fix such a label)",
+    "MEAL|entryId|아침/점심/저녁/없음  (each day has 아침 · 점심 · 저녁 meal slots; this puts the stop in that slot, or 없음 takes it out. Only one stop per meal; order and times stay. Stops between slots read 오전 · 오후 · 밤 by themselves. Use this whenever the traveler asks which stop is breakfast/lunch/dinner or to move a 저녁 label)",
+    "SKIP|date|아침/점심/저녁|on/off  (mark a meal as skipped that day, e.g. no breakfast; off opens it again)",
     "FLIGHT|<flight number>-dep or FLIGHT|<flight number>-arr  (put a REGISTERED flight from trip.flights on the itinerary: its departure or arrival step, at its own date and time)",
     "ORDER|YYYY-MM-DD|entryId,entryId,...|startHH:MM|endHH:MM  (put these stops of that day in exactly this order; with start and end, spread them evenly between those times; without, they reuse their current time slots in the new order)",
     "THE TRAVELER IS THE SOURCE OF TRUTH about where they already went: when they tell you the order or times they actually visited, record exactly that (ORDER for the sequence, SET for any time they state; ORDER first, then SET). Never refuse, never 'protect' a visited stop from being re-ordered, and never apply opening hours, rest slots or overlap rules to visited stops. Stops not yet visited that sit between or before visited ones today should move after the last visited stop (or later).",
@@ -233,7 +241,7 @@ const timeIn = (text: string) => {
 export function rescueOps(trip: Trip, data: unknown, message = "") {
   const list = (data as { suggestions?: unknown })?.suggestions;
   const ops: { action: string; reason: string }[] = [];
-  const hasCommand = /(SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART)\s*\|/i;
+  const hasCommand = /(SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART|MEAL|SKIP)\s*\|/i;
   const items = trip.days.flatMap((d) => d.items.map((e) => ({ date: d.date, e })));
   const named = (text: string) => {
     const t = squash(text);
@@ -434,17 +442,39 @@ export function applyItineraryChat(
       notes.push(cut(f.join("|"), 300));
       continue;
     }
-    if (op === "PART") {
+    if (op === "PART" || op === "MEAL") {
       const at = locate(f[0] || "");
-      const part = (f[1] || "").trim();
-      if (!at || !["아침", "점심", "오후", "저녁", "밤"].includes(part)) {
+      const raw = (f[1] || "").trim();
+      const meal: Meal | null = isMeal(raw) ? raw : /^(없음|none|off)$/i.test(raw) && op === "MEAL" ? null : (undefined as never);
+      if (!at || meal === undefined) {
         skipped.push(action);
         continue;
       }
+      days = days.map((d) => {
+        if (d.date !== at.date) return d;
+        const meals = dayMeals(d, d.items, (e) => entryActivity(e, trip));
+        const next: Record<string, Meal> = {};
+        for (const [k, v] of Object.entries(meals)) if (k !== at.entry.id && v !== meal) next[k] = v;
+        if (meal) next[at.entry.id] = meal;
+        return withMeals(d, d.items, next, (d.skipMeals || []).filter((m) => m !== meal));
+      });
+      changes.push(meal ? `${at.entry.name}을 ${meal}으로` : `${at.entry.name}을 끼니에서 뺌`);
+      continue;
+    }
+    if (op === "SKIP") {
+      const [date, raw, onOff] = f.map((v) => (v || "").trim());
+      const day = days.find((d) => d.date === date);
+      if (!day || !isMeal(raw)) {
+        skipped.push(action);
+        continue;
+      }
+      const off = /^(off|no|false|열기)$/i.test(onOff || "");
+      const skip = (day.skipMeals || []).filter((m) => m !== raw);
+      if (!off) skip.push(raw);
       days = days.map((d) =>
-        d.date === at.date ? { ...d, items: d.items.map((e) => (e.id === at.entry.id ? { ...e, part } : e)) } : d,
+        d.date === date ? withMeals(d, d.items, dayMeals(d, d.items, (e) => entryActivity(e, trip)), skip) : d,
       );
-      changes.push(`${at.entry.name}을 ${part}으로 표시`);
+      changes.push(off ? `${label(date, "")} ${raw} 칸 다시 열기`.trim() : `${raw} 건너뛰기`);
       continue;
     }
     if (op === "SET") {

@@ -1,6 +1,7 @@
 import { dayVisits, visitEligible } from "../../../../visits";
 import { Sheet } from "../../../../sheet";
-import { LiveRow, useLiveReorder } from "../../../../liveReorder";
+import { LiveRow, StaticRow, useLiveReorder } from "../../../../liveReorder";
+import { MEALS, type Meal, type Token, dayMeals, dayTokens, dropToken, slotId, stretchLabels, tokenId, withMeals } from "../../../../mealSlots";
 import { moveItem, nearestOrder, pinnedTime, reorderedDays } from "../../../../dayReorder";
 import { locatePlaces } from "../../../../liveRoutes";
 import { QuickAdd } from "../../../../quickAddUI";
@@ -12,7 +13,7 @@ import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
 import { rememberVisit } from "../../../../footprints";
 import { localToday } from "../../../../planner";
-import { PARTS, exactTime, whenLabel, whenLabels } from "../../../../timeOfDay";
+import { exactTime, whenLabel } from "../../../../timeOfDay";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
 import { routeMode, timedFlights } from "../../../../planner";
@@ -81,7 +82,8 @@ export default function Itinerary() {
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // Fix the 아침/점심/오후/저녁/밤 label by hand (order and times stay).
-  const [partFor, setPartFor] = useState<Entry | null>(null);
+  const [mealFor, setMealFor] = useState<Entry | null>(null);
+  const [slotFor, setSlotFor] = useState<Meal | null>(null);
   // Quick 가까운 순 sort (no AI): pick stops, then reorder by straight-line distance.
   const [sortPick, setSortPick] = useState<Set<string> | null>(null);
   const [sortBusy, setSortBusy] = useState(false);
@@ -185,23 +187,122 @@ export default function Itinerary() {
     toastTimer.current = setTimeout(() => setToast(""), 7000);
   }
   const visibleItems = day?.items.filter((e) => e.id !== arrivalEntry?.id) || [];
+  // Meal slots (아침 · 점심 · 저녁): a stop dropped under an empty slot becomes that meal.
+  const mealKind = (e: Entry) => (trip && flightStep(e, trip) ? ("flight" as const) : entryActivity(e, trip));
+  const meals = day ? dayMeals(day, visibleItems, mealKind) : {};
+  const tokens: Token[] = day ? dayTokens(visibleItems, meals, day.skipMeals) : [];
+  const stretch = stretchLabels(tokens);
+  function withArrival(order: Entry[]) {
+    if (!day || !arrivalEntry) return order;
+    const at = day.items.findIndex((e) => e.id === arrivalEntry.id);
+    return at >= 0 ? [...order.slice(0, at), arrivalEntry, ...order.slice(at)] : order;
+  }
+  function saveMeals(order: Entry[], next: Record<string, Meal>, message: string, skip?: string[]) {
+    if (!trip || !day) return;
+    const sameOrder = order.every((e, i) => e.id === visibleItems[i]?.id);
+    const days = sameOrder ? trip.days : reorderedDays(trip, day.date, withArrival(order));
+    saveDays(
+      days.map((d) => (d.date === day.date ? withMeals(d, d.items, next, skip) : d)),
+      message,
+      false,
+    );
+  }
+  function dropAt(id: string, to: number) {
+    if (!trip || !day) return;
+    const r = dropToken(tokens, id, to);
+    const item = visibleItems.find((e) => e.id === id);
+    if (!r || !item) return;
+    const meal = r.meals[id];
+    confirmPinned(item, "옮길까요", () =>
+      saveMeals(
+        r.order,
+        r.meals,
+        meal && meal !== meals[id] ? `${placeText(item.name)}을 ${meal}으로 넣었어요.` : "순서를 바꾸고 시간을 다시 맞췄어요.",
+      ),
+    );
+  }
   const live = useLiveReorder({
-    ids: visibleItems.map((e) => e.id),
+    ids: tokens.map(tokenId),
     scroll: pageScroll,
     scrollY: pageOffset,
     onDrop: (id, to) => {
-      if (!trip || !day) return;
-      const from = visibleItems.findIndex((e) => e.id === id);
-      if (from < 0 || from === to) return;
-      const moved = moveItem(visibleItems, from, to);
-      const at = arrivalEntry ? day.items.findIndex((e) => e.id === arrivalEntry.id) : -1;
-      const order = at >= 0 ? [...moved.slice(0, at), arrivalEntry!, ...moved.slice(at)] : moved;
-      const item = visibleItems[from];
-      confirmPinned(item, "옮길까요", () =>
-        saveDays(reorderedDays(trip, day.date, order), "순서를 바꾸고 시간을 다시 맞췄어요."),
-      );
+      if (id.startsWith("slot:")) return;
+      dropAt(id, to);
     },
   });
+  /** Put a stop into an empty slot, as if it were dragged right under it. */
+  function fillSlot(meal: Meal, id: string) {
+    const from = tokens.findIndex((t) => tokenId(t) === id);
+    const at = tokens.findIndex((t) => tokenId(t) === slotId(meal));
+    if (from < 0 || at < 0) return;
+    dropAt(id, (from < at ? at - 1 : at) + 1);
+  }
+  function setMeal(item: Entry, meal: Meal | null) {
+    const next: Record<string, Meal> = {};
+    for (const [k, v] of Object.entries(meals)) if (k !== item.id && v !== meal) next[k] = v;
+    if (meal) next[item.id] = meal;
+    saveMeals(
+      visibleItems,
+      next,
+      meal ? `${placeText(item.name)}을 ${meal}으로 정했어요.` : `${placeText(item.name)}을 끼니에서 뺐어요.`,
+      (day?.skipMeals || []).filter((m) => m !== meal),
+    );
+  }
+  function toggleSkip(meal: Meal) {
+    if (!day) return;
+    const skip = day.skipMeals || [];
+    const on = skip.includes(meal);
+    saveMeals(visibleItems, meals, on ? `${meal} 칸을 다시 열었어요.` : `${meal}은 건너뛸게요.`, on ? skip.filter((m) => m !== meal) : [...skip, meal]);
+  }
+  function renderSlot(t: Extract<Token, { type: "slot" }>) {
+    const id = slotId(t.meal);
+    const props = live.rowProps(id);
+    return (
+      <StaticRow key={id} id={id} shift={props.shift} boxes={props.boxes}>
+        {t.skipped ? (
+          <View style={styles.slotSkipped}>
+            <Text style={styles.slotSkippedText}>{t.meal} · 건너뜀</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${t.meal} 칸 다시 열기`}
+              onPress={() => toggleSkip(t.meal)}
+              hitSlop={8}
+            >
+              <Text style={styles.slotSkippedText}>되돌리기</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.slot}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${t.meal} 칸에 넣을 장소 고르기`}
+              disabled={!!sortPick}
+              onPress={() => !live.pressBlocked() && setSlotFor(t.meal)}
+              style={styles.slotBody}
+            >
+              <Ionicons name="restaurant-outline" size={20} color={ui.ink} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.slotTitle}>{t.meal}</Text>
+                <Text style={styles.slotHint}>장소를 끌어오거나 눌러서 고르기</Text>
+              </View>
+            </Pressable>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityLabel={`${t.meal} 건너뛰기`}
+              accessibilityState={{ checked: false }}
+              disabled={!!sortPick}
+              onPress={() => toggleSkip(t.meal)}
+              hitSlop={6}
+              style={styles.slotSkip}
+            >
+              <Ionicons name="square-outline" size={20} color={ui.ink} />
+              <Text style={styles.slotSkipText}>Skip</Text>
+            </Pressable>
+          </View>
+        )}
+      </StaticRow>
+    );
+  }
   // Flights and reservations have a fixed clock time: ask once before moving or removing them.
   function confirmPinned(item: Entry, verb: string, go: () => void) {
     if (!trip || !day || !pinnedTime(trip, day.date, item)) return go();
@@ -266,7 +367,6 @@ export default function Itinerary() {
   const isToday = day?.date === localToday();
   const nextUp = isToday ? visibleItems.find((e) => !e.visitedOn) : undefined;
   // Clock time only for bookings, flights and check-in/out; otherwise 아침 · 점심 · 오후 · 저녁.
-  const whens = day ? whenLabels(trip, day.date, day.items) : [];
   const nextLocation = nextUp ? entryLocation(nextUp) : undefined;
   const firstStop = locatedStops[0]?.location;
   const lastStop = locatedStops[locatedStops.length - 1]?.location;
@@ -786,9 +886,15 @@ export default function Itinerary() {
               nextStop &&
               !sameStart &&
               directionsUrl(stop.entry, nextStop.entry, mode);
+            const before: Token[] = [];
+            for (let k = tokens.findIndex((t) => tokenId(t) === item.id) - 1; k >= 0 && tokens[k].type === "slot"; k--)
+              before.unshift(tokens[k]);
+            const when = trip && exactTime(trip, day.date, item) ? item.time : stretch[item.id] || "";
+            const mealHere = meals[item.id];
             return (
+              <React.Fragment key={item.id}>
+              {before.map((t) => t.type === "slot" && renderSlot(t))}
               <LiveRow
-                key={item.id}
                 {...live.rowProps(item.id)}
                 label={placeText(item.name)}
                 onDelete={() => deleteEntry(item)}
@@ -799,15 +905,19 @@ export default function Itinerary() {
                   <View style={{ width: 44, alignItems: "center" }}>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`${placeText(item.name)} 때 바꾸기${whens[index] ? `, 지금 ${whens[index]}` : ""}`}
-                      disabled={!trip || exactTime(trip, day.date, item) || !!sortPick}
-                      onPress={() => !live.pressBlocked() && setPartFor(item)}
+                      accessibilityLabel={`${placeText(item.name)} 끼니 정하기${mealHere ? `, 지금 ${mealHere}` : ""}`}
+                      disabled={!trip || !!sortPick}
+                      onPress={() => !live.pressBlocked() && setMealFor(item)}
                       hitSlop={6}
                       style={{ minHeight: 22, minWidth: 44, alignItems: "center" }}
                     >
-                      <Text style={[styles.time, { width: undefined }]}>
-                        {whens[index]}
-                      </Text>
+                      {mealHere ? (
+                        <View style={styles.mealTag}>
+                          <Text style={styles.mealTagText}>{mealHere}</Text>
+                        </View>
+                      ) : (
+                        <Text style={[styles.time, { width: undefined }]}>{when}</Text>
+                      )}
                     </Pressable>
                     {!!trip && (
                       <Pressable
@@ -1326,8 +1436,14 @@ export default function Itinerary() {
                   </View>
                 )}
               </LiveRow>
+              </React.Fragment>
             );
           })}
+          {(() => {
+            const tail: Token[] = [];
+            for (let k = tokens.length - 1; k >= 0 && tokens[k].type === "slot"; k--) tail.unshift(tokens[k]);
+            return tail.map((t) => t.type === "slot" && renderSlot(t));
+          })()}
           {base?.destination &&
             lastStop &&
             base.destination.query.trim().toLowerCase() !==
@@ -1457,35 +1573,50 @@ export default function Itinerary() {
         </Sheet>
       )}
       {!!trip && !!day && (
-        <Sheet visible={!!partFor} title={partFor ? `${placeText(partFor.name)} · 언제였나요?` : ""} onClose={() => setPartFor(null)}>
-          {[...PARTS, ""].map((p) => {
-            const on = (partFor?.part || "") === p;
+        <Sheet visible={!!mealFor} title={mealFor ? `${placeText(mealFor.name)} · 끼니` : ""} onClose={() => setMealFor(null)}>
+          {[...MEALS, null].map((m) => {
+            const on = (mealFor ? meals[mealFor.id] || null : null) === m;
             return (
               <Pressable
-                key={p || "auto"}
+                key={m || "none"}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: on }}
                 onPress={() => {
-                  const it = partFor;
-                  setPartFor(null);
-                  if (!it) return;
-                  saveDays(
-                    trip.days.map((d) =>
-                      d.date === day.date
-                        ? { ...d, items: d.items.map((e) => (e.id === it.id ? { ...e, part: p || undefined } : e)) }
-                        : d,
-                    ),
-                    p ? `${placeText(it.name)}을 ${p}으로 표시했어요.` : "시각에 맞춰 다시 표시해요.",
-                    false,
-                  );
+                  const it = mealFor;
+                  setMealFor(null);
+                  if (it && !on) setMeal(it, m);
                 }}
                 style={[styles.menuRow, on && { backgroundColor: ui.lemon }]}
               >
-                <Text style={[styles.menuText, on && { fontWeight: "800" }]}>{p || "시각에 맞춰 자동"}</Text>
+                <Text style={[styles.menuText, on && { fontWeight: "800" }]}>{m || "끼니 아님"}</Text>
                 {on && <Ionicons name="checkmark" size={20} color={ui.ink} />}
               </Pressable>
             );
           })}
+        </Sheet>
+      )}
+      {!!trip && !!day && (
+        <Sheet visible={!!slotFor} title={slotFor ? `${slotFor}에 넣을 장소` : ""} onClose={() => setSlotFor(null)}>
+          {visibleItems
+            .filter((e) => {
+              const k = mealKind(e);
+              return k !== "flight" && k !== "stay" && k !== "transport";
+            })
+            .map((e) => (
+              <Pressable
+                key={e.id}
+                accessibilityRole="button"
+                onPress={() => {
+                  const m = slotFor;
+                  setSlotFor(null);
+                  if (m) fillSlot(m, e.id);
+                }}
+                style={styles.menuRow}
+              >
+                <Text style={styles.menuText} numberOfLines={1}>{placeText(e.name)}</Text>
+                {!!meals[e.id] && <Text style={styles.slotHint}>지금 {meals[e.id]}</Text>}
+              </Pressable>
+            ))}
         </Sheet>
       )}
       {!!trip && (
@@ -1699,6 +1830,50 @@ const styles = StyleSheet.create({
     backgroundColor: ui.surface,
   },
   menuGroup: { fontSize: 16, fontWeight: "700", color: ui.muted, marginTop: 12, marginBottom: 2 },
+  mealTag: {
+    marginTop: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: ui.lemon,
+    borderWidth: 1.5,
+    borderColor: ui.ink,
+  },
+  mealTagText: { color: ui.ink, fontSize: 16, fontWeight: "800" },
+  slot: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginVertical: 6,
+    marginLeft: 44,
+    paddingLeft: 14,
+    paddingRight: 10,
+    minHeight: 58,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: ui.ink,
+    backgroundColor: ui.lemon,
+  },
+  slotBody: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
+  slotTitle: { color: ui.ink, fontSize: 17, fontWeight: "800" },
+  slotHint: { color: ui.muted, fontSize: 16, marginTop: 1 },
+  slotSkip: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44, paddingHorizontal: 4 },
+  slotSkipText: { color: ui.ink, fontSize: 16, fontWeight: "700" },
+  slotSkipped: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginLeft: 44,
+    marginVertical: 4,
+    paddingHorizontal: 14,
+    minHeight: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: ui.line,
+  },
+  slotSkippedText: { color: ui.muted, fontSize: 16, fontWeight: "600" },
   footRow: {
     flexDirection: "row",
     alignItems: "center",
