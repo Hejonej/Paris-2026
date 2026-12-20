@@ -281,3 +281,13 @@ export function addProducts(
       : "이미 쇼핑 리스트에 있는 것들이에요.",
   };
 }
+
+// Things to buy at one place: linked by the post reader (`place`) or typed as the shop (`where`).
+// Items of another trip stay out; items with no trip show everywhere that place is.
+export function placeShopping(list: ShoppingItem[], placeName: string, tripId?: string) {
+  const k = key(placeName);
+  if (k.length < 2) return [];
+  return list.filter(
+    (s) => (key(s.place || "") === k || key(s.where) === k) && (!s.tripId || !tripId || s.tripId === tripId),
+  );
+}

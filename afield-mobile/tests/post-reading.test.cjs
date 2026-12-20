@@ -108,3 +108,15 @@ test("older inbox without tips/reading still loads; bad tips are rejected; backu
   assert.equal(m.inbox.tips.length, 1);
   assert.equal(m.added, 1);
 });
+
+test("placeShopping finds items linked to a place, by link or typed shop, within the trip", () => {
+  const shop = load("src/shopping.ts");
+  let s = inbox.emptyInbox();
+  s = shop.addShopping(s, { name: "티 틴", brand: "T2", place: "Queen Victoria Market", where: "Queen Victoria Market", tripId: "mel" }, now).state;
+  s = shop.addShopping(s, { name: "꿀", where: "queen victoria market" }, now).state;
+  s = shop.addShopping(s, { name: "다른 여행 것", place: "Queen Victoria Market", tripId: "sha" }, now).state;
+  s = shop.addShopping(s, { name: "팀탐", where: "Coles" }, now).state;
+  const found = shop.placeShopping(s.shopping, "Queen Victoria Market", "mel").map((x) => x.name).sort();
+  assert.deepEqual(plain(found), ["꿀", "티 틴"]);
+  assert.deepEqual(plain(shop.placeShopping(s.shopping, "", "mel")), []);
+});

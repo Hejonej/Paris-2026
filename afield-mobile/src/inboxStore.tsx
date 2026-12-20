@@ -260,6 +260,10 @@ export function InboxProvider({ children }: { children: React.ReactNode }) {
   };
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
+// For pieces that also render outside the provider (tests mount single screens): null, never a throw.
+export function useOptionalInbox() {
+  return useContext(Context);
+}
 export function useInbox() {
   const v = useContext(Context);
   if (!v) throw Error("InboxProvider missing");

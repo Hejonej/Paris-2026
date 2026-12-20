@@ -55,6 +55,8 @@ import {
   travelModes,
 } from "../../../../routing";
 import { ui } from "../../../../theme";
+import { useInbox } from "../../../../inboxStore";
+import { placeShopping, shoppingList } from "../../../../shopping";
 export default function Itinerary() {
   const { tripId, date, updatedEntry, addedPlace, planApplied, manualEdited } =
     useTripParams();
@@ -67,6 +69,7 @@ export default function Itinerary() {
     setVisit,
     applyChatDays,
   } = useTrips();
+  const inbox = useInbox();
   const trip = trips.find((t) => t.id === tripId);
   const japanTransit =
     /japan|일본|日本|東京|tokyo|도쿄|osaka|오사카|kyoto|교토|fukuoka|후쿠오카|sapporo|삿포로|nagoya|나고야|yokohama|요코하마/i.test(
@@ -1067,6 +1070,25 @@ export default function Itinerary() {
                         }}
                       />
                     </View>
+                    {(() => {
+                      const buy = placeShopping(shoppingList(inbox.state), item.name, tripId).filter((x) => !x.boughtAt).length;
+                      if (!buy) return null;
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${placeText(item.name)}에서 살 것 ${buy}개`}
+                          onPress={() =>
+                            location?.placeId
+                              ? router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: location.placeId, date: day.date } })
+                              : router.push({ pathname: "/inbox", params: { tab: "shopping", trip: tripId } })
+                          }
+                          style={styles.buyChip}
+                        >
+                          <Ionicons name="bag-handle-outline" size={15} color={ui.ink} />
+                          <Text style={{ fontSize: 15, fontWeight: "700", color: ui.ink }}>살 것 {buy}</Text>
+                        </Pressable>
+                      );
+                    })()}
                     {!!item.visitedOn && (
                       <Pressable
                         accessibilityRole="button"
@@ -1958,6 +1980,19 @@ const styles = StyleSheet.create({
     paddingLeft: 14,
   },
   title: { fontSize: 18, fontWeight: "700", color: ui.ink },
+  buyChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    alignSelf: "flex-start",
+    minHeight: 32,
+    paddingHorizontal: 10,
+    marginBottom: 4,
+    borderRadius: 99,
+    backgroundColor: ui.lemon,
+    borderWidth: 1.5,
+    borderColor: ui.ink,
+  },
   description: { fontSize: 16, color: ui.muted, lineHeight: 22, marginTop: 3 },
   location: { fontSize: 16, lineHeight: 22, color: ui.accent, marginTop: 5 },
   actions: {
