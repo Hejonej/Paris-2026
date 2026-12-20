@@ -25,6 +25,7 @@ export default function CaptureImport() {
   const [pasted, setPasted] = useState("");
   const [showPaste, setShowPaste] = useState(false);
   const [busy, setBusy] = useState("");
+  const [step, setStep] = useState<{ done: number; total: number; found: string[] } | null>(null);
   const [error, setError] = useState("");
   const locked = useRef(false);
   const errorText = (e: unknown, fallback: string) =>
@@ -71,10 +72,11 @@ export default function CaptureImport() {
     let message = saved.message;
     if (extract && post.capture?.media.length) {
       setBusy("화면 글자 읽는 중");
-      const result = await extractCapture(trip, post, applyCaptureExtraction, setBusy);
+      const result = await extractCapture(trip, post, applyCaptureExtraction, setBusy, setStep);
       message = result.message;
     }
     setBusy("");
+    setStep(null);
     locked.current = false;
     router.replace({
       pathname: "/trip/[tripId]/inspiration/[postId]",
@@ -107,7 +109,16 @@ export default function CaptureImport() {
           </>
         ) : (
           <>
-            <View style={c.head}>
+            {!!step && (
+              <View style={c.prog}>
+                <Text style={c.progTitle}>화면 글자 읽는 중 · {step.done}/{step.total}</Text>
+                <Text style={c.progSub}>다 읽으면 찾은 곳을 확인하는 화면으로 넘어가요</Text>
+                <View style={c.track}>
+                  <View style={[c.fill, { width: `${Math.round((step.done / Math.max(1, step.total)) * 100)}%` }]} />
+                </View>
+              </View>
+            )}
+            {!step && <View style={c.head}>
               <Text style={c.headTitle}>
                 {picked!.kind === "screen_recording"
                   ? `화면 녹화 ${Math.round((picked!.videoDurationMs || 0) / 1000)}초 · 장면 ${count}장`
@@ -116,7 +127,7 @@ export default function CaptureImport() {
               <Pressable accessibilityRole="button" onPress={() => setPicked(undefined)} disabled={!!busy} hitSlop={8}>
                 <Text style={c.headLink}>모두 지우기</Text>
               </Pressable>
-            </View>
+            </View>}
             <View style={c.grid}>
               {picked!.media.map((m, i) => (
                 <View key={m.id} style={tile}>
@@ -126,9 +137,16 @@ export default function CaptureImport() {
                     style={{ width: "100%", height: "100%", borderRadius: 10, backgroundColor: ui.line }}
                   />
                   <Text style={c.num}>{i + 1}</Text>
+                  {!!step && i < step.done && (
+                    <View style={c.read}>
+                      <Ionicons name="checkmark" size={26} color={ui.ink} />
+                    </View>
+                  )}
+                  {!!step && i >= step.done && i < step.done + 4 && <View style={c.reading} />}
+                  {!!step && i >= step.done + 4 && <View style={c.waiting} />}
                 </View>
               ))}
-              <Pressable
+              {!step && <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="다시 고르기"
                 disabled={!!busy}
@@ -137,10 +155,24 @@ export default function CaptureImport() {
               >
                 <Ionicons name="images-outline" size={24} color={ui.ink} />
                 <Text style={c.addText}>다시 고르기</Text>
-              </Pressable>
+              </Pressable>}
             </View>
+            {!!step && (
+              <>
+                <Text style={c.label}>지금까지 찾은 곳 {step.found.length}</Text>
+                {step.found.map((name) => (
+                  <View key={name} style={c.found}>
+                    <View style={c.foundDot}>
+                      <Ionicons name="checkmark" size={16} color={ui.ink} />
+                    </View>
+                    <Text style={c.foundText} numberOfLines={2}>{name}</Text>
+                  </View>
+                ))}
+              </>
+            )}
           </>
         )}
+        {!step && <>
         <Text style={c.label}>어디서 봤나요</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
           {platforms.map((p) => {
@@ -205,6 +237,7 @@ export default function CaptureImport() {
             />
           </View>
         )}
+        </>}
         {!!error && (
           <Text accessibilityRole="alert" style={{ color: ui.danger, fontSize: 16, marginVertical: 10 }}>
             {error}
@@ -330,5 +363,50 @@ const c = StyleSheet.create({
   btn: { minHeight: 56, borderRadius: 16, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center" },
   btnOff: { backgroundColor: "#D6D6D6" },
   btnText: { fontSize: 18, fontWeight: "800", color: "#fff" },
+  prog: {
+    backgroundColor: ui.surface,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 14,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  progTitle: { fontSize: 18, fontWeight: "800", color: ui.ink },
+  progSub: { fontSize: 16, color: ui.muted, marginTop: 4 },
+  track: { height: 8, borderRadius: 4, backgroundColor: "#EEEEEE", marginTop: 12, overflow: "hidden" },
+  fill: { height: "100%", backgroundColor: ui.ink },
+  read: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 10,
+    backgroundColor: "rgba(254,249,220,0.6)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  reading: { ...StyleSheet.absoluteFillObject, borderRadius: 10, borderWidth: 3, borderColor: ui.ink },
+  waiting: { ...StyleSheet.absoluteFillObject, borderRadius: 10, backgroundColor: "rgba(250,250,250,0.55)" },
+  found: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: ui.surface,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 8,
+  },
+  foundDot: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: ui.lemon,
+    borderWidth: 1.5,
+    borderColor: ui.ink,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  foundText: { flex: 1, fontSize: 16, fontWeight: "700", color: ui.ink },
   saveOnly: { fontSize: 16, color: "#555", textAlign: "center", textDecorationLine: "underline", marginTop: 10 },
 });
