@@ -20,6 +20,8 @@ import { shoppingList } from "../../shopping";
 import { tipList } from "../../postReading";
 import type { ReadProduct, ReadTip } from "../../postReading";
 import { ShoppingRow } from "../../shoppingUI";
+import { suggestSlot } from "../../slotSuggest";
+import { tripPlaces } from "../../data";
 
 // 저장 확인 (12-21 design): one saved post → 장소 · 살 것 · 꿀팁 read in one call, all on one screen,
 // saved with one button to the trip whose city the post names. Wrong rows are unticked or moved with ···.
@@ -42,9 +44,11 @@ export default function InboxItemScreen() {
   // Opened from a trip's capture screen: save to that trip unless the traveler picks another.
   const fromTrip = routeValue(params.tripId);
   const inbox = useInbox();
-  const { trips } = useTrips();
+  const { trips, place: placeOnDay } = useTrips();
   const live = trips.filter((t) => !t.deletedAt);
   const item = inbox.state.items.find((i) => i.id === itemId);
+  // Places just saved to a planned trip: offer an empty spot in the plan for each.
+  const [justSaved, setJustSaved] = useState<{ tripId: string; names: string[] } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // Products and tips the traveler unticked (or moved to places) before saving.
   const [off, setOff] = useState<Set<string>>(new Set());
@@ -118,6 +122,14 @@ export default function InboxItemScreen() {
   const savedTips = tipList(inbox.state).filter((t) => t.sourceItemId === current.id);
   const nextItem = inbox.state.items.find((i) => i.id !== current.id && itemStatus(i) === "to_review");
   const total = chosen.length + keptProducts.length + keptTips.length;
+  const offerTrip = justSaved ? live.find((t) => t.id === justSaved.tripId) : undefined;
+  const offers = offerTrip
+    ? tripPlaces(offerTrip)
+        .filter((p) => justSaved!.names.some((n) => placeKey(n) === placeKey(p.name)))
+        .map((p) => ({ p, offer: suggestSlot(offerTrip, p as any, localToday()) }))
+        .filter((x) => x.offer)
+        .slice(0, 4)
+    : [];
   const nothingFound = !pending.length && !products.length && !tips.length;
   const extraction = current.post.capture?.extraction;
 
@@ -184,6 +196,8 @@ export default function InboxItemScreen() {
       placeMsg = r2.message;
     }
     if (!placesOk) return setMessage(placeMsg);
+    if (chosen.length && targetTrip)
+      setJustSaved({ tripId: targetTrip.id, names: pending.filter((c) => chosen.includes(c.id)).map((c) => c.name) });
     const parts = [
       chosen.length ? `장소 ${chosen.length}` : "",
       r1.products ? `살 것 ${r1.products}` : "",
@@ -363,6 +377,37 @@ export default function InboxItemScreen() {
           </Text>
         )}
 
+        {offers.length > 0 && offerTrip && (
+          <View style={[st.card, { backgroundColor: ui.lemon }]}>
+            <Text style={{ fontSize: 17, fontWeight: "700", color: ui.ink }}>일정 빈 칸에 넣을까요?</Text>
+            {offers.map(({ p, offer }) => (
+              <View key={p.id} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 17, color: ui.ink }}>{p.name}</Text>
+                  <Text style={{ fontSize: 15, color: ui.lemonInk, marginTop: 2 }}>{offer!.label}</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${p.name} ${offer!.label}에 넣기`}
+                  onPress={() => {
+                    const confirmed = !("matchStatus" in p) || p.matchStatus === "confirmed";
+                    if (!confirmed)
+                      return router.push({
+                        pathname: "/trip/[tripId]/place/[placeId]",
+                        params: { tripId: offerTrip.id, placeId: p.id, date: offer!.date, addToDay: "1" },
+                      });
+                    const r = placeOnDay(offerTrip.id, p.id, p.name, offer!.date, offer!.time);
+                    setMessage(r.ok ? `${p.name}, ${offer!.label}에 넣었어요.` : r.message);
+                  }}
+                  style={{ minHeight: 40, paddingHorizontal: 16, justifyContent: "center", borderRadius: 10, backgroundColor: ui.ink }}
+                >
+                  <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>넣기</Text>
+                </Pressable>
+              </View>
+            ))}
+            <Text style={{ fontSize: 15, color: ui.lemonInk, lineHeight: 21 }}>주소 확인이 필요한 곳은 확인 화면으로 가요.</Text>
+          </View>
+        )}
         {(postShopping.length > 0 || savedTips.length > 0) && (
           <View style={st.card}>
             <Text style={{ fontSize: 17, fontWeight: "700", color: ui.ink, marginBottom: 4 }}>이 게시물에서 저장한 것</Text>

@@ -17,6 +17,10 @@ import { ui } from "../../../../theme";
 import { useTripParams } from "../../../../route";
 import { useInbox } from "../../../../inboxStore";
 import { shoppingCounts } from "../../../../shopping";
+import { tipList } from "../../../../postReading";
+import { prepTips } from "../../../../tips";
+import { TipList } from "../../../../tipsUI";
+import { Sheet } from "../../../../sheet";
 export default function Home() {
   const { tripId } = useTripParams();
   const router = useRouter();
@@ -24,6 +28,7 @@ export default function Home() {
   const inbox = useInbox();
   const { setVisit } = useTrips();
   const [route, setRoute] = useState(false);
+  const [prepOpen, setPrepOpen] = useState(false);
   const trip = trips.find((t) => t.id === tripId);
   if (!trip) return <Page><H>여행을 찾을 수 없어요</H><Action title="여행 목록" onPress={() => router.replace("/chapters")} /></Page>;
   const state = tripState(trip);
@@ -64,6 +69,8 @@ export default function Home() {
   if (resumePosts && nextPost) todos.push(<TaskRow key="posts" icon="albums-outline" text={`안 본 게시물 ${review.left.length}`} action="이어서 보기" label={`안 본 게시물 ${review.left.length}개 이어서 보기`} onPress={openNextPost} />);
   if (!past && needsAddress) todos.push(<TaskRow key="addr" icon="location-outline" text={`주소 확인 필요 ${needsAddress}`} action="확인하기" onPress={() => go("candidates")} />);
   if (!past && needsPlan && !trip.planDraft) todos.push(<TaskRow key="plan" icon="sparkles-outline" text={`모은 장소 ${trip.candidates.length}곳으로 일정 만들기`} action="AI 계획" onPress={plan} />);
+  const prep = !past ? prepTips(tipList(inbox.state), trip) : [];
+  if (prep.length) todos.push(<TaskRow key="prep" icon="bulb-outline" text={`출발 전 챙길 것 ${prep.length}`} action="보기" onPress={() => setPrepOpen(true)} />);
   if (!trip.candidates.length) todos.push(<TaskRow key="ig" icon="logo-instagram" text="가고 싶은 장소 모으기" action="가져오기" onPress={() => router.push({ pathname: "/trip/[tripId]/instagram", params: { tripId } })} />);
   const shortcut = (icon: React.ComponentProps<typeof Ionicons>["name"], label: string, detail: string, onPress: () => void, a11y?: string) => (
     <Pressable accessibilityRole="button" accessibilityLabel={a11y || label} onPress={onPress} style={styles.shortcut}>
@@ -138,6 +145,9 @@ export default function Home() {
         {shortcut("bag-handle-outline", "쇼핑", shop.total ? `살 것 ${shop.left}` : "추가하기", openShopping, `쇼핑 리스트 열기, 살 것 ${shop.left}개, 구매완료 ${shop.bought}개`)}
       </View>
     </View>
+    <Sheet visible={prepOpen} title="출발 전 챙길 것" onClose={() => setPrepOpen(false)}>
+      <TipList tips={prep} />
+    </Sheet>
   </Page>;
 }
 const styles = StyleSheet.create({

@@ -10,6 +10,9 @@ import { platformLabel } from "./capture";
 import { shoppingList, sortShopping, placeShopping, MAX_SHOPPING_PHOTOS } from "./shopping";
 import { Ionicons } from "@expo/vector-icons";
 import { tripPlaces } from "./data";
+import { groupShopping, shopKind, SHOP_KINDS } from "./shoppingGroups";
+import type { ShopKind } from "./shoppingGroups";
+import { localToday } from "./planner";
 import type { ShoppingItem, ShoppingInput, ProductDraft } from "./shopping";
 import { pickPhotos, uploadImages } from "./captureMedia";
 import { requestProductExtraction, MAX_PRODUCT_IMAGES } from "./productExtraction";
@@ -247,16 +250,19 @@ export function ShoppingRow({
   expanded,
   onToggle,
   onPress,
+  hidePlace,
 }: {
   item: ShoppingItem;
   tripName?: string;
+  hidePlace?: boolean;
   expanded?: boolean;
   onToggle: () => void;
   onPress?: () => void;
 }) {
   const done = !!item.boughtAt;
-  const placeLink = usePlaceLink(item);
-  const meta = [placeLink ? "" : item.where, tripName, item.sourceUrl ? platformLabel(item.platform) : ""].filter(Boolean).join(" · ");
+  const link = usePlaceLink(item);
+  const placeLink = hidePlace ? null : link;
+  const meta = [link ? "" : item.where, tripName, item.sourceUrl ? platformLabel(item.platform) : ""].filter(Boolean).join(" · ");
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 10 }}>
       <View style={{ paddingTop: 1 }}>
@@ -389,6 +395,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
   const [open, setOpen] = useState("");
   const [message, setMessage] = useState("");
   const [showBought, setShowBought] = useState(true);
+  const [kind, setKind] = useState<ShopKind | "">("");
   const [busy, setBusy] = useState("");
   const [scan, setScan] = useState<{ media: CaptureMedia[]; drafts: ProductDraft[] } | null>(null);
   const [prefill, setPrefill] = useState<string[]>([]);
@@ -418,19 +425,28 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
     }
   }
   const all = shoppingList(inbox.state);
-  const shown = all.filter((s) => (filter === "all" ? true : filter === "none" ? !s.tripId : s.tripId === filter));
+  const inTrip = all.filter((s) => (filter === "all" ? true : filter === "none" ? !s.tripId : s.tripId === filter));
+  const kinds = SHOP_KINDS.filter((k) => inTrip.some((s) => !s.boughtAt && shopKind(s) === k.id));
+  const shown = inTrip.filter((s) => !kind || shopKind(s) === kind);
   const { toBuy, bought } = sortShopping(shown);
+  const sections = groupShopping(
+    toBuy,
+    live,
+    localToday(),
+    live.flatMap((t) => tripPlaces(t).map((p) => p.name)),
+  );
   const tripName = (id?: string) => (id ? live.find((t) => t.id === id)?.name : undefined);
   const tripsWithItems = live.filter((t) => all.some((s) => s.tripId === t.id) || t.id === initialFilter);
   const defaultTrip = filter !== "all" && filter !== "none" ? filter : "";
 
-  const row = (s: ShoppingItem) => {
+  const row = (s: ShoppingItem, grouped = false) => {
     const expanded = open === s.id;
     return (
       <View key={s.id} style={{ borderBottomWidth: 1, borderBottomColor: ui.line }}>
         <ShoppingRow
           item={s}
           tripName={filter === "all" ? tripName(s.tripId) : undefined}
+          hidePlace={grouped}
           expanded={expanded}
           onToggle={() => setMessage(inbox.setBought(s.id, !s.boughtAt).message)}
           onPress={() => setOpen(expanded ? "" : s.id)}
@@ -560,7 +576,35 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
       {!!shown.length && !toBuy.length && (
         <Text style={{ fontSize: 16, color: ui.muted, marginTop: 4 }}>다 샀어요!</Text>
       )}
-      {toBuy.map(row)}
+      {kinds.length > 1 && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+          <Chip label="모든 종류" selected={!kind} onPress={() => setKind("")} />
+          {kinds.map((k) => (
+            <Chip key={k.id} label={k.label} selected={kind === k.id} onPress={() => setKind(kind === k.id ? "" : k.id)} />
+          ))}
+        </View>
+      )}
+      {sections.map((sec) => (
+        <View key={sec.id} style={{ marginTop: 14 }}>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: sec.id === "today" ? ui.lemonInk : ui.muted }}>{sec.title}</Text>
+          {sec.places.map((p) => (
+            <View
+              key={p.name + (p.date || "")}
+              style={{ marginTop: 8, paddingHorizontal: 14, paddingTop: p.name ? 10 : 2, borderRadius: 14, backgroundColor: sec.id === "today" ? ui.lemon : ui.surface }}
+            >
+              {!!p.name && (
+                <Text style={{ fontSize: 17, fontWeight: "700", color: ui.ink }}>
+                  {p.name}
+                  {p.date && sec.id !== "today" ? (
+                    <Text style={{ fontSize: 15, fontWeight: "500", color: ui.muted }}>{`  ${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8, 10))}`}</Text>
+                  ) : null}
+                </Text>
+              )}
+              {p.items.map((x) => row(x, true))}
+            </View>
+          ))}
+        </View>
+      ))}
       {bought.length > 0 && (
         <>
           <Pressable
@@ -573,7 +617,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
               구매완료 · {bought.length} {showBought ? "▾" : "▸"}
             </Text>
           </Pressable>
-          {showBought && bought.map(row)}
+          {showBought && bought.map((x) => row(x))}
         </>
       )}
     </>

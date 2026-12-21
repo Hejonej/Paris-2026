@@ -56,6 +56,7 @@ import {
 } from "../../../../routing";
 import { ui } from "../../../../theme";
 import { useInbox } from "../../../../inboxStore";
+import { DayTips } from "../../../../tipsUI";
 import { placeShopping, shoppingList } from "../../../../shopping";
 export default function Itinerary() {
   const { tripId, date, updatedEntry, addedPlace, planApplied, manualEdited } =
@@ -628,6 +629,7 @@ export default function Itinerary() {
               </View>
             )}
           </View>
+          {!!trip && <DayTips trip={trip} date={day.date} />}
           {!!nextUp && (
             <View style={styles.next} accessibilityLabel={`다음 일정 ${whenLabel(trip, day.date, nextUp)} ${placeText(nextUp.name)}`}>
               <View style={{ flex: 1, minWidth: 0 }}>
