@@ -22,14 +22,14 @@ export function TaskRow({
   // Shown dimmer on the right instead of an action (e.g. "살 것 11").
   detail?: string;
 }) {
-  // A to-do (action given) reads as a button: a tinted tile with a filled pill. A plain link row
+  // A to-do (action given) reads as a button: a white tile with an outlined pill. A plain link row
   // (no action, e.g. 더보기) stays a quiet list line.
   const todo = !!action;
   return (
     <View
       style={
         todo
-          ? { flexDirection: "row", alignItems: "center", minHeight: 56, marginTop: 8, paddingLeft: 14, paddingRight: 8, borderRadius: 12, backgroundColor: ui.blueSoft }
+          ? { flexDirection: "row", alignItems: "center", minHeight: 56, marginTop: 8, paddingLeft: 14, paddingRight: 8, borderRadius: 12, borderWidth: 1, borderColor: ui.line, backgroundColor: ui.surface }
           : { flexDirection: "row", alignItems: "center", minHeight: 52, borderBottomWidth: 1, borderColor: ui.line }
       }
     >
@@ -45,8 +45,8 @@ export function TaskRow({
         </Text>
         {!!detail && <Text style={{ fontSize: 16, color: ui.muted }}>{detail}</Text>}
         {todo ? (
-          <View style={{ minHeight: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: ui.blue, justifyContent: "center" }}>
-            <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>{action}</Text>
+          <View style={{ minHeight: 34, paddingHorizontal: 12, borderRadius: 17, borderWidth: 1, borderColor: ui.line, justifyContent: "center" }}>
+            <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>{action}</Text>
           </View>
         ) : (
           <Ionicons name="chevron-forward" size={16} color={ui.muted} />

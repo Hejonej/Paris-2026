@@ -89,9 +89,9 @@ export function SheetLine({ icon, label, onPress }: { icon: React.ComponentProps
 }
 
 const st = StyleSheet.create({
-  icon: { width: 30, height: 30, borderRadius: 9, backgroundColor: ui.lemon, alignItems: "center", justifyContent: "center" },
+  icon: { width: 30, height: 30, borderRadius: 9, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center" },
   row: { flexDirection: "row", alignItems: "flex-start" },
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: "#8A8A8A", alignItems: "center", justifyContent: "center", marginTop: 1 },
   boxOn: { backgroundColor: ui.ink, borderColor: ui.ink },
-  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: ui.lemon, borderWidth: 1.5, borderColor: ui.ink },
+  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: ui.subtle },
 });

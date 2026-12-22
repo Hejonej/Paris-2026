@@ -367,9 +367,9 @@ function Place() {
       </View>
       {(confirmed || !!hereEntry || !saved || menu.length > 1) && (
         <View style={{ flexDirection: "row", gap: 10, marginBottom: menu.length === 1 ? 10 : 20 }}>
-          {confirmed && <Pressable accessibilityRole="button" accessibilityLabel={`${placeText(info.name)} 길찾기`} onPress={directions} style={[ps.big, { backgroundColor: ui.ink, borderColor: ui.ink }]}>
-            <Ionicons name="navigate" size={18} color="#fff" />
-            <Text style={[ps.bigText, { color: "#fff" }]}>길찾기</Text>
+          {confirmed && <Pressable accessibilityRole="button" accessibilityLabel={`${placeText(info.name)} 길찾기`} onPress={directions} style={ps.big}>
+            <Ionicons name="navigate" size={18} color={ui.ink} />
+            <Text style={ps.bigText}>길찾기</Text>
           </Pressable>}
           {hereEntry && hereDay ? (
             <Pressable
@@ -377,20 +377,20 @@ function Place() {
               accessibilityLabel={`${placeText(info.name)} ${hereEntry.visitedOn ? "완료 취소" : "완료"}`}
               accessibilityState={{ checked: !!hereEntry.visitedOn }}
               onPress={() => setVisit(tripId, hereDay.date, hereEntry.id, !hereEntry.visitedOn)}
-              style={[ps.big, { backgroundColor: ui.lemon, borderColor: ui.ink }]}
+              style={[ps.big, hereEntry.visitedOn ? { backgroundColor: ui.subtle } : ps.primary]}
             >
-              <Ionicons name={hereEntry.visitedOn ? "checkmark-circle" : "checkmark"} size={18} color={ui.ink} />
-              <Text style={ps.bigText}>{hereEntry.visitedOn ? "완료함" : "완료"}</Text>
+              <Ionicons name={hereEntry.visitedOn ? "checkmark-circle" : "checkmark"} size={18} color={hereEntry.visitedOn ? ui.ink : "#fff"} />
+              <Text style={[ps.bigText, !hereEntry.visitedOn && { color: "#fff" }]}>{hereEntry.visitedOn ? "완료함" : "완료"}</Text>
             </Pressable>
           ) : !saved ? (
-            <Pressable accessibilityRole="button" onPress={save} style={[ps.big, { backgroundColor: ui.lemon, borderColor: ui.ink }]}>
-              <Ionicons name="bookmark-outline" size={18} color={ui.ink} />
-              <Text style={ps.bigText}>가고 싶은 곳에 저장</Text>
+            <Pressable accessibilityRole="button" onPress={save} style={[ps.big, ps.primary]}>
+              <Ionicons name="bookmark-outline" size={18} color="#fff" />
+              <Text style={[ps.bigText, { color: "#fff" }]}>가고 싶은 곳에 저장</Text>
             </Pressable>
           ) : !confirmed ? null : (
-            <Pressable accessibilityRole="button" onPress={openAdd} style={[ps.big, { backgroundColor: ui.lemon, borderColor: ui.ink }]}>
-              <Ionicons name="add" size={18} color={ui.ink} />
-              <Text style={ps.bigText}>일정에 추가</Text>
+            <Pressable accessibilityRole="button" onPress={openAdd} style={[ps.big, ps.primary]}>
+              <Ionicons name="add" size={18} color="#fff" />
+              <Text style={[ps.bigText, { color: "#fff" }]}>일정에 추가</Text>
             </Pressable>
           )}
           {menu.length > 1 && <Pressable accessibilityRole="button" accessibilityLabel="더 보기" onPress={() => setMenuOpen(true)} style={[ps.big, { flex: 0, width: 52, paddingHorizontal: 0 }]}>
@@ -735,12 +735,14 @@ function Place() {
                   style={[
                     s.chip,
                     {
-                      backgroundColor: selected === d.date ? ui.ink : ui.subtle,
+                      backgroundColor: selected === d.date ? ui.lemon : ui.subtle,
+                      borderWidth: 1,
+                      borderColor: selected === d.date ? ui.ink : ui.subtle,
                     },
                   ]}
                 >
                   <Text
-                    style={{ color: selected === d.date ? "white" : ui.ink }}
+                    style={{ color: ui.ink, fontWeight: selected === d.date ? "700" : "400" }}
                   >
                     {dateLabel(d.date)}
                   </Text>
@@ -814,15 +816,16 @@ const ps = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 10,
     borderRadius: 14,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: ui.line,
     backgroundColor: ui.surface,
   },
+  primary: { backgroundColor: ui.ink, borderColor: ui.ink },
   bigText: { fontSize: 16, fontWeight: "700", color: ui.ink },
   section: { paddingVertical: 18, borderTopWidth: 1, borderColor: ui.line },
   sectionTitle: { fontSize: 20, fontWeight: "800", color: ui.ink, marginBottom: 10 },
   source: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: ui.subtle, gap: 2 },
   picked: { padding: 16, borderRadius: 14, borderWidth: 1.5, borderColor: ui.ink, backgroundColor: ui.lemon, marginBottom: 18 },
-  notice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 12, backgroundColor: ui.lemon, marginBottom: 14 },
+  notice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 12, backgroundColor: ui.subtle, marginBottom: 14 },
   menuRow: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 14, borderBottomWidth: 1, borderColor: ui.line },
 });

@@ -6,6 +6,7 @@ import type { RouteFact } from "./routeFacts";
 import { liveLeg } from "./liveRoutes";
 import { modeLabels } from "./routing";
 import { ui } from "./theme";
+const distanceText = (m: number) => (m < 1000 ? `${Math.round(m)}m` : `${(m / 1000).toFixed(1)}km`);
 export function RouteTime({
   from,
   to,
@@ -77,19 +78,23 @@ export function RouteTime({
       </View>
     );
   return (
-    <View style={{ gap: 4 }}>
+    <View style={{ gap: 2 }}>
       {fact ? (
         <>
-          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>
-            {modeLabels[mode]} · {formatSeconds(fact.durationSeconds)} ·{" "}
-            {(fact.distanceMeters / 1000).toFixed(2)}km
+          {/* Time first, then distance, then where the number came from. */}
+          <Text style={{ fontSize: 21, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3, color: ui.ink }}>
+            {formatSeconds(fact.durationSeconds)}
           </Text>
-          <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
-            Google Maps · 조회 시점 기준 ·{" "}
+          <Text style={{ fontSize: 16, lineHeight: 22, color: ui.ink }}>
+            {distanceText(fact.distanceMeters)} · {modeLabels[mode]}
+          </Text>
+          <Text style={{ fontSize: 16, lineHeight: 22, color: ui.faint }}>
+            Google Maps 기준 ·{" "}
             {new Date(fact.retrievedAt).toLocaleTimeString("ko-KR", {
-              hour: "2-digit",
+              hour: "numeric",
               minute: "2-digit",
-            })}
+            })}{" "}
+            조회
           </Text>
         </>
       ) : (
@@ -99,7 +104,7 @@ export function RouteTime({
           onPress={() => setRetry((v) => v + 1)}
           style={{ minHeight: 44, justifyContent: "center" }}
         >
-          <Text style={{ fontSize: 16, color: ui.blue, fontWeight: "600" }}>
+          <Text style={{ fontSize: 16, color: ui.muted, fontWeight: "600", textDecorationLine: busy ? "none" : "underline" }}>
             {busy
               ? `${modeLabels[mode]} 시간 불러오는 중…`
               : `${modeLabels[mode]} 시간 다시 불러오기`}

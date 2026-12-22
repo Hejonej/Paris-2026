@@ -36,7 +36,7 @@ export function DayTips({ trip, date }: { trip: Trip; date: string }) {
   const groups = dayTips(tipList(inbox.state), trip, date, localToday());
   if (!groups.length) return null;
   return (
-    <View style={{ gap: 8, marginTop: 10 }}>
+    <View style={{ gap: 8, marginTop: 10, marginBottom: 12 }}>
       {groups.map((g) =>
         g.arrival ? (
           <Pressable

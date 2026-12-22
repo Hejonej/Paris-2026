@@ -120,7 +120,7 @@ export default function CaptureImport() {
                 style={[c.drop, { flex: 1 }]}
               >
                 <View style={c.dropIcon}>
-                  <Ionicons name="images-outline" size={28} color={ui.lemon} />
+                  <Ionicons name="images-outline" size={28} color="#fff" />
                 </View>
                 <Text style={c.dropTitle}>스크린샷·{"\n"}화면 녹화</Text>
                 <Text style={c.dropHint}>20장까지 · 녹화는 장면을 뽑아 읽어요</Text>
@@ -133,7 +133,7 @@ export default function CaptureImport() {
                 style={[c.drop, c.linkTile, { flex: 1 }]}
               >
                 <View style={c.dropIcon}>
-                  <Ionicons name="link" size={28} color={ui.lemon} />
+                  <Ionicons name="link" size={28} color="#fff" />
                 </View>
                 <Text style={c.dropTitle}>인스타 링크{"\n"}붙여넣기</Text>
                 <Text style={[c.dropHint, { color: ui.muted }]}>‘링크 복사’ 후 누르세요</Text>
@@ -292,7 +292,7 @@ export default function CaptureImport() {
             onPress={() => save(true)}
             style={[c.btn, !count && !pasted.trim() && c.btnOff]}
           >
-            <Text style={[c.btnText, !(!count && !pasted.trim()) && { color: ui.lemon }]}>
+            <Text style={[c.btnText, !(!count && !pasted.trim()) && { color: "#fff" }]}>
               {count ? `${count}장에서 장소 찾기` : pasted.trim() ? "붙여 넣은 글에서 장소 찾기" : "장소 찾기"}
             </Text>
           </Pressable>
@@ -313,9 +313,9 @@ const c = StyleSheet.create({
   drop: {
     minHeight: 220,
     borderRadius: 20,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderStyle: "dashed",
-    borderColor: ui.ink,
+    borderColor: ui.slotLine,
     backgroundColor: ui.lemon,
     alignItems: "center",
     justifyContent: "center",
@@ -435,9 +435,7 @@ const c = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: ui.lemon,
-    borderWidth: 1.5,
-    borderColor: ui.ink,
+    backgroundColor: ui.subtle,
     alignItems: "center",
     justifyContent: "center",
   },

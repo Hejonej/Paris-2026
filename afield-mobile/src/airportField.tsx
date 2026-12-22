@@ -87,7 +87,7 @@ export function AirportField({
                 }}
                 style={({ pressed }) => [
                   searchStyles.row,
-                  pressed && { backgroundColor: ui.blueSoft },
+                  pressed && { backgroundColor: ui.subtle },
                 ]}
               >
                 <View style={{ flex: 1 }}>

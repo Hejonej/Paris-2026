@@ -5,14 +5,20 @@ export const ui = {
   surface: "#FFFFFF",
   ink: "#161616",
   muted: "#595959",
+  // Fine print only (sources, lookup times); still 4.5:1 on subtle.
+  faint: "#6B6B6B",
   line: "#E5E5E5",
   subtle: "#F1F1F1",
   // Point colour (12-19 user pick: pale lemon butter, from their reference). "blue" keeps its old name
   // for text/icons/dark fills, which are now ink; lemon is for fills only.
+  // Lemon always means something (12-22 user rule). Use it for exactly three things:
+  //   1. a tip, a recommendation or an AI suggestion  2. what is selected now  3. an empty slot to plan.
+  // Never for ordinary cards, buttons, tags or backgrounds: those are surface, subtle and line.
   blue: "#161616",
-  blueSoft: "#FFFCEE",
   lemon: "#FEF9DC",
   lemonInk: "#6E5A00",
+  // Faint dashes around an empty slot.
+  slotLine: "#D9CFA3",
   warm: "#F3F3F3",
   successSoft: "#F1F1F1",
   danger: "#B42318",
