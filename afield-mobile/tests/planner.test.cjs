@@ -1045,7 +1045,8 @@ test("many places are planned in date batches: each request stays small, no plac
   );
   assert.ok(sizes.length >= 2, `expected batches, got ${sizes.length}`);
   if (process.env.SHOW) console.log(sizes, draft.rows.length, progress);
-  assert.ok(sizes.every((n) => n <= 40), `sizes ${sizes}`);
+  // Each piece offers the AI about three times its day target to choose from, not a fixed set.
+  assert.ok(sizes.every((n) => n <= 100), `sizes ${sizes}`);
   const placed = draft.rows.filter((r) => r.kind === "place" || r.placeId).map((r) => r.placeId);
   assert.equal(new Set(placed).size, placed.length);
   assert.ok(placed.length >= 8, `placed ${placed.length}`);

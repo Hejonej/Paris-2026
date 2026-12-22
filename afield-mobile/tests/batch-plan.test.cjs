@@ -252,3 +252,19 @@ test("places the AI recommends but the traveler has not saved come back as recom
   assert.equal(draft.recommendations[0].name, "Coles Melbourne Central");
   assert.equal(planner.validDraft(draft), true);
 });
+
+test("AI rows written as '12월 3일', names without their bracket note, and warning rows are read", () => {
+  const t = bigTrip(3, 5);
+  t.importedPlaces[1].name = "Pho Thin Australia (Pho Thin 13 Lo Duc MELBOURNE)";
+  const d = ai.decodePlan(t, {
+    suggestions: [
+      { type: "ADD", action: "2月 nonsense" },
+      { type: "WARNING", action: "호텔 근처 마트는 저장된 장소에 없어요", reason: "x" },
+      { type: "ADD", action: "2월 2일 10:00 Spot 0 추가", reason: "a" },
+      { type: "ADD", action: `${t.days[0].date} 14:00 Pho Thin Australia 추가`, reason: "b" },
+    ],
+  });
+  const got = d.rows.filter((r) => r.placeId).map((r) => `${r.placeId} ${r.date} ${r.time}`).sort();
+  assert.equal(JSON.stringify(got), JSON.stringify(["place-0 2027-02-02 10:00", "place-1 2027-02-01 14:00"]));
+  assert.ok(!d.issues.some((x) => /기존 일정 변경 제안/.test(x)), d.issues.join("\n"));
+});

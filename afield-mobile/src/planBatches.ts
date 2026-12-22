@@ -10,7 +10,7 @@ import { byPriority } from "./recommended";
 // the period or the places. Each piece covers a few consecutive days and the places grouped
 // near those days; pieces run one after another so later ones see earlier proposals.
 export const BATCH_DAYS = 2;
-export const BATCH_PLACES = 34;
+export const BATCH_PLACES = 80;
 export const CARRY_MAX = 12;
 
 export type BatchDay = { date: string; placeIds: string[] };

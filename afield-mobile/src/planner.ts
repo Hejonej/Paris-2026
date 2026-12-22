@@ -928,13 +928,23 @@ export function validateRows(
     else if (used.has(p.id)) reason = "이미 일정에 있거나 중복된 장소";
     else {
       const tag = inferActivity(p.name, p.category);
-      const replaceable = base.anchors.find(
-        (a) =>
-          a.time === row.time &&
-          ((a.kind === "meal" && tag === "meal") ||
-            (a.kind === "rest" && tag === "cafe")) &&
-          true,
-      );
+      // Meal and rest times are preferred markers, not bookings: a place the AI puts exactly there
+      // takes the marker's spot (a restaurant at lunch, a cafe at the break, or whatever the AI chose).
+      const replaceable =
+        base.anchors.find(
+          (a) =>
+            a.time === row.time &&
+            ((a.kind === "meal" && tag === "meal") ||
+              (a.kind === "rest" && tag === "cafe")),
+        ) ||
+        (tag !== "meal"
+          ? base.anchors.find(
+              (a) =>
+                a.time === row.time &&
+                (a.kind === "meal" || a.kind === "rest") &&
+                !accepted.some((x) => x.date === row.date && x.time === a.time),
+            )
+          : undefined);
       const busy = [
         ...(trip.days.find((d) => d.date === row.date)?.items || []).map(
           (e) => ({
