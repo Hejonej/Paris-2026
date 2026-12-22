@@ -48,6 +48,7 @@ import {
   entryDescription,
   currentRouteNote,
   entryNote,
+  typedLine,
   navigationUrl,
   directionsUrl,
   legKey,
@@ -1188,8 +1189,8 @@ export default function Itinerary() {
                     {!!entryDescription(
                       stop.suggestion ? stop.entry : item,
                     )?.trim() && (
-                      <Text style={styles.description} numberOfLines={2}>
-                        {currentRouteNote(
+                      <Text style={styles.description} numberOfLines={item.origin === "ai" ? 2 : 5}>
+                        {typedLine(item) || currentRouteNote(
                           entryDescription(stop.suggestion ? stop.entry : item),
                           [
                             ...day.items
@@ -1246,7 +1247,7 @@ export default function Itinerary() {
                         )}
                       </>
                     )}
-                    {!location && (
+                    {!location && !item.note && (
                       <Text style={styles.description}>
                         {item.origin === "ai"
                           ? "식사·휴식 시간을 비워 둔 자리예요. 원하면 장소를 연결할 수 있어요."

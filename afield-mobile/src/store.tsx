@@ -307,6 +307,7 @@ export function validTripList(parsed: any): parsed is Trip[] {
                           (Number.isInteger(x.durationMinutes) &&
                             x.durationMinutes > 0 &&
                             x.durationMinutes <= 1440)) &&
+                        (x.note === undefined || typeof x.note === "string") &&
                         (x.customTag === undefined ||
                           (typeof x.customTag === "string" &&
                             x.customTag.trim().length > 0 &&

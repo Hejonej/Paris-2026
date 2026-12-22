@@ -38,6 +38,7 @@ function load(file) {
 }
 const planner = load("src/planner.ts"),
   editing = load("src/manualEditing.ts"),
+  routing = load("src/routing.ts"),
   chat = load("src/itineraryChat.ts");
 
 function trip() {
@@ -346,4 +347,28 @@ test("a stop moves to another day only when the traveler named that day or the s
   assert.equal(chat.movedOnPurpose("12/22 저녁 빼고 25일로", "2026-12-22", "저녁"), true);
   assert.equal(chat.movedOnPurpose("Paramount Coffee 내일로 옮겨", "2026-12-20", "Paramount Coffee"), true);
   assert.equal(chat.movedOnPurpose("2일 뒤에", "2026-12-21", "휴식"), false);
+});
+test("a stop added with + keeps its one-line description, with or without an address", () => {
+  const t = trip();
+  const at = { time: "18:00", note: " 물, 간식\n사기 " };
+  const named = chat.addQuickEntry(t, "2027-02-02", { name: "Coles", ...at }).days[1].items.at(-1);
+  assert.equal(named.note, "물, 간식 사기");
+  assert.equal(named.location, undefined);
+  assert.equal(routing.entryDescription(named), "물, 간식 사기");
+  const mapped = chat.addQuickEntry(t, "2027-02-02", { name: "Coles", address: "1 George St, Sydney", ...at }).days[1].items.at(-1);
+  assert.equal(mapped.location.description, "물, 간식 사기");
+  assert.equal(mapped.note, undefined);
+  assert.equal(routing.typedLine(mapped), "물, 간식 사기");
+  assert.ok(!("note" in chat.addQuickEntry(t, "2027-02-02", { name: "Coles", time: "18:00" }).days[1].items.at(-1)));
+  // Taken off the plan: the line goes with it to 가고 싶은 곳.
+  for (const e of [named, mapped])
+    assert.equal(editing.returnToCandidates(t, [e]).importedPlaces.at(-1).note, "물, 간식 사기");
+  // The chat AI sees it.
+  const days = chat.addQuickEntry(t, "2027-02-02", { name: "Coles", ...at }).days;
+  assert.equal(chat.buildItineraryChatRequest({ ...t, days }, "hi").itinerary[1].items.at(-1).memo, "물, 간식 사기");
+  // Choosing an address later moves the line instead of duplicating it.
+  const bound = routing.bindEntryLocation([{ ...t, days }], t.id, "2027-02-02", days[1].items.at(-1).id, { label: "Coles", query: "1 George St", description: "물" });
+  const e = bound.trips[0].days[1].items.at(-1);
+  assert.equal(e.note, undefined);
+  assert.equal(e.location.description, "물");
 });

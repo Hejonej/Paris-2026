@@ -2,7 +2,7 @@ import { reservedMinutes } from "./visitTiming";
 import type { Trip, Day, Entry, ImportedPlace } from "./data";
 import { tripPlaces } from "./data";
 import { minutes, clock } from "./planner";
-import { legKey } from "./routing";
+import { legKey, typedLine } from "./routing";
 export const editSnapshot = (trip: Trip) =>
   JSON.stringify({
     days: trip.days,
@@ -305,6 +305,7 @@ export function returnToCandidates(
       category: e.customTag || "",
       area: trip.city,
       description: "일정에서 뺀 장소",
+      ...(typedLine(e) ? { note: typedLine(e) } : {}),
       image: "",
       sourcePostIds: [],
       matchStatus: query ? "confirmed" : "needs_confirmation",

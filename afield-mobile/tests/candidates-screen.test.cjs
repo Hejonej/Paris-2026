@@ -3297,3 +3297,25 @@ test("capture screen: a copied Instagram link is saved and opened for review wit
   assert.equal(view.inbox.state.items.length, 1);
   await act(async () => view.tree.unmount());
 });
+test("the + sheet saves a one-line description and the timeline shows it as typed", async () => {
+  const h = harness({ tripId: "paris", date: "2026-11-12" });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  const QuickAdd = h.load("src/quickAddUI.tsx").QuickAdd;
+  const trip = view.store.trips[0];
+  let saved;
+  let sheet;
+  await act(async () => {
+    sheet = create(React.createElement(QuickAdd, { trip, day: trip.days[0], onSave: (days) => ((saved = days), "") }));
+  });
+  const field = (label) => sheet.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === label)[0];
+  const nameInput = sheet.root.findAll((n) => n.type === "TextInput")[0];
+  await act(async () => nameInput.props.onChangeText("Coles"));
+  await act(async () => field("한 줄 설명").props.onChangeText("숙소에서 도보 5분, 물 사기"));
+  const add = sheet.root.findAll((n) => n.type === "Text" && n.children.join("") === "Coles 추가")[0].parent;
+  await act(async () => add.props.onPress());
+  assert.equal(saved[0].items.find((e) => e.name === "Coles").note, "숙소에서 도보 5분, 물 사기");
+  const snap = h.load("src/manualEditing.ts").editSnapshot(trip);
+  await act(async () => assert.equal(view.store.applyChatDays("paris", saved, snap).ok, true));
+  assert.ok(words(view.tree).includes("숙소에서 도보 5분, 물 사기"));
+  await act(async () => { sheet.unmount(); view.tree.unmount(); });
+});
