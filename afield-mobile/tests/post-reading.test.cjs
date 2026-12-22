@@ -120,3 +120,12 @@ test("placeShopping finds items linked to a place, by link or typed shop, within
   assert.deepEqual(plain(found), ["꿀", "티 틴"]);
   assert.deepEqual(plain(shop.placeShopping(s.shopping, "", "mel")), []);
 });
+
+test("a brand already in the product name is not repeated", () => {
+  const r = pr.normalizePostReading(
+    { candidates: [], tips: [], products: [
+      { name: "DJ&A Shitake Mushroom Crisps", brand: "DJ&A", place: "", where: "", note: "", imageIds: [] },
+      { name: "초콜릿", brand: "Whittaker’s", place: "", where: "", note: "", imageIds: [] },
+    ] }, []);
+  assert.deepEqual(plain(r.products.map((p) => p.brand)), ["", "Whittaker’s"]);
+});

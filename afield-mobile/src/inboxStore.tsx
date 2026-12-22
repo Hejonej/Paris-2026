@@ -7,6 +7,7 @@ import {
   createInboxItem,
   sharedError,
   addInboxItem,
+  openTripPost,
   addInboxCandidate,
   attachInboxMedia,
   applyInboxExtraction,
@@ -21,17 +22,17 @@ import {
   markLibraryLinked,
   removeLibraryPlace,
 } from "./inbox";
-import type { InboxState, SharedInput } from "./inbox";
+import type { InboxItem, InboxState, SharedInput } from "./inbox";
 import { addProducts, addShopping, candidatesToShopping, updateShopping, setBought, removeShopping } from "./shopping";
 import type { ShoppingInput, ProductDraft } from "./shopping";
-import { applyPostReading, saveReading } from "./postReading";
+import { applyPostReading, saveLines, saveReading } from "./postReading";
 import type { ReadProduct, ReadTip } from "./postReading";
 import type { ExtractionResult } from "./capture";
 import type { ExtractionOutcome } from "./capture";
 import { extractionMessage } from "./capture";
 import { mergeInbox } from "./backup";
 import { useTrips } from "./store";
-import type { CaptureMedia, CaptureSource } from "./data";
+import type { CaptureMedia, CaptureSource, InspirationPost } from "./data";
 
 type Result = { ok: boolean; message: string; itemId?: string; candidateId?: string };
 type Inbox = {
@@ -42,6 +43,8 @@ type Inbox = {
   error: string;
   state: InboxState;
   receive: (input: Omit<SharedInput, "now">) => Promise<Result>;
+  // The item that holds the reading of a post saved in a trip (made on first use).
+  openTripPost: (tripId: string, post: InspirationPost) => InboxItem | undefined;
   addCandidate: (itemId: string, name: string) => Result;
   attachMedia: (
     itemId: string,
@@ -69,6 +72,12 @@ type Inbox = {
   saveReading: (
     itemId: string,
     pick: { products: ReadProduct[]; tips: ReadTip[]; tripId?: string; city: string; media: { id: string; uri: string }[] },
+  ) => Result & { products?: number; tips?: number };
+  saveLines: (
+    itemId: string,
+    kind: "product" | "tip",
+    rows: { id: string; name: string; description?: string }[],
+    opts: { tripId?: string; city: string },
   ) => Result & { products?: number; tips?: number };
   addProducts: (
     drafts: ProductDraft[],
@@ -132,6 +141,12 @@ export function InboxProvider({ children }: { children: React.ReactNode }) {
       const r = addInboxItem(current.current, createInboxItem(full));
       save(r.state);
       return { ok: true, message: r.message, itemId: r.itemId };
+    },
+    openTripPost: (tripId, post) => {
+      if (guard()) return undefined;
+      const r = openTripPost(current.current, tripId, post, now());
+      save(r.state);
+      return r.item;
     },
     addCandidate: (itemId, name) => {
       if (guard()) return blocked;
@@ -242,6 +257,12 @@ export function InboxProvider({ children }: { children: React.ReactNode }) {
     saveReading: (itemId, pick) => {
       if (guard()) return blocked;
       const r = saveReading(current.current, itemId, pick, now());
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message, products: r.products, tips: r.tips };
+    },
+    saveLines: (itemId, kind, rows, opts) => {
+      if (guard()) return blocked;
+      const r = saveLines(current.current, itemId, kind, rows, opts, now());
       if (r.ok) save(r.state);
       return { ok: r.ok, message: r.message, products: r.products, tips: r.tips };
     },

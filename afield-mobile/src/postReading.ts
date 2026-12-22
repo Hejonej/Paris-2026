@@ -41,6 +41,12 @@ export type SavedTip = {
 
 const clip = (v: unknown, n: number) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, n) : "");
 
+// A guide post's note has one fact per line (season, varieties, how to pick): keep the lines.
+const clipLines = (v: unknown, n: number) =>
+  typeof v === "string"
+    ? v.split("\n").map((l) => l.trim().replace(/\s+/g, " ")).filter(Boolean).join("\n").slice(0, n)
+    : "";
+
 export function normalizePostReading(raw: unknown, mediaIds: string[]) {
   const data = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const result: ExtractionResult = normalizeExtraction(raw, mediaIds);
@@ -52,7 +58,9 @@ export function normalizePostReading(raw: unknown, mediaIds: string[]) {
     if (!row || typeof row !== "object") continue;
     const r = row as Record<string, unknown>;
     const name = clip(r.name, 90);
-    const brand = clip(r.brand, 60);
+    // The reader often repeats the brand inside the name ("DJ&A Mushroom Crisps"): shown once.
+    const named = clip(r.brand, 60);
+    const brand = named && placeKey(name).includes(placeKey(named)) ? "" : named;
     const k = placeKey(brand + name);
     if (name.length < 1 || seenProducts.has(k)) continue;
     seenProducts.add(k);
@@ -64,7 +72,7 @@ export function normalizePostReading(raw: unknown, mediaIds: string[]) {
       place,
       // A shop the model named that is not one of the places stays as plain "where" text.
       where: clip(r.where, 80) || (place ? "" : clip(r.place, 80)),
-      note: clip(r.note, 300),
+      note: clipLines(r.note, 1000),
       imageIds: Array.isArray(r.imageIds)
         ? [...new Set(r.imageIds.filter((x): x is string => typeof x === "string" && mediaIds.includes(x)))].slice(0, 6)
         : [],
@@ -102,7 +110,7 @@ export async function requestPostReading(
       response = await fetcher(READ_POST_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, images: body.images.slice(0, 24), text: body.text.slice(0, 6000) }),
+        body: JSON.stringify({ ...body, images: body.images.slice(0, 24), text: body.text.slice(0, 16000) }),
         signal: controller.signal,
       });
     } catch (e) {
@@ -232,6 +240,44 @@ export function saveReading(
   );
   next = { ...next, items, ...(tips.length || next.tips ? { tips: [...tips, ...tipList(next)] } : {}) };
   return { state: next, ok: true, message: "", products, tips: tips.length };
+}
+
+// Rows the traveler picked (and merged) by hand, kept as things to buy or as tips: the row's name is
+// the product or the tip's first line, its merged lines the memo. A reading still waiting stays.
+export function saveLines(
+  state: InboxState,
+  itemId: string,
+  kind: "product" | "tip",
+  rows: { id: string; name: string; description?: string }[],
+  opts: { tripId?: string; city: string },
+  now: string,
+) {
+  const before = state.items.find((i) => i.id === itemId)?.reading;
+  const r = saveReading(
+    state,
+    itemId,
+    {
+      products:
+        kind === "product"
+          ? rows.map((c) => ({ id: c.id, name: c.name, brand: "", place: "", where: "", note: c.description || "", imageIds: [] }))
+          : [],
+      tips:
+        kind === "tip"
+          ? rows.map((c) => ({ id: "tip-" + c.id, text: [c.name, c.description].filter(Boolean).join("\n"), kind: "city" as const, place: "" }))
+          : [],
+      tripId: opts.tripId,
+      city: opts.city,
+      media: [],
+    },
+    now,
+  );
+  if (!r.ok) return r;
+  const items = r.state.items.map((i) => {
+    if (i.id !== itemId) return i;
+    const { reading: _, ...rest } = i;
+    return before ? { ...rest, reading: before } : rest;
+  });
+  return { ...r, state: { ...r.state, items } };
 }
 
 export function validTips(list: unknown): list is SavedTip[] {

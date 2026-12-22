@@ -58,7 +58,11 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 
 test("frame sampling covers short clips and spreads long recordings evenly", () => {
   assert.deepEqual(plain(cap.frameTimes(0)), [0]);
-  assert.deepEqual(plain(cap.frameTimes(2400)), [300, 1800]);
+  assert.deepEqual(plain(cap.frameTimes(2400)), [300, 1000, 1700]);
+  // A 10s swipe through a 10-slide carousel: no slide falls between two frames.
+  const swipe = plain(cap.frameTimes(10500));
+  assert.ok(swipe.length >= 14 && swipe.length <= 24);
+  assert.ok(swipe.slice(1).every((t, i) => t - swipe[i] <= 700));
   const long = cap.frameTimes(10 * 60 * 1000);
   assert.equal(long.length, 24);
   assert.equal(long[0], 300);
