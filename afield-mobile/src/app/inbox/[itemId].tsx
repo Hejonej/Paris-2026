@@ -22,6 +22,8 @@ import type { ReadProduct, ReadTip } from "../../postReading";
 import { ShoppingRow } from "../../shoppingUI";
 import { suggestSlot } from "../../slotSuggest";
 import { tripPlaces } from "../../data";
+import { addressProgress, isConfirmed } from "../../addressCheck";
+import { AddressBar } from "../../addressCheckUI";
 
 // 저장 확인 (12-21 design): one saved post → 장소 · 살 것 · 꿀팁 read in one call, all on one screen,
 // saved with one button to the trip whose city the post names. Wrong rows are unticked or moved with ···.
@@ -130,6 +132,12 @@ export default function InboxItemScreen() {
         .filter((x) => x.offer)
         .slice(0, 4)
     : [];
+  // Addresses of what was just saved are still unconfirmed: offer to go through them one by one.
+  const toCheck = offerTrip?.importedPlaces?.find(
+    (p) => !isConfirmed(p) && justSaved!.names.some((n) => placeKey(n) === placeKey(p.name)),
+  );
+  const checkPost = toCheck?.sourcePostIds.at(-1) || "";
+  const checked = addressProgress(offerTrip, checkPost);
   const nothingFound = !pending.length && !products.length && !tips.length;
   const extraction = current.post.capture?.extraction;
 
@@ -377,6 +385,21 @@ export default function InboxItemScreen() {
           </Text>
         )}
 
+        {toCheck && offerTrip && (
+          <View style={st.card}>
+            <AddressBar done={checked.done} total={checked.total} />
+            <Action
+              title="주소 확인하기 →"
+              tone="primary"
+              onPress={() =>
+                router.push({
+                  pathname: "/trip/[tripId]/place/[placeId]",
+                  params: { tripId: offerTrip.id, placeId: toCheck.id, postId: checkPost },
+                })
+              }
+            />
+          </View>
+        )}
         {offers.length > 0 && offerTrip && (
           <View style={[st.card, { backgroundColor: ui.lemon }]}>
             <Text style={{ fontSize: 17, fontWeight: "700", color: ui.ink }}>일정 빈 칸에 넣을까요?</Text>

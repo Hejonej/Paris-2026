@@ -1,4 +1,5 @@
-import { placeText } from "../../../../placeText";
+import { addressProgress, isConfirmed, nextToConfirm } from "../../../../addressCheck";
+import { AddressBar, AddressRows } from "../../../../addressCheckUI";
 import React, { useEffect, useRef, useState } from "react";
 import { PostStatus } from "../../../../postStatus";
 import { View, Text, Pressable, Linking } from "react-native";
@@ -49,6 +50,13 @@ export default function Inspiration() {
   const availableCandidates = post.candidates.filter(
     (c) => !alreadySaved.some((p) => p.name === c.name),
   );
+  const checked = addressProgress(trip, postId);
+  const toCheck = nextToConfirm(trip, postId);
+  const openPlace = (placeId: string) =>
+    router.push({
+      pathname: "/trip/[tripId]/place/[placeId]",
+      params: { tripId, placeId, postId, returnTo, date },
+    });
   const posts = trip?.inspirations || [];
   const progress = reviewProgress(trip);
   function goNext(notice?: string) {
@@ -77,11 +85,10 @@ export default function Inspiration() {
         if (advance) goNext(result.message);
         return;
       }
-      if (ids.length === 1)
-        router.push({
-          pathname: "/trip/[tripId]/place/[placeId]",
-          params: { tripId, returnTo, date, placeId: ids[0] },
-        });
+      // Start with the first one still to check; the place screen then walks through the rest.
+      const done = new Set(checked.places.filter(isConfirmed).map((p) => p.id));
+      const first = ids.find((id) => !done.has(id)) || ids[0];
+      if (first) openPlace(first);
     }
   }
   const index = posts.findIndex((p) => p.id === postId);
@@ -124,54 +131,16 @@ export default function Inspiration() {
       <CapturePanel tripId={tripId} post={post} onMessage={setMessage} />
       {!!alreadySaved.length && (
         <View style={{ marginBottom: 14 }}>
-          <Text style={s.title}>이 게시물에서 저장한 장소</Text>
-          {alreadySaved.map((p) => (
-            <Pressable
-              key={p.id}
-              accessibilityRole="button"
-              accessibilityLabel={`${placeText(p.name)} 위치 확인`}
-              onPress={() =>
-                router.push({
-                  pathname: "/trip/[tripId]/place/[placeId]",
-                  params: { tripId, placeId: p.id, returnTo, date },
-                })
-              }
-              style={{
-                flexDirection: "row",
-                gap: 12,
-                alignItems: "center",
-                paddingVertical: 16,
-                borderBottomWidth: 1,
-                borderColor: ui.line,
-                minHeight: 64,
-              }}
-            >
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={{
-                    fontSize: 16,
-                    lineHeight: 23,
-                    color: ui.ink,
-                    fontWeight: "600",
-                  }}
-                >
-                  {placeText(p.name)}
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 16,
-                    color: p.matchStatus === "confirmed" ? ui.blue : ui.muted,
-                    marginTop: 5,
-                  }}
-                >
-                  {p.matchStatus === "confirmed"
-                    ? "주소 확인됨 · AI 배치 준비"
-                    : "저장됨 · 주소 확인 필요"}
-                </Text>
-              </View>
-              <Text style={{ fontSize: 22, color: ui.muted }}>›</Text>
-            </Pressable>
-          ))}
+          <Text style={[s.title, { marginBottom: 6 }]}>이 게시물에서 저장한 장소</Text>
+          <AddressBar done={checked.done} total={checked.total} />
+          {!!toCheck && checked.total > 1 && (
+            <Action
+              title={checked.done ? "이어서 주소 확인하기 →" : "주소 확인 시작하기 →"}
+              tone="primary"
+              onPress={() => openPlace(toCheck.id)}
+            />
+          )}
+          <AddressRows places={checked.places} onPress={openPlace} />
         </View>
       )}
       {!!postLink(post) && (
