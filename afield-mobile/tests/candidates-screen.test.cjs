@@ -2157,6 +2157,40 @@ test("journal photo and short memo survive restart, edit and delete while itiner
   await act(async () => restarted.tree.unmount());
 });
 
+test("diary opens a photo full screen, edits from there, and adds another photo to the same place", async () => {
+  const seed = JSON.parse(JSON.stringify(harness({}).load("src/data.ts").trips));
+  const day = seed[0].days.find((d) => d.items.some((e) => e.id === "original-3"));
+  const at = { entryId: "original-3", date: day.date, placeName: "서점", createdAt: "2026-11-13T00:00:00Z" };
+  seed[0].journal = [{ ...at, id: "a", note: "첫 기억", photoUri: "file:///old/journal-photos/a.jpg" }];
+  const h = harness({ tripId: "paris" }, JSON.stringify(seed), {
+    photoResult: { canceled: false, assets: [{ uri: "file:///cache/b.jpg", fileSize: 1000 }] },
+  });
+  const v = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/journal.tsx");
+  const photo = () => v.tree.root.findAll((n) => n.type === "Image" && n.props.accessibilityLabel === "서점 기록 사진")[0];
+  // A stale path is retried in the current folder, then says the file is missing; the record stays.
+  await act(async () => photo().props.onError());
+  assert.equal(photo().props.source.uri, "file:///test-documents/journal-photos/a.jpg");
+  await act(async () => photo().props.onError());
+  assert.equal(photo(), undefined);
+  assert.equal(v.store.trips[0].journal[0].photoUri, "file:///old/journal-photos/a.jpg");
+  await act(async () => tapLabel(v, "서점 사진 크게 보기"));
+  assert.ok(words(v.tree).includes("사진 닫기"));
+  await act(async () => tapLabel(v, "이 사진의 기록 수정"));
+  assert.ok(!words(v.tree).includes("사진 닫기"));
+  await act(async () => new Promise((r) => setTimeout(r, 500)));
+  assert.ok(words(v.tree).includes("기록 수정"));
+  await act(async () => tapText(v, "이 장소에 사진 더 남기기"));
+  await act(async () => tapText(v, "사진 선택"));
+  await act(async () => tapText(v, "기록 저장"));
+  const journal = v.store.trips[0].journal;
+  assert.equal(journal.length, 2);
+  assert.equal(JSON.stringify(journal[0]), JSON.stringify(seed[0].journal[0]));
+  assert.equal(journal[1].entryId, "original-3");
+  assert.equal(journal[1].date, day.date);
+  assert.ok(words(v.tree).includes("서점 사진 2 크게 보기"));
+  await act(async () => v.tree.unmount());
+});
+
 test("a non-Paris day offers saved places and manual add rather than an empty Paris example", async () => {
   const source = JSON.parse(
     JSON.stringify(harness({}).load("src/data.ts").trips),

@@ -1,12 +1,16 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, Pressable, Image, Alert, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { TaskRow } from "../../../../taskRow";
-import { Page, H, P, Label, Action, Field, s } from "../../../../ui";
+import { Page, P, Label, Action, Field, s } from "../../../../ui";
 import { Sheet } from "../../../../sheet";
 import { useTripParams } from "../../../../route";
 import { useTrips } from "../../../../store";
-import { dateLabel } from "../../../../data";
+import { useRouter } from "expo-router";
+import { cover, dateLabel, tripDates } from "../../../../data";
+import { imageSource } from "../../../../images";
+import { diaryDays } from "../../../../journalDiary";
+import { DiaryDayBlock, JournalPhoto, PhotoViewer } from "../../../../journalUI";
 import { localToday } from "../../../../planner";
 import type { JournalEntry } from "../../../../data";
 import { chooseTripPhoto } from "../../../../tripPhoto";
@@ -19,6 +23,7 @@ export default function Journal() {
     writeRecord,
   } = useTripParams();
   const openedRecord = useRef("");
+  const router = useRouter();
   const store = useTrips();
   const trip = store.trips.find((t) => t.id === tripId);
   const [open, setOpen] = useState(false);
@@ -33,10 +38,16 @@ export default function Journal() {
   const picking = useRef(false);
   const saving = useRef(false);
   const photoSession = useRef(0);
-  const records = [...(trip?.journal || [])].sort(
-    (a, b) =>
-      b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
-  );
+  const diary = useMemo(() => (trip ? diaryDays(trip) : []), [trip]);
+  const photoCount = diary.reduce((n, day) => n + day.photos.length, 0);
+  // Photo opened full screen, with the rest of its day.
+  const [viewing, setViewing] = useState<JournalEntry | null>(null);
+  const editTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (editTimer.current) clearTimeout(editTimer.current);
+  }, []);
+  // The place is already decided (from the itinerary, or "이 장소에 사진 더 남기기"): no picking.
+  const [fixedPlace, setFixedPlace] = useState("");
   // One day at a time (today first): a flat list of the whole trip buried new or changed stops.
   const today = localToday();
   const locations =
@@ -71,7 +82,20 @@ export default function Journal() {
     setPickDate(record?.date || "");
     setError("");
     setConfirmDelete(false);
+    setFixedPlace("");
     setOpen(true);
+  }
+  function startAt(id: string, day: string) {
+    start();
+    setEntryId(id);
+    setDate(day);
+    setFixedPlace(day + id);
+  }
+  // iPhone can't open one window while another is closing, so the photo leaves first.
+  function editFromPhoto(record: JournalEntry) {
+    setViewing(null);
+    if (editTimer.current) clearTimeout(editTimer.current);
+    editTimer.current = setTimeout(() => start(record), 450);
   }
   useEffect(() => {
     if (
@@ -89,11 +113,8 @@ export default function Journal() {
     const record = trip.journal?.find(
       (r) => r.entryId === requestedEntryId && r.date === requestedDate,
     );
-    start(record);
-    if (!record) {
-      setEntryId(requestedEntryId);
-      setDate(requestedDate);
-    }
+    if (record) start(record);
+    else startAt(requestedEntryId, requestedDate);
   }, [store.ready, tripId, writeRecord]);
   function close() {
     photoSession.current++;
@@ -148,15 +169,27 @@ export default function Journal() {
     close();
   }
   return (
+    <View style={{ flex: 1, backgroundColor: ui.bg }}>
     <Page>
-      <H>기록</H>
-      <Action
-        title="＋ 방문 기록 남기기"
-        tone="primary"
-        onPress={() => start()}
-      />
+      {!!trip && (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 14, marginBottom: 12 }}>
+          <Image
+            source={imageSource(trip.coverUri || cover(trip.city))}
+            accessibilityLabel="여행 대표 사진"
+            style={{ width: 60, height: 60, borderRadius: 14, backgroundColor: ui.line }}
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text accessibilityRole="header" numberOfLines={1} style={{ fontSize: 22, fontWeight: "800", color: ui.ink }}>
+              {trip.name}
+            </Text>
+            <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 2 }}>
+              {diary.length ? `${diary.length}일의 기록${photoCount ? ` · 사진 ${photoCount}장` : ""}` : tripDates(trip)}
+            </Text>
+          </View>
+        </View>
+      )}
       {!!unrecordedToday.length && (
-        <View style={{ marginTop: 12 }}>
+        <View style={{ marginBottom: 12 }}>
           <TaskRow
             icon="camera-outline"
             text={`오늘 다녀온 곳 ${unrecordedToday.length}곳`}
@@ -168,47 +201,24 @@ export default function Journal() {
           />
         </View>
       )}
-      {!records.length && (
-        <View style={{ paddingVertical: 40 }}>
+      {!diary.length && (
+        <View style={{ paddingVertical: 32 }}>
           <Text style={s.title}>아직 기록이 없어요</Text>
           <P>다녀온 곳에 사진 한 장, 짧은 기억을 남겨 보세요.</P>
+          <Action title="＋ 방문 기록 남기기" tone="primary" onPress={() => start()} />
         </View>
       )}
-      {records.map((record, index) => (
-        <View key={record.id}>
-          {(index === 0 || records[index - 1].date !== record.date) && (
-            <Text style={js.dayTitle}>{dateLabel(record.date)}</Text>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${record.placeName} 기록 수정`}
-            onPress={() => start(record)}
-            style={js.row}
-          >
-            {record.photoUri ? (
-              <Image
-                source={{ uri: record.photoUri }}
-                accessibilityLabel={`${record.placeName} 기록 사진`}
-                style={js.thumb}
-              />
-            ) : (
-              <View style={[js.thumb, { alignItems: "center", justifyContent: "center", backgroundColor: ui.lemon }]}>
-                <Ionicons name="footsteps-outline" size={24} color={ui.ink} />
-              </View>
-            )}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 24, fontWeight: "700", color: ui.ink }}>
-                {record.placeName}
-              </Text>
-              {!!record.note && (
-                <Text numberOfLines={2} style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 4 }}>
-                  {record.note}
-                </Text>
-              )}
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={ui.muted} />
-          </Pressable>
-        </View>
+      {diary.map((day, index) => (
+        <DiaryDayBlock
+          key={day.date}
+          day={day}
+          last={index === diary.length - 1}
+          onPhoto={setViewing}
+          onEdit={start}
+          onFootprints={() =>
+            router.push({ pathname: "/trip/[tripId]/footprints", params: { tripId, date: day.date } })
+          }
+        />
       ))}
       <Sheet
         visible={open}
@@ -220,7 +230,7 @@ export default function Journal() {
             <Label>{dateLabel(editing.date)}</Label>
             <Text style={s.title}>{editing.placeName}</Text>
           </>
-        ) : writeRecord && requestedEntryId === entryId && !!entryId ? (
+        ) : !!entryId && fixedPlace === date + entryId ? (
           <>
             <Label>{dateLabel(date)}</Label>
             <Text style={s.title}>
@@ -294,15 +304,10 @@ export default function Journal() {
         <View style={{ marginTop: 20 }}>
           <Label>사진 · 선택</Label>
           {!!photoUri && (
-            <Image
-              source={{ uri: photoUri }}
-              accessibilityLabel="기록 사진 미리보기"
-              style={{
-                width: "100%",
-                height: 180,
-                borderRadius: 8,
-                marginBottom: 12,
-              }}
+            <JournalPhoto
+              uri={photoUri}
+              label="기록 사진 미리보기"
+              style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: 16, marginBottom: 12 }}
             />
           )}
           <Action
@@ -346,6 +351,18 @@ export default function Journal() {
           disabled={busy || !entryId || (!note.trim() && !photoUri)}
           onPress={save}
         />
+        {/* A new record on the same place: one record keeps one photo. */}
+        {editing &&
+          note === editing.note &&
+          photoUri === (editing.photoUri || "") &&
+          locations.some((x) => x.entry.id === editing.entryId && x.date === editing.date) && (
+            <Action
+              title="이 장소에 사진 더 남기기"
+              tone="link"
+              disabled={busy}
+              onPress={() => startAt(editing.entryId, editing.date)}
+            />
+          )}
         {editing && (
           <Action
             title="이 기록 삭제"
@@ -386,26 +403,46 @@ export default function Journal() {
         </P>
       </Sheet>
     </Page>
+      {!!diary.length && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="방문 기록 남기기"
+          onPress={() => start()}
+          style={({ pressed }) => [js.add, pressed && { opacity: 0.8 }]}
+        >
+          <Ionicons name="add" size={28} color="#FFFFFF" />
+        </Pressable>
+      )}
+      {!!viewing && (
+        <PhotoViewer
+          key={viewing.id}
+          photos={diary.find((day) => day.date === viewing.date)?.photos || [viewing]}
+          startId={viewing.id}
+          onClose={() => setViewing(null)}
+          onEdit={editFromPhoto}
+        />
+      )}
+    </View>
   );
 }
 
 const js = StyleSheet.create({
-  dayTitle: { fontSize: 20, fontWeight: "800", color: ui.ink, marginTop: 24, marginBottom: 8 },
-  row: {
-    flexDirection: "row",
+  add: {
+    position: "absolute",
+    right: 20,
+    bottom: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: "center",
-    gap: 14,
-    padding: 12,
-    marginBottom: 8,
-    borderRadius: 16,
-    backgroundColor: ui.surface,
+    justifyContent: "center",
+    backgroundColor: ui.ink,
     shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
-  thumb: { width: 64, height: 64, borderRadius: 12, backgroundColor: ui.line },
   dayChip: { minHeight: 40, paddingHorizontal: 14, justifyContent: "center", borderRadius: 20, borderWidth: 1.5, borderColor: ui.line, backgroundColor: ui.surface },
   pick: {
     minHeight: 52,
