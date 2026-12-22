@@ -825,7 +825,7 @@ test("an imported candidate requires explicit location confirmation before sched
       .findAll(
         (n) =>
           n.type === "Text" &&
-          n.children.includes("이 주소로 가고 싶은 곳에 저장"),
+          n.children.includes("이 주소로 확인"),
       )[0]
       .parent.props.onPress(),
   );
@@ -1301,7 +1301,7 @@ test("manual place entry goes directly to location confirmation without silently
       .findAll(
         (n) =>
           n.type === "Text" &&
-          n.children.includes("이 주소로 가고 싶은 곳에 저장"),
+          n.children.includes("이 주소로 확인"),
       )[0]
       .parent.props.onPress(),
   );
@@ -1711,6 +1711,10 @@ test("in-app place search fills the selected address without creating a timed vi
       )[0]
       .props.onPress(),
   );
+  // Tapping a result only shows it; leaving now keeps the place unconfirmed.
+  assert.equal(detail.store.trips[0].importedPlaces[0].matchStatus, "needs_confirmation");
+  assert.ok(words(detail.tree).includes("이곳이 맞나요?"));
+  await act(async () => tapText(detail, "이 주소로 확인"));
   assert.equal(
     detail.store.trips[0].importedPlaces[0].address,
     "10 Exact Road, Paris",
@@ -2221,7 +2225,7 @@ test("adding an unverified saved place to a day confirms its address before open
       .find((n) => n.props.accessibilityLabel === "확인할 지도 검색어")
       .props.onChangeText("Confirmed Road, Tokyo"),
   );
-  await act(async () => tapText(view, "이 주소로 가고 싶은 곳에 저장"));
+  await act(async () => tapText(view, "이 주소로 확인"));
   assert.equal(
     view.tree.root
       .findAllByType("TextInput")
@@ -3070,7 +3074,7 @@ test("an imported place gets a pre-filled, editable memo under its name", async 
     (n) => n.type === "TextInput" && n.props.accessibilityLabel === "확인할 지도 검색어",
   )[0];
   await act(async () => address.props.onChangeText("51 Galerie de Montpensier, 75001 Paris"));
-  await press("이 주소로 가고 싶은 곳에 저장");
+  await act(async () => tapText(view, "이 주소로 확인"));
   const saved = view.store.trips.find((t) => t.id === "paris").importedPlaces.find((p) => p.id === placeId);
   assert.equal(saved.matchStatus, "confirmed");
   assert.equal(saved.note, "친구 추천 · 정원 쪽 자리");
@@ -3318,4 +3322,53 @@ test("the + sheet saves a one-line description and the timeline shows it as type
   await act(async () => assert.equal(view.store.applyChatDays("paris", saved, snap).ok, true));
   assert.ok(words(view.tree).includes("숙소에서 도보 5분, 물 사기"));
   await act(async () => { sheet.unmount(); view.tree.unmount(); });
+});
+
+test("a post with many places: confirming one moves to the next, and the list shows how far you got", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  const names = ["List Cafe A", "List Cafe B", "List Cafe C"];
+  await act(async () =>
+    base.store.importInstagram("paris", [
+      { id: "list", url: "https://instagram.com/p/ListPost/", name: "카페 3곳", caption: "", owner: "", username: "", collection: "Test", category: "카페",
+        candidates: names.map((name, i) => ({ id: `l${i}`, name, kind: "manual", confidence: "medium" })) },
+    ]),
+  );
+  const postId = base.store.trips[0].inspirations[0].id;
+  await act(async () => base.store.confirmInstagram("paris", names.map((_, i) => ({ postId, candidateId: `l${i}` }))));
+  const [a, b, c] = base.store.trips[0].importedPlaces.map((p) => p.id);
+  await act(async () => base.tree.unmount());
+
+  // Opened from the saved list (no post given): the post is still recognised.
+  const ph = harness({ tripId: "paris", placeId: b }, seed.raw);
+  const place = await mountScreen(ph, "src/app/trip/[tripId]/place/[placeId].tsx");
+  assert.ok(words(place.tree).includes("주소 확인 0 / 3"));
+  await act(async () => tapText(place, "나중에 하고 다음 장소 보기 ›"));
+  assert.equal(ph.navigation.at(-1).params.placeId, c);
+  assert.equal(place.store.trips[0].importedPlaces.filter((p) => p.matchStatus === "confirmed").length, 0);
+  await act(async () => tapText(place, "검색에 없으면 주소 직접 입력"));
+  await act(async () =>
+    place.tree.root.findAllByType("TextInput").find((n) => n.props.accessibilityLabel === "확인할 지도 검색어").props.onChangeText("2 Test Road, Paris"),
+  );
+  await act(async () => tapText(place, "이 주소로 확인"));
+  assert.equal(place.store.trips[0].importedPlaces[1].matchStatus, "confirmed");
+  assert.equal(ph.navigation.at(-1).params.placeId, c);
+  assert.equal(ph.navigation.at(-1).params.postId, postId);
+  assert.match(ph.navigation.at(-1).params.notice, /List Cafe B.*확인했어요/);
+  await act(async () => place.tree.unmount());
+
+  const h = harness({ tripId: "paris", postId }, ph.raw);
+  const post = await mountScreen(h, "src/app/trip/[tripId]/inspiration/[postId].tsx");
+  assert.ok(words(post.tree).includes("주소 확인 1 / 3"));
+  assert.ok(words(post.tree).includes("2 Test Road, Paris"));
+  await act(async () => tapText(post, "이어서 주소 확인하기 →"));
+  assert.equal(h.navigation.at(-1).params.placeId, a);
+  await act(async () => post.tree.unmount());
+
+  // From the last one it wraps back to the skipped one; when none is left there is no next.
+  const { nextToConfirm } = h.load("src/addressCheck.ts");
+  const trip = post.store.trips[0];
+  assert.equal(nextToConfirm(trip, postId, c).id, a);
+  const all = { ...trip, importedPlaces: trip.importedPlaces.map((p) => ({ ...p, matchStatus: "confirmed" })) };
+  assert.equal(nextToConfirm(all, postId, c), undefined);
 });
