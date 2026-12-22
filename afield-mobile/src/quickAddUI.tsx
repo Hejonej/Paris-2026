@@ -6,6 +6,7 @@ import { PlaceSearch } from "./placeSearch";
 import { searchCities } from "./segments";
 import { addQuickEntry, quickAddTime } from "./itineraryChat";
 import { Action, Field, Label, P } from "./ui";
+import { COMMON_TIMES, TimeFields } from "./timeField";
 import { ui } from "./theme";
 
 /** Add a place found on the way straight into the day: search it, or just type a name. */
@@ -50,17 +51,18 @@ export function QuickAdd({
         </Text>
       )}
       <View style={{ marginTop: 12 }}>
-        <Label>시간</Label>
-        <Field
-          accessibilityLabel="방문 시간"
-          value={time}
-          onChangeText={(v) => {
-            setTime(v);
-            setError("");
-          }}
-          maxLength={5}
-          placeholder="15:30"
-          keyboardType="numbers-and-punctuation"
+        <TimeFields
+          items={[
+            {
+              label: "방문 시간",
+              value: time,
+              onChange: (v) => {
+                setTime(v);
+                setError("");
+              },
+              quick: COMMON_TIMES,
+            },
+          ]}
         />
       </View>
       <Label>한 줄 설명 · 선택</Label>

@@ -35,6 +35,7 @@ import {
 import { useRouter, useNavigation } from "expo-router";
 import { Page, H, P, Label, Field, Action, s } from "../../../ui";
 import { DateField } from "../../../tripFields";
+import { TimeFields } from "../../../timeField";
 import { useTripParams } from "../../../route";
 import { useTrips } from "../../../store";
 import {
@@ -52,29 +53,6 @@ import type { PlanRow, PlanningConditions } from "../../../planner";
 import { generatePlan } from "../../../aiPlanner";
 import { dateLabel } from "../../../data";
 import { ui } from "../../../theme";
-function TimeInput({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (s: string) => void;
-}) {
-  return (
-    <View style={{ flex: 1 }}>
-      <Label>{label}</Label>
-      <Field
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={onChange}
-        maxLength={5}
-        placeholder="09:00"
-        keyboardType="numbers-and-punctuation"
-      />
-    </View>
-  );
-}
 export default function Plan() {
   const { tripId, setup, focus: focusParam, date: focusDate } = useTripParams();
   // Opened from "여행 한눈에": show only that part (stays, flights or city segments).
@@ -1284,38 +1262,22 @@ export default function Plan() {
             </View>
             {row("day", "하루 시간", `${c.start}–${c.end}`)}
             {open === "day" && (
-            <View style={{ flexDirection: "row", gap: 12 }}>
-              <TimeInput
-                label="하루 시작"
-                value={c.start}
-                onChange={(v) => update("start", v)}
-              />
-              <TimeInput
-                label="하루 마무리"
-                value={c.end}
-                onChange={(v) => update("end", v)}
-              />
-            </View>
+            <TimeFields
+              items={[
+                { label: "하루 시작", value: c.start, onChange: (v) => update("start", v), quick: ["08:00", "09:00", "10:00", "11:00"] },
+                { label: "하루 마무리", value: c.end, onChange: (v) => update("end", v), quick: ["19:00", "20:00", "21:00", "22:00"] },
+              ]}
+            />
             )}
             {row("meals", "식사·휴식", `점심 ${c.lunch} · 저녁 ${c.dinner}`)}
             {open === "meals" && (<>
-            <View style={{ flexDirection: "row", gap: 12 }}>
-              <TimeInput
-                label="점심"
-                value={c.lunch}
-                onChange={(v) => update("lunch", v)}
-              />
-              <TimeInput
-                label="저녁"
-                value={c.dinner}
-                onChange={(v) => update("dinner", v)}
-              />
-              <TimeInput
-                label="휴식"
-                value={c.rest}
-                onChange={(v) => update("rest", v)}
-              />
-            </View>
+            <TimeFields
+              items={[
+                { label: "점심", value: c.lunch, onChange: (v) => update("lunch", v), quick: ["11:30", "12:00", "12:30", "13:00"] },
+                { label: "저녁", value: c.dinner, onChange: (v) => update("dinner", v), quick: ["17:30", "18:00", "18:30", "19:00"] },
+                { label: "휴식", value: c.rest, onChange: (v) => update("rest", v), quick: ["14:30", "15:00", "15:30", "16:00"] },
+              ]}
+            />
             <P>대략 이 시간쯤 식사·휴식 자리를 비워 둬요.</P>
             </>)}
             {row(
@@ -1645,20 +1607,16 @@ export default function Plan() {
                     value={flight.departDate || flight.date}
                     onChange={(v) => change("departDate", v)}
                   />
-                  <TimeInput
-                    label={`항공편 ${index + 1} 출발 시각`}
-                    value={flight.departTime || flight.time}
-                    onChange={(v) => change("departTime", v)}
+                  <TimeFields step={1}
+                    items={[{ label: `항공편 ${index + 1} 출발 시각`, value: flight.departTime || flight.time, onChange: (v) => change("departTime", v) }]}
                   />
                   <DateField
                     label={`항공편 ${index + 1} 도착 날짜 · 도착지 현지 기준`}
                     value={flight.arriveDate || flight.date}
                     onChange={(v) => change("arriveDate", v)}
                   />
-                  <TimeInput
-                    label={`항공편 ${index + 1} 도착 시각`}
-                    value={flight.arriveTime || flight.time}
-                    onChange={(v) => change("arriveTime", v)}
+                  <TimeFields step={1}
+                    items={[{ label: `항공편 ${index + 1} 도착 시각`, value: flight.arriveTime || flight.time, onChange: (v) => change("arriveTime", v) }]}
                   />
                   {!flight.fromAirport &&
                     !flight.toAirport &&
@@ -1799,10 +1757,8 @@ export default function Plan() {
                     value={event.date}
                     onChange={(v) => change("date", v)}
                   />
-                  <TimeInput
-                    label={`고정 일정 ${index + 1} 시각`}
-                    value={event.time}
-                    onChange={(v) => change("time", v)}
+                  <TimeFields
+                    items={[{ label: `고정 일정 ${index + 1} 시각`, value: event.time, onChange: (v) => change("time", v), quick: ["10:00", "12:00", "14:00", "18:00", "19:00"] }]}
                   />
                   <Label>예약으로 고정할 시간 · 분</Label>
                   <Field

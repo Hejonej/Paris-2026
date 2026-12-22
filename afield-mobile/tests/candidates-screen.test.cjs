@@ -116,6 +116,8 @@ function harness(params, initialRaw = null, options = {}) {
         };
       if (name === "expo-clipboard")
         return { getStringAsync: async () => options.clipboard || "" };
+      if (name === "@react-native-community/datetimepicker")
+        return { __esModule: true, default: "TimeWheel", DateTimePickerAndroid: { open() {} } };
       if (name === "expo-haptics")
         return {
           impactAsync: async () => {},
@@ -1731,7 +1733,7 @@ test("in-app place search fills the selected address without creating a timed vi
   assert.equal(
     detail.tree.root.findAll(
       (n) =>
-        n.type === "TextInput" && n.props.accessibilityLabel === "일정 시간",
+        n.type === "Pressable" && /^방문 시간 .*바꾸기$/.test(n.props.accessibilityLabel || ""),
     ).length,
     0,
   );
@@ -1773,11 +1775,10 @@ test("default date and suggested time add without editing; a conflict is visible
   await act(async () => tapText(detail, "날짜와 시간이 정해졌어요"));
   const field = () =>
     detail.tree.root
-      .findAllByType("TextInput")
-      .find((n) => n.props.accessibilityLabel === "일정 시간");
+      .findAll((n) => typeof n.type === "function" && n.type.name === "TimeFields")[0].props.items[0];
   const day = detail.store.trips[0].days[0];
   const initialCount = day.items.length;
-  const suggestion = field().props.value;
+  const suggestion = field().value;
   assert.ok(suggestion);
   assert.equal(
     day.items.some((e) => e.time === suggestion),
@@ -1788,7 +1789,7 @@ test("default date and suggested time add without editing; a conflict is visible
       (n) =>
         n.type === "Text" && n.children.includes("이 날짜와 시간에 일정 추가"),
     )[0].parent;
-  await act(async () => field().props.onChangeText(day.items[0].time));
+  await act(async () => field().onChange(day.items[0].time));
   await act(async () => button().props.onPress());
   assert.equal(detail.store.trips[0].days[0].items.length, initialCount);
   const visible = words(detail.tree);
@@ -1797,7 +1798,7 @@ test("default date and suggested time add without editing; a conflict is visible
     errorIndex >= 0 &&
       errorIndex < visible.indexOf("이 날짜와 시간에 일정 추가"),
   );
-  await act(async () => field().props.onChangeText(suggestion));
+  await act(async () => field().onChange(suggestion));
   await act(async () => button().props.onPress());
   assert.equal(detail.store.trips[0].days[0].items.length, initialCount + 1);
   assert.equal(h.navigation.at(-1).params.date, day.date);
@@ -2216,8 +2217,8 @@ test("adding an unverified saved place to a day confirms its address before open
   );
   assert.equal(
     view.tree.root
-      .findAllByType("TextInput")
-      .some((n) => n.props.accessibilityLabel === "일정 시간"),
+      .findAllByType("Pressable")
+      .some((n) => /^방문 시간 .*바꾸기$/.test(n.props.accessibilityLabel || "")),
     false,
   );
   await act(async () => tapText(view, "검색에 없으면 주소 직접 입력"));
@@ -2230,8 +2231,8 @@ test("adding an unverified saved place to a day confirms its address before open
   await act(async () => tapText(view, "이 주소로 확인"));
   assert.equal(
     view.tree.root
-      .findAllByType("TextInput")
-      .some((n) => n.props.accessibilityLabel === "일정 시간"),
+      .findAllByType("Pressable")
+      .some((n) => /^방문 시간 .*바꾸기$/.test(n.props.accessibilityLabel || "")),
     true,
   );
   assert.equal(
@@ -3666,4 +3667,46 @@ test("a carousel whose caption says little asks for the slides, then sorts what 
   await act(async () => tapText(v, "2개 저장"));
   assert.equal(v.inbox.state.shopping[0].note, "성수기 11~1월\n고르는 법: 달콤한 향");
   await act(async () => v.tree.unmount());
+});
+
+test("a time is picked with the wheel or a one-tap time, never typed", async () => {
+  const h = harness({});
+  const { TimeFields, wheelStep } = h.load("src/timeField.tsx");
+  assert.equal(wheelStep("21:43"), 1);
+  assert.equal(wheelStep("21:45"), 5);
+  assert.equal(wheelStep("21:45", 1), 1);
+  let values = { a: "09:10", b: "" };
+  let tree;
+  const element = () =>
+    React.createElement(TimeFields, {
+      items: [
+        { label: "시작", value: values.a, onChange: (v) => (values = { ...values, a: v }), quick: ["08:00"] },
+        { label: "끝", value: values.b, onChange: (v) => (values = { ...values, b: v }), quick: ["20:00"], emptyLabel: "자동" },
+      ],
+    });
+  await act(async () => { tree = create(element()); });
+  const press = async (label) => {
+    await act(async () => tree.root.findAllByType("Pressable").find((n) => n.props.accessibilityLabel === label).props.onPress());
+    await act(async () => tree.update(element()));
+  };
+  const wheels = () => tree.root.findAll((n) => n.type === "TimeWheel");
+  assert.equal(tree.root.findAll((n) => n.type === "TextInput").length, 0);
+  assert.equal(wheels().length, 0);
+  await press("시작 09:10, 바꾸기");
+  assert.equal(wheels().length, 1);
+  assert.equal(wheels()[0].props.minuteInterval, 5);
+  assert.equal(wheels()[0].props.value.getHours(), 9);
+  await act(async () => wheels()[0].props.onChange({ type: "set" }, new Date(2026, 0, 15, 7, 5)));
+  assert.equal(values.a, "07:05");
+  await act(async () => tree.update(element()));
+  await press("시작 08:00");
+  assert.equal(values.a, "08:00");
+  // Opening the other time moves the one wheel there; an empty time takes what the wheel shows.
+  await press("끝 자동, 바꾸기");
+  assert.equal(wheels().length, 1);
+  assert.equal(values.b, "10:00");
+  await press("끝 자동");
+  assert.equal(values.b, "");
+  assert.equal(wheels().length, 0);
+  await act(async () => tree.unmount());
 });
