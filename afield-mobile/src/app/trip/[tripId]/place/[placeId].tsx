@@ -19,6 +19,7 @@ import { useTrips } from "../../../../store";
 import { setPendingUndo, takePendingUndo } from "../../../../candidateUndo";
 import { RevisitButton } from "../../../../revisitUI";
 import { placeNoteFromPost } from "../../../../instagram";
+import { COMMON_TIMES, TimeFields } from "../../../../timeField";
 import { ui } from "../../../../theme";
 import { PlaceShopping } from "../../../../shoppingUI";
 import { addressProgress, checkingPost, nextToConfirm } from "../../../../addressCheck";
@@ -148,7 +149,7 @@ function Place() {
     });
   function add() {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(visitTime)) {
-      setMessage("시간은 09:30처럼 입력해 주세요.");
+      setMessage("방문 시간을 골라 주세요.");
       return;
     }
     const result = place(
@@ -703,22 +704,23 @@ function Place() {
                 </Pressable>
               )}
             />
-            <Label>방문 시간 · 24시간 기준</Label>
-            <Field
-              accessibilityLabel="일정 시간"
-              value={visitTime}
-              onChangeText={(v) => {
-                setTime(v);
-                setTimeEdited(true);
-                setMessage("");
-              }}
-              placeholder="HH:MM"
-              maxLength={5}
-              keyboardType="numbers-and-punctuation"
+            <TimeFields
+              items={[
+                {
+                  label: "방문 시간",
+                  value: visitTime,
+                  onChange: (v) => {
+                    setTime(v);
+                    setTimeEdited(true);
+                    setMessage("");
+                  },
+                  quick: COMMON_TIMES,
+                },
+              ]}
             />
             <P>
               {selected ? dateLabel(selected) : "날짜 미정"} ·{" "}
-              {visitTime || "방문 시간을 입력하세요"}
+              {visitTime || "방문 시간을 골라 주세요"}
             </P>
             {!!message && (
               <Text
