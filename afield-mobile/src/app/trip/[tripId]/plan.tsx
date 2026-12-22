@@ -46,10 +46,11 @@ import {
   planningSnapshot,
   planningModes,
   syncPlanningPlaces,
+  tidyClock,
   validateRows,
   MAX_PLAN_PLACES,
 } from "../../../planner";
-import type { PlanRow, PlanningConditions } from "../../../planner";
+import type { PlanRow, PlanningConditions, PlanningPart } from "../../../planner";
 import { generatePlan } from "../../../aiPlanner";
 import { dateLabel } from "../../../data";
 import { ui } from "../../../theme";
@@ -176,6 +177,21 @@ export default function Plan() {
       setStep(focus ? 0 : oneScreen ? 2 : trip.planning?.wizardStep || 0);
     }
   }, [store.ready, tripId]);
+  // 숙소·항공편·예약 are edited on their own screens on top of this one. Take in what was saved
+  // there; otherwise this screen shows the old count and its next save wipes the new entries.
+  useEffect(() => {
+    const saved = trip?.planning;
+    if (!oneScreen || !store.ready || !trip || !saved) return;
+    setC((previous) =>
+      syncPlanningPlaces(trip, {
+        ...previous,
+        stays: saved.stays,
+        flights: saved.flights,
+        fixed: saved.fixed,
+        skips: saved.skips,
+      }),
+    );
+  }, [trip?.planning]);
   const readyKey = trip
     ? readyPlaces(trip)
         .map((p) => p.id)
@@ -217,6 +233,29 @@ export default function Plan() {
     setC((prev) => ({ ...prev, [key]: value }));
     setError("");
   }
+  // A screen showing one part saves that part alone, so nothing else can block it.
+  const saveEntered = (part: PlanningPart, next: PlanningConditions) =>
+    focus
+      ? store.savePlanningPart(tripId, part, next[part])
+      : store.savePlanning(tripId, next);
+  // These screens have their save button at the bottom: the reason has to show right there.
+  const errorAtButton = !!focus || (!!setup && step === 0);
+  const errorBox = !!error && (
+    <Text
+      accessibilityRole="alert"
+      style={{
+        fontSize: 16,
+        lineHeight: 23,
+        color: ui.danger,
+        backgroundColor: ui.dangerSoft,
+        padding: 14,
+        borderRadius: 12,
+        marginBottom: 16,
+      }}
+    >
+      {error}
+    </Text>
+  );
   async function generate() {
     if (running.current) return;
     setFeedbackKey((v) => v + 1);
@@ -304,6 +343,7 @@ export default function Plan() {
     const result = store.savePlanning(tripId, updated);
     if (!result.ok) {
       setError(result.message);
+      setFeedbackKey((v) => v + 1);
       return;
     }
     setC(updated);
@@ -842,7 +882,7 @@ export default function Plan() {
       {focus ? (
         <>
           <Label>{cityLabel(trip)}</Label>
-          <H>{{ stays: "숙소", flights: "항공편", segments: "도시 구간" }[focus]}</H>
+          <H>{{ stays: "숙소", flights: "항공편", segments: "도시 구간", fixed: "예약" }[focus]}</H>
         </>
       ) : oneScreen ? (
         <H>AI로 일정 짜기</H>
@@ -908,20 +948,7 @@ export default function Plan() {
           </View>
         </>
       )}
-      {!!error && (
-        <Text
-          accessibilityRole="alert"
-          style={{
-            color: ui.danger,
-            backgroundColor: ui.dangerSoft,
-            padding: 14,
-            borderRadius: 12,
-            marginBottom: 16,
-          }}
-        >
-          {error}
-        </Text>
-      )}
+      {!errorAtButton && errorBox}
       {step === 2 && !oneScreen && (
         <P>
           일반 장소는 방문 순서와 도착 시각만 제안해요. 머무는 시간은 자유롭게
@@ -1420,7 +1447,7 @@ export default function Plan() {
             openFor={focus === "stays" ? focusDate : undefined}
             onSave={(stays) => {
               const next = { ...c, stays };
-              const r = store.savePlanning(tripId, next);
+              const r = saveEntered("stays", next);
               if (!r.ok) return r.message;
               setC(next);
               return "";
@@ -1451,7 +1478,7 @@ export default function Plan() {
                   uid,
                 );
                 const next = { ...c, flights: result.flights };
-                const saved = store.savePlanning(tripId, next);
+                const saved = saveEntered("flights", next);
                 if (!saved.ok) {
                   setError(saved.message);
                   return;
@@ -1542,10 +1569,10 @@ export default function Plan() {
                 const next = { ...c, flights };
                 setC(next);
                 setError("");
-                const r = store.savePlanning(tripId, next);
+                const r = saveEntered("flights", next);
                 setFlightNote({
                   id: flight.id,
-                  text: r.ok ? text : `${r.message} 화면 아래 ‘조건만 저장’으로 다시 저장해 주세요.`,
+                  text: r.ok ? text : `${r.message} 화면 아래 저장 버튼으로 다시 저장해 주세요.`,
                 });
               };
               const outsideTrip = (f: Flight) =>
@@ -1827,6 +1854,7 @@ export default function Plan() {
           {message}
         </Text>
       )}
+      {errorAtButton && errorBox}
       {focus === "stays" ? (
         <Action title="완료" tone="primary" onPress={() => router.back()} />
       ) : focus ? (
@@ -1834,7 +1862,12 @@ export default function Plan() {
           title="저장"
           tone="primary"
           onPress={() => {
-            const r = store.savePlanning(tripId, c);
+            const r =
+              focus === "fixed"
+                ? store.savePlanningPart(tripId, "fixed", c.fixed.map((f) => ({ ...f, time: tidyClock(f.time) })))
+                : focus === "flights"
+                  ? store.savePlanningPart(tripId, "flights", c.flights)
+                  : store.savePlanning(tripId, c);
             if (!r.ok) return setError(r.message);
             router.back();
           }}
