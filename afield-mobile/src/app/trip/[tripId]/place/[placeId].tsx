@@ -25,6 +25,7 @@ import { ui } from "../../../../theme";
 import { KindPicker } from "../../../../kindPicker";
 import { chapterLabel, guessChapters, placeKey } from "../../../../placeBook";
 import { PlaceHero } from "../../../../placeHero";
+import { photoTarget } from "../../../../placePhotos";
 import { PlaceMap } from "../../../../placeMap";
 import { usePlaceBookOverrides } from "../../../../placeBookStore";
 import { PlaceShopping } from "../../../../shoppingUI";
@@ -362,7 +363,7 @@ function Place() {
   return (
     <Page footer={footer || undefined}>
       {/* While the address is still being checked the form matters more: no empty picture band. */}
-      {(confirmed || !!info.image) && <PlaceHero name={placeText(info.name)} image={info.image} kind={shownKinds[0]} />}
+      {(confirmed || !!info.image) && <PlaceHero name={placeText(info.name)} image={info.image} photo={photoTarget(info, confirmed)} kind={shownKinds[0]} />}
       {progress.total > 1 && (!confirmed || !!fromPost) && (
         <AddressBar
           done={progress.done}
