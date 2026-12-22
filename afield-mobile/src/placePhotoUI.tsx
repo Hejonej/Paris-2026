@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useSyncExternalStore } from "react";
 import { Image, Linking, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PLACE_PHOTOS_KEY, createPlacePhotos } from "./placePhotos";
-import type { PhotoSize, PhotoTarget } from "./placePhotos";
+import type { PhotoSize, PhotoTarget, PlacePhoto } from "./placePhotos";
 import { ui } from "./theme";
 
 const PHOTOS_URL = "https://afield-claude-ai.luckyjungheywon.workers.dev/photos";
@@ -45,17 +45,37 @@ export function PhotoSource() {
   return any ? <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginVertical: 4 }}>사진 Google Maps</Text> : null;
 }
 
-/**
- * One big photo with the credit Google requires, for a place page. Renders nothing until the photo
- * is here (and nothing at all without one), so the page never waits for it.
- */
-export function PlacePhotoLarge({ target, height = 240 }: { target?: PhotoTarget; height?: number }) {
+/** Asks for the big photo of a place page and gives it once it is here. */
+export function useLargePhoto(target?: PhotoTarget) {
   const query = target?.query;
   useEffect(() => {
     if (target) void photos.open(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
-  const photo = usePlacePhoto(target, "large");
+  return usePlacePhoto(target, "large");
+}
+
+/** "사진 · author · Google Maps": Google requires it with a big photo; an author's name opens their page. */
+export function PhotoCredit({ credits }: { credits: PlacePhoto["credits"] }) {
+  return (
+    <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 6 }}>
+      {"사진 "}
+      {credits.map((c, i) => (
+        <Text key={i} onPress={c.uri ? () => void Linking.openURL(c.uri).catch(() => undefined) : undefined}>
+          {c.name + " · "}
+        </Text>
+      ))}
+      Google Maps
+    </Text>
+  );
+}
+
+/**
+ * One big photo with the credit Google requires, for a place page. Renders nothing until the photo
+ * is here (and nothing at all without one), so the page never waits for it.
+ */
+export function PlacePhotoLarge({ target, height = 240 }: { target?: PhotoTarget; height?: number }) {
+  const photo = useLargePhoto(target);
   if (!photo) return null;
   return (
     <View>
@@ -65,15 +85,7 @@ export function PlacePhotoLarge({ target, height = 240 }: { target?: PhotoTarget
         accessibilityLabel="장소 사진"
         style={{ width: "100%", height, borderRadius: 12, backgroundColor: ui.subtle }}
       />
-      <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 6 }}>
-        {"사진 "}
-        {photo.credits.map((c, i) => (
-          <Text key={i} onPress={c.uri ? () => void Linking.openURL(c.uri).catch(() => undefined) : undefined}>
-            {c.name + " · "}
-          </Text>
-        ))}
-        Google Maps
-      </Text>
+      <PhotoCredit credits={photo.credits} />
     </View>
   );
 }

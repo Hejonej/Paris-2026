@@ -9,8 +9,9 @@ import { usePlacePhoto } from "./placePhotoUI";
 import type { PhotoTarget } from "./placePhotos";
 
 // One saved place, looking the same in 가고 싶은 곳 and 저장한 곳:
+// picture or 종류 icon · name · memo (one line) · 종류 · city · schedule.
+export const KIND_ICON: Record<ChapterId, React.ComponentProps<typeof Ionicons>["name"]> = {
 // picture (Google photo once it arrives) or 종류 icon · name · memo (one line) · 종류 · city · schedule.
-const KIND_ICON: Record<ChapterId, React.ComponentProps<typeof Ionicons>["name"]> = {
   meal: "restaurant-outline",
   bakery: "ice-cream-outline",
   cafe: "cafe-outline",
