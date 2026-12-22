@@ -1,5 +1,6 @@
 import { placeText } from "../../../../placeText";
 import { cityName, searchCities } from "../../../../segments";
+import { multiCity, placeCity } from "../../../../tripCity";
 import { whenLabel } from "../../../../timeOfDay";
 import React, { useEffect, useState } from "react";
 import { Text, View, FlatList, Pressable, Linking, ScrollView, StyleSheet } from "react-native";
@@ -11,7 +12,7 @@ import { PlaceSearch } from "../../../../placeSearch";
 import { ActivityBadge } from "../../../../activityUI";
 import { inferActivity } from "../../../../activities";
 import { suggestedVisitTime } from "../../../../planning";
-import { navigationUrl } from "../../../../routing";
+import { navigationUrl, placePageUrl } from "../../../../routing";
 import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
@@ -19,6 +20,7 @@ import { useTrips } from "../../../../store";
 import { setPendingUndo, takePendingUndo } from "../../../../candidateUndo";
 import { RevisitButton } from "../../../../revisitUI";
 import { placeNoteFromPost } from "../../../../instagram";
+import { COMMON_TIMES, TimeFields } from "../../../../timeField";
 import { ui } from "../../../../theme";
 import { PlaceShopping } from "../../../../shoppingUI";
 import { addressProgress, checkingPost, nextToConfirm } from "../../../../addressCheck";
@@ -64,6 +66,8 @@ function Place() {
   const [menuOpen, setMenuOpen] = useState(false);
   // A tapped search result waits here until the traveler presses 이 주소로 확인; leaving drops it.
   const [picked, setPicked] = useState<GoogleMatch>();
+  // The city chip the traveler tapped while searching.
+  const [cityPick, setCityPick] = useState("");
   const [listOpen, setListOpen] = useState(false);
   // Arrived here because the previous place was taken out: 되돌리기 sits in the notice.
   const [undo] = useState(() => (notice ? takePendingUndo() : undefined));
@@ -102,6 +106,9 @@ function Place() {
     }
     return "";
   };
+  // The same city the lists sort it under, read from its address first (not the old default area).
+  const city = placeCity(trip, info) || (multiCity(trip) ? "" : info.area || trip.city);
+  const pickedCity = picked && multiCity(trip) ? placeCity(trip, { ...info, address: picked.address, ...(cityPick ? { city: cityPick } : {}) }) : "";
   const postId = checkingPost(trip, placeId, fromPost);
   const progress = addressProgress(trip, postId);
   const nextPlace = nextToConfirm(trip, postId, placeId);
@@ -118,7 +125,7 @@ function Place() {
   }) {
     // The memo first: if this turns out to be a place already saved, it travels with the merge.
     if (note.trim() !== savedNote) setPlaceNote(tripId, placeId, note);
-    const result = confirmPlace(tripId, placeId, details);
+    const result = confirmPlace(tripId, placeId, { ...details, ...(cityPick ? { city: cityPick } : {}) });
     setMessage(result.message);
     // Several places in one post: go straight on to the next one still to check.
     if (result.ok && !confirmed && nextPlace && addToDay !== "1")
@@ -148,7 +155,7 @@ function Place() {
     });
   function add() {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(visitTime)) {
-      setMessage("시간은 09:30처럼 입력해 주세요.");
+      setMessage("방문 시간을 골라 주세요.");
       return;
     }
     const result = place(
@@ -176,12 +183,15 @@ function Place() {
           <Text style={{ fontSize: 16, color: ui.lemonInk }}>이곳이 맞나요?</Text>
           <Text style={{ fontSize: 20, lineHeight: 27, fontWeight: "800", color: ui.ink, marginTop: 6 }}>{picked.name}</Text>
           <Text selectable style={{ fontSize: 16, lineHeight: 23, color: ui.ink, marginTop: 4 }}>{picked.address}</Text>
+          {!!pickedCity && (
+            <Text style={{ fontSize: 16, lineHeight: 23, color: ui.lemonInk, marginTop: 4 }}>{cityName(pickedCity)}에 저장돼요</Text>
+          )}
           <Action
             title="지도에서 보기 ↗"
             tone="link"
             onPress={() =>
               Linking.openURL(
-                `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(picked.query)}&query_place_id=${encodeURIComponent(picked.googlePlaceId)}`,
+                placePageUrl(picked),
               ).catch(() => setMessage("지도를 열지 못했어요."))
             }
           />
@@ -193,6 +203,8 @@ function Place() {
           city={trip.city}
           country={trip.country}
           choices={searchCities(trip)}
+          startCity={cityPick || city}
+          onCity={setCityPick}
           name={manualName}
           onNameChange={setManualName}
           onSelect={(match) => {
@@ -263,7 +275,7 @@ function Place() {
   const hereDay = trip.days.find((d) => d.date === initialDate) || scheduled[0];
   const hereEntry = hereDay?.items.find((e) => (e.placeId || e.location?.placeId) === placeId);
   const meta = [
-    cityName(info.area || trip.city),
+    city ? cityName(city) : "도시 미정",
     hereDay && hereEntry
       ? `${dateLabel(hereDay.date)} ${whenLabel(trip, hereDay.date, hereEntry)}`
       : scheduled.length
@@ -299,7 +311,7 @@ function Place() {
       hereEntry && hereDay && ["swap-horizontal-outline", "다른 장소로 바꾸기", () =>
         router.push({ pathname: "/trip/[tripId]/entry/[entryId]", params: { tripId, date: hereDay.date, entryId: hereEntry.id } })],
       confirmed && (hereEntry || !saved) && ["add-circle-outline", "일정에 추가", openAdd],
-      imported && confirmed && ["create-outline", "주소 수정", () => { setMessage(""); setPicked(undefined); setAddressOpen(true); }],
+      imported && confirmed && ["create-outline", "주소 수정", () => { setMessage(""); setPicked(undefined); setCityPick(""); setAddressOpen(true); }],
       saved && ["remove-circle-outline", "가고 싶은 곳에서 빼기", remove],
     ].filter(Boolean) as [React.ComponentProps<typeof Ionicons>["name"], string, () => void][]
   );
@@ -489,6 +501,19 @@ function Place() {
             {info.query}
           </Text>
           <StatusLine label="주소 확인됨" verified />
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`${placeText(info.name)} 구글 지도에서 보기`}
+            onPress={() =>
+              Linking.openURL(
+                placePageUrl({ name: info.name, query: info.query, googlePlaceId: "googlePlaceId" in info ? info.googlePlaceId : undefined }),
+              ).catch(() => setMessage("지도를 열지 못했어요."))
+            }
+            style={[ps.big, { flex: 0, alignSelf: "flex-start", minHeight: 44, paddingHorizontal: 14, marginTop: 12 }]}
+          >
+            <Ionicons name="map-outline" size={18} color={ui.ink} />
+            <Text style={ps.bigText}>구글 지도에서 보기</Text>
+          </Pressable>
           {!!info.description && !imported && (
             <Text style={{ fontSize: 16, lineHeight: 24, color: ui.muted, marginTop: 10 }}>{info.description}</Text>
           )}
@@ -703,22 +728,23 @@ function Place() {
                 </Pressable>
               )}
             />
-            <Label>방문 시간 · 24시간 기준</Label>
-            <Field
-              accessibilityLabel="일정 시간"
-              value={visitTime}
-              onChangeText={(v) => {
-                setTime(v);
-                setTimeEdited(true);
-                setMessage("");
-              }}
-              placeholder="HH:MM"
-              maxLength={5}
-              keyboardType="numbers-and-punctuation"
+            <TimeFields
+              items={[
+                {
+                  label: "방문 시간",
+                  value: visitTime,
+                  onChange: (v) => {
+                    setTime(v);
+                    setTimeEdited(true);
+                    setMessage("");
+                  },
+                  quick: COMMON_TIMES,
+                },
+              ]}
             />
             <P>
               {selected ? dateLabel(selected) : "날짜 미정"} ·{" "}
-              {visitTime || "방문 시간을 입력하세요"}
+              {visitTime || "방문 시간을 골라 주세요"}
             </P>
             {!!message && (
               <Text

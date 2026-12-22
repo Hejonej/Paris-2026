@@ -46,7 +46,7 @@ export default function PlaceBook() {
   const cityOf = (e: BookEntry) => {
     for (const h of e.homes) {
       const t = live.find((x) => x.id === h.tripId);
-      const c = t ? placeCity(t, { area: e.area, address: e.address, note: e.note }) : "";
+      const c = t ? placeCity(t, { area: e.area, address: e.address, note: e.note, city: e.city }) : "";
       if (c) return c;
     }
     return e.area || "";

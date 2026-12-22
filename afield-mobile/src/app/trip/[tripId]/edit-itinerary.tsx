@@ -26,6 +26,7 @@ import {
 } from "../../../manualEditing";
 import { placeText } from "../../../placeText";
 import { editHaptic } from "../../../haptics";
+import { COMMON_TIMES, TimeFields } from "../../../timeField";
 import { ui } from "../../../theme";
 const HEIGHT = 88;
 type DragEvent = PanResponderGestureState;
@@ -678,15 +679,21 @@ export default function EditItinerary() {
                 </Pressable>
               ))}
             </View>
-            <Label>시간 · 비우면 빈 시간 제안</Label>
-            <Field
-              accessibilityLabel="옮길 방문 시간"
-              value={target.time}
-              onChangeText={(time) => setTarget({ ...target, time })}
-              placeholder="HH:MM"
-              maxLength={5}
-              keyboardType="numbers-and-punctuation"
-            />
+            <View style={{ marginTop: 16 }}>
+              <TimeFields
+                // A new day starts over with an automatic time and a closed wheel.
+                key={target.date}
+                items={[
+                  {
+                    label: "옮길 시간",
+                    value: target.time,
+                    onChange: (time) => setTarget({ ...target, time }),
+                    quick: COMMON_TIMES,
+                    emptyLabel: "빈 시간에 자동",
+                  },
+                ]}
+              />
+            </View>
             <Action
               title="편집안에 반영"
               tone="primary"
