@@ -44,6 +44,7 @@ import {
   readyPlaces,
   planPlaces,
   upcomingRange,
+  PACE_VISITS,
   localToday,
   planningSnapshot,
   planningModes,
@@ -775,6 +776,38 @@ export default function Plan() {
                 )}
             </View>
           ))}
+        {!!draft.recommendations?.length && (
+          <View style={{ marginVertical: 12 }}>
+            <Text style={s.title}>AI가 추천한 새 장소</Text>
+            <P>
+              조건에 맞는데 저장한 곳에 없어서 추천만 했어요. 일정에는 아직 안
+              넣었어요. 지도에서 보고 마음에 들면 가고 싶은 곳에 저장해 주세요.
+            </P>
+            {draft.recommendations.map((r) => (
+              <Pressable
+                key={r.name}
+                accessibilityRole="link"
+                accessibilityLabel={`${r.name} 지도에서 보기`}
+                onPress={() =>
+                  Linking.openURL(
+                    "https://www.google.com/maps/search/?api=1&query=" +
+                      encodeURIComponent([r.name, r.area].filter(Boolean).join(", ")),
+                  ).catch(() => setError("지도를 열지 못했어요."))
+                }
+                style={{ paddingVertical: 14, borderBottomWidth: 1, borderColor: ui.line }}
+              >
+                <Text style={{ fontSize: 16, lineHeight: 24, fontWeight: "600", color: ui.ink }}>
+                  {r.name}
+                  {r.date ? ` · ${dateLabel(r.date)}` : ""}
+                </Text>
+                <Text style={{ fontSize: 14, lineHeight: 22, color: ui.muted, marginTop: 4 }}>
+                  {[r.area, r.reason].filter(Boolean).join(" · ")}
+                </Text>
+                <Text style={{ fontSize: 14, color: ui.blue, marginTop: 4 }}>지도에서 보기 ↗</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         {!!draft.unplaced.length && (
           <View style={{ marginVertical: 12 }}>
             <Text style={s.title}>이번에 넣지 못한 장소</Text>
@@ -1391,6 +1424,9 @@ export default function Plan() {
                   <Text style={{ fontSize: 16, fontWeight: "600", color: c.pace === p.id ? ui.blue : ui.ink }}>
                     {c.pace === p.id ? "✓ " : ""}
                     {placeText(p.name)}
+                  </Text>
+                  <Text style={{ fontSize: 13, color: c.pace === p.id ? ui.blue : ui.muted }}>
+                    하루 {PACE_VISITS[p.id]}곳+
                   </Text>
                 </Pressable>
               ))}

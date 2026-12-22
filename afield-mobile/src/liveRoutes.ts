@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import Constants from "expo-constants";
 import type { TravelMode, Trip } from "./data";
 import { entryLocation } from "./routing";
-import { dayBase, planningModes, planPlaces, localToday } from "./planner";
+import { dayBase, planningModes, planPlaces, localToday, PACE_VISITS } from "./planner";
 import { validRouteContext } from "./routeFacts";
 import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
@@ -230,7 +230,7 @@ async function largePlanRoutes(trip: Trip, used: Set<string | undefined>, signal
       const on = citiesOn(trip, d.date);
       return { date: d.date, city: on[on.length - 1]?.city || trip.city, base: b.origin?.query, addresses: [...new Set(addresses)].slice(0, 6) };
     });
-  const perDay = { relaxed: 4, balanced: 6, active: 8 }[c.pace] || 6;
+  const perDay = PACE_VISITS[c.pace] || PACE_VISITS.balanced;
   // Split into small requests (each fits the Worker's per-request limit):
   // 1. locate every address, 2. group places per day nearby, 3. travel times inside each day only.
   await locateAll([...places.map((p) => p.query), ...days.flatMap((d) => d.addresses)], signal);

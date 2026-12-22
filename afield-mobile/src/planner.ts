@@ -85,7 +85,14 @@ export type PlanRow = {
   // Changed by the traveler in the review chat: kept as asked, without the generator's checks.
   edited?: boolean;
 };
+// Visits per day the traveler wants at each pace (2026-12-22: 여유롭게 10+, 적당히 13+, 알차게 15+).
+// These are targets for the AI; the app only stops a day at DAY_VISIT_CAP.
+export const PACE_VISITS = { relaxed: 10, balanced: 13, active: 15 } as const;
+export const DAY_VISIT_CAP = 20;
+export type PlanRecommendation = { name: string; area?: string; date?: string; reason: string };
 export type PlanDraft = {
+  // Places the AI suggests that are not saved yet (e.g. a supermarket near the hotel).
+  recommendations?: PlanRecommendation[];
   // Meal/rest slots the traveler removed or replaced in the review chat.
   hiddenAnchors?: string[];
   visitTiming?: "flexible";
@@ -954,8 +961,8 @@ export function validateRows(
             : "브런치·아침 장소는 오전~점심(13:30 전)에 배치해 주세요";
       else if (tag === "meal" && !replaceable)
         reason = "식사 장소는 확보한 점심/저녁 시간에 배치해 주세요";
-      else if (count >= { relaxed: 3, balanced: 5, active: 7 }[c.pace])
-        reason = "선택한 여행 속도의 하루 방문 수 초과";
+      else if (count >= DAY_VISIT_CAP)
+        reason = `하루 ${DAY_VISIT_CAP}곳 초과`;
       else if (
         busy.some(
           (b) =>
@@ -1258,7 +1265,13 @@ export function validDraft(x: unknown): x is PlanDraft {
         d.hiddenAnchors.every((v) => typeof v === "string"))) &&
     [d.id, d.generatedAt, d.baseSnapshot].every((v) => typeof v === "string") &&
     Array.isArray(d.rows) &&
-    d.rows.length <= 100 &&
+    d.rows.length <= 400 &&
+    (d.recommendations === undefined ||
+      (Array.isArray(d.recommendations) &&
+        d.recommendations.length <= 20 &&
+        d.recommendations.every(
+          (r) => r && typeof r.name === "string" && typeof r.reason === "string",
+        ))) &&
     new Set(d.rows.map((r) => r?.id)).size === d.rows.length &&
     d.rows.every((r) => r?.kind === "place") &&
     Array.isArray(d.anchors) &&

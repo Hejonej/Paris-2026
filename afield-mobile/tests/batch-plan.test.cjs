@@ -187,12 +187,12 @@ test("must-go places take seats first and left-out ones get a clear reason", asy
 });
 
 test("too many must-go places for the days explains seats instead of a vague reason", async () => {
-  const t = bigTrip(3, 30);
+  const t = bigTrip(3, 60);
   t.planning.mustIds = [...t.planning.selectedIds];
   const draft = await ai.generatePlan(t, undefined, fakeAI([]));
   assert.ok(draft.unplaced.length > 0);
   assert.ok(
-    draft.unplaced.every((u) => /3일 × 하루 5곳.*15자리인데 꼭 가기 장소가 30곳/.test(u.reason)),
+    draft.unplaced.every((u) => /3일 × 하루 13곳.*39자리인데 꼭 가기 장소가 60곳/.test(u.reason)),
     draft.unplaced[0].reason,
   );
 });
@@ -232,4 +232,23 @@ test("mid-trip, AI planning starts from tomorrow unless a later range was chosen
   assert.equal(JSON.stringify(planner.upcomingRange(t, { rangeStart: day(-2), rangeEnd: day(-1) })), JSON.stringify({ rangeStart: day(1), rangeEnd: day(3) }));
   const before = { start: day(5), end: day(8), days: [] };
   assert.equal(JSON.stringify(planner.upcomingRange(before, { rangeStart: day(5) })), JSON.stringify({ rangeStart: day(5) }));
+});
+
+test("a day can hold the traveler's pace (10/13/15+), not 3/5/7", () => {
+  const t = bigTrip(1, 16);
+  t.planning.pace = "relaxed";
+  const times = ["08:10","08:40","09:10","09:40","10:10","10:40","11:10","13:40","14:10","14:40","15:10","15:40","16:10","16:40","17:10","17:40"];
+  const d = ai.decodePlan(t, { suggestions: t.planning.selectedIds.map((id, i) => ({ type: "ADD", placeId: id, date: t.days[0].date, time: times[i] })) });
+  assert.ok(d.rows.length >= 10, `placed ${d.rows.length}: ${d.issues.slice(0, 3)}`);
+  assert.equal(ai.buildPlanRequest(t).dailyVisitTarget, 10);
+});
+test("places the AI recommends but the traveler has not saved come back as recommendations", async () => {
+  const t = bigTrip(2, 3);
+  const draft = await ai.generatePlan(t, undefined, async () => ({
+    ok: true,
+    json: async () => ({ suggestions: [], recommendations: [{ name: "Coles Melbourne Central", area: "Melbourne CBD", reason: "호텔 근처 마트" }, { name: "" }] }),
+  }));
+  assert.equal(draft.recommendations.length, 1);
+  assert.equal(draft.recommendations[0].name, "Coles Melbourne Central");
+  assert.equal(planner.validDraft(draft), true);
 });
