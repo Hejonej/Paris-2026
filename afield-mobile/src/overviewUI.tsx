@@ -121,7 +121,7 @@ export function TripOverview({ trip, today }: { trip: Trip; today?: string }) {
                 }}
                 style={[styles.modeChip, r.mode === m.id && styles.modeChipOn]}
               >
-                <Text style={[styles.modeChipText, r.mode === m.id && { color: "#fff" }]}>{m.label}</Text>
+                <Text style={[styles.modeChipText, r.mode === m.id && { fontWeight: "700" }]}>{m.label}</Text>
               </Pressable>
             ))}
             {picking && (
@@ -234,10 +234,10 @@ const styles = StyleSheet.create({
   markerDone: { backgroundColor: ui.ink },
   markerOpen: { backgroundColor: ui.bg, borderWidth: 1.5, borderStyle: "dashed", borderColor: "#9A9A9A" },
   modeChip: { height: 30, justifyContent: "center", paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: ui.line, backgroundColor: ui.surface },
-  modeChipOn: { backgroundColor: ui.ink, borderColor: ui.ink },
+  modeChipOn: { backgroundColor: ui.lemon, borderColor: ui.ink },
   modeChipText: { fontSize: 16, fontWeight: "600", color: ui.ink },
   chips: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 2 },
-  chip: { height: 30, justifyContent: "center", paddingHorizontal: 12, borderRadius: 15, backgroundColor: ui.blueSoft },
+  chip: { height: 30, justifyContent: "center", paddingHorizontal: 12, borderRadius: 15, backgroundColor: ui.subtle },
   chipText: { fontSize: 16, fontWeight: "700", color: ui.blue },
   optOut: { height: 30, justifyContent: "center" },
   optOutText: { fontSize: 16, color: ui.muted },

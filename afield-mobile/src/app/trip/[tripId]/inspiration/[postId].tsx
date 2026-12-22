@@ -536,7 +536,7 @@ function Inspiration() {
               )}
             </View>
             {merged && (
-              <View style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 2, borderRadius: 99, backgroundColor: ui.lemon, borderWidth: 1.5, borderColor: ui.ink }}>
+              <View style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 2, borderRadius: 99, backgroundColor: ui.subtle }}>
                 <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>합침</Text>
               </View>
             )}
@@ -635,7 +635,7 @@ function Inspiration() {
               borderRadius: 12,
               borderWidth: 1,
               borderColor: pressed ? ui.ink : ui.line,
-              backgroundColor: pressed ? ui.lemon : ui.surface,
+              backgroundColor: pressed ? ui.subtle : ui.surface,
             })}
           >
             <Text numberOfLines={2} style={{ fontSize: 17, lineHeight: 24, fontWeight: "600", color: ui.ink }}>{c.name}</Text>
@@ -738,7 +738,7 @@ function Inspiration() {
             <BarButton title={reviewMode ? `${keptTotal}개 저장 · 다음 ›` : `${keptTotal}개 저장`} tone="dark" onPress={saveSorted} />
           )}
           {bar === "pick" && picked.length >= 2 && (
-            <BarButton title="하나로 합치기" tone="lemon" onPress={() => setMergeOpen(true)} />
+            <BarButton title="하나로 합치기" tone="outline" onPress={() => setMergeOpen(true)} />
           )}
           {(bar === "pick" || bar === "merged") && saveAs !== "place" && (
             <BarButton
@@ -796,7 +796,7 @@ function BarHead({ text, action, onPress }: { text: string; action: string; onPr
     </View>
   );
 }
-function BarButton({ title, tone, onPress }: { title: string; tone?: "dark" | "lemon"; onPress: () => void }) {
+function BarButton({ title, tone, onPress }: { title: string; tone?: "dark" | "outline"; onPress: () => void }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -806,9 +806,9 @@ function BarButton({ title, tone, onPress }: { title: string; tone?: "dark" | "l
         minHeight: 52,
         paddingHorizontal: 8,
         borderRadius: 12,
-        borderWidth: tone === "lemon" ? 1.5 : 0,
-        borderColor: ui.ink,
-        backgroundColor: tone === "dark" ? ui.ink : tone === "lemon" ? ui.lemon : ui.subtle,
+        borderWidth: tone === "outline" ? 1 : 0,
+        borderColor: ui.line,
+        backgroundColor: tone === "dark" ? ui.ink : tone === "outline" ? ui.surface : ui.subtle,
         alignItems: "center",
         justifyContent: "center",
         opacity: pressed ? 0.7 : 1,

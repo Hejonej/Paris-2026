@@ -1062,7 +1062,7 @@ export default function Plan() {
                           accessibilityState={{ selected: on }}
                           accessibilityLabel={`${seg.city} ${start}부터 ${end}까지, ${seg.city} 장소 ${n}곳. ${on ? "선택 해제" : "선택"}`}
                           onPress={() => pickSegments(on ? segPick.filter((id) => id !== seg.id) : [...segPick, seg.id])}
-                          style={{ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: on ? ui.blue : ui.line, backgroundColor: on ? ui.blueSoft : ui.surface }}
+                          style={{ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: on ? ui.blue : ui.line, backgroundColor: on ? ui.lemon : ui.surface }}
                         >
                           {on && <Text style={{ fontSize: 16, fontWeight: "700", color: ui.blue }}>✓</Text>}
                           <Text style={{ fontSize: 16, fontWeight: "600", color: on ? ui.blue : ui.ink }}>
@@ -1429,7 +1429,7 @@ export default function Plan() {
                       borderRadius: 12,
                       borderWidth: 1,
                       borderColor: checked ? ui.blue : ui.line,
-                      backgroundColor: checked ? ui.blueSoft : ui.surface,
+                      backgroundColor: checked ? ui.lemon : ui.surface,
                       alignItems: "center",
                       justifyContent: "center",
                     }}
@@ -1609,7 +1609,7 @@ export default function Plan() {
         <View
           style={{
             padding: 16,
-            backgroundColor: ui.blueSoft,
+            backgroundColor: ui.lemon,
             borderRadius: 12,
             marginBottom: 16,
           }}

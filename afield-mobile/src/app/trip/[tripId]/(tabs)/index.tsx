@@ -74,7 +74,7 @@ export default function Home() {
   if (!trip.candidates.length) todos.push(<TaskRow key="ig" icon="logo-instagram" text="가고 싶은 장소 모으기" action="가져오기" onPress={() => router.push({ pathname: "/trip/[tripId]/instagram", params: { tripId } })} />);
   const shortcut = (icon: React.ComponentProps<typeof Ionicons>["name"], label: string, detail: string, onPress: () => void, a11y?: string) => (
     <Pressable accessibilityRole="button" accessibilityLabel={a11y || label} onPress={onPress} style={styles.shortcut}>
-      <View style={styles.shortcutIcon}><Ionicons name={icon} size={20} color={ui.blue} /></View>
+      <View style={[styles.shortcutIcon, icon === "sparkles-outline" && { backgroundColor: ui.lemon }]}><Ionicons name={icon} size={20} color={ui.blue} /></View>
       <Text style={styles.shortcutLabel} numberOfLines={1}>{label}</Text>
       <Text style={styles.shortcutDetail} numberOfLines={1}>{detail}</Text>
     </Pressable>
@@ -100,7 +100,7 @@ export default function Home() {
             <View style={styles.stopRail}>
               <View style={[styles.stopLine, i === 0 && { opacity: 0 }]} />
               <View style={[styles.stopDot, done && styles.stopDone, here && styles.stopHere]}>
-                {here && <Ionicons name="location" size={14} color={ui.ink} />}
+                {here && <Ionicons name="location" size={14} color="#fff" />}
               </View>
               <View style={[styles.stopLine, i === cities.length - 1 && { opacity: 0 }]} />
             </View>
@@ -122,11 +122,11 @@ export default function Home() {
         <Text style={styles.nextLabel}>{`다음 · ${whenLabel(trip, next.date, nextUp)}`}</Text>
         <Text style={styles.nextName} numberOfLines={2}>{nextUp.name}</Text>
         <View style={styles.nextButtons}>
-          {!!nextLocation && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 길찾기`} onPress={() => Linking.openURL(navigationUrl(nextLocation, planningModes(trip.planning)[0])).catch(() => undefined)} style={[styles.bigButton, styles.bigPrimary]}>
-            <Ionicons name="navigate" size={20} color="#fff" /><Text style={[styles.bigText, { color: "#fff" }]}>길찾기</Text>
+          {!!nextLocation && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 길찾기`} onPress={() => Linking.openURL(navigationUrl(nextLocation, planningModes(trip.planning)[0])).catch(() => undefined)} style={styles.bigButton}>
+            <Ionicons name="navigate" size={20} color={ui.ink} /><Text style={styles.bigText}>길찾기</Text>
           </Pressable>}
-          {isToday && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 완료`} onPress={() => setVisit(trip.id, next.date, nextUp.id, true)} style={[styles.bigButton, { backgroundColor: ui.lemon, borderColor: ui.ink }]}>
-            <Ionicons name="checkmark" size={20} color={ui.ink} /><Text style={styles.bigText}>완료</Text>
+          {isToday && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 완료`} onPress={() => setVisit(trip.id, next.date, nextUp.id, true)} style={[styles.bigButton, styles.bigPrimary]}>
+            <Ionicons name="checkmark" size={20} color="#fff" /><Text style={[styles.bigText, { color: "#fff" }]}>완료</Text>
           </Pressable>}
         </View>
         {after.slice(0, 3).map((item) => <View key={item.id} style={styles.afterRow}><Text style={styles.time}>{whenLabel(trip, next.date, item)}</Text><Text style={styles.itemName} numberOfLines={1}>{item.name}</Text></View>)}
@@ -161,10 +161,10 @@ const styles = StyleSheet.create({
   band: { marginHorizontal: -20, marginTop: 28, paddingHorizontal: 20, paddingTop: 24, borderTopWidth: 1, paddingBottom: 20, backgroundColor: ui.surface, borderBottomWidth: 1, borderColor: ui.line },
   section: { paddingTop: 28 },
   sectionTitle: { fontSize: 22, lineHeight: 30, fontWeight: "800", color: ui.ink, marginBottom: 10, letterSpacing: -0.4 },
-  nextLabel: { fontSize: 16, fontWeight: "700", color: ui.lemonInk },
+  nextLabel: { fontSize: 16, fontWeight: "600", color: ui.muted },
   nextName: { fontSize: 26, lineHeight: 34, fontWeight: "800", color: ui.ink, marginTop: 4, letterSpacing: -0.5 },
   nextButtons: { flexDirection: "row", gap: 10, marginTop: 16, marginBottom: 12 },
-  bigButton: { flex: 1, minHeight: 52, borderRadius: 12, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: ui.line, backgroundColor: ui.bg },
+  bigButton: { flex: 1, minHeight: 52, borderRadius: 12, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: ui.line, backgroundColor: ui.surface },
   bigPrimary: { backgroundColor: ui.blue, borderColor: ui.blue },
   bigText: { fontSize: 17, fontWeight: "700", color: ui.ink },
   afterRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 40 },
@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
   stopLine: { flex: 1, height: 2, backgroundColor: ui.line },
   stopDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: ui.ink, backgroundColor: ui.bg },
   stopDone: { backgroundColor: ui.muted, borderColor: ui.muted },
-  stopHere: { width: 28, height: 28, borderRadius: 14, borderWidth: 1.5, borderColor: ui.ink, backgroundColor: ui.lemon, alignItems: "center", justifyContent: "center" },
+  stopHere: { width: 28, height: 28, borderRadius: 14, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center" },
   stopCity: { fontSize: 17, fontWeight: "700", color: ui.ink, marginTop: 6 },
   stopDates: { fontSize: 16, color: ui.muted },
   strip: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 10 },
@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 1,
   },
-  shortcutIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: ui.lemon, alignItems: "center", justifyContent: "center", marginBottom: 12 },
+  shortcutIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center", marginBottom: 12 },
   shortcutLabel: { fontSize: 16, fontWeight: "700", color: ui.ink },
   shortcutDetail: { fontSize: 16, color: ui.muted, marginTop: 2 },
 });

@@ -120,7 +120,7 @@ export function ClipboardPrompt() {
               }}
               style={{ minHeight: 40, paddingHorizontal: 10, justifyContent: "center" }}
             >
-              <Text style={{ color: ui.lemon, fontWeight: "700", fontSize: 16 }}>장소 확인</Text>
+              <Text style={{ color: "#fff", fontWeight: "700", fontSize: 16 }}>장소 확인</Text>
             </Pressable>
           )
         )}
