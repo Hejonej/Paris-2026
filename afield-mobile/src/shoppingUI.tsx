@@ -469,7 +469,15 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
                 <Action
                   title="게시물 보기"
                   tone="link"
-                  onPress={() => router.push({ pathname: "/inbox/[itemId]", params: { itemId: s.sourceItemId! } })}
+                  onPress={() => {
+                    const from = inbox.state.items.find((i) => i.id === s.sourceItemId);
+                    if (from?.tripPost)
+                      router.push({
+                        pathname: "/trip/[tripId]/inspiration/[postId]",
+                        params: { tripId: from.tripPost.tripId, postId: from.post.id },
+                      });
+                    else router.push({ pathname: "/inbox/[itemId]", params: { itemId: s.sourceItemId! } });
+                  }}
                 />
               )}
               {!!s.sourceUrl && <Action title="원본 열기" tone="link" onPress={() => Linking.openURL(s.sourceUrl)} />}

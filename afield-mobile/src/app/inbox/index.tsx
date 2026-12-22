@@ -6,7 +6,7 @@ import { Page, Action, Field } from "../../ui";
 import { ui } from "../../theme";
 import { useInbox } from "../../inboxStore";
 import { useTrips } from "../../store";
-import { itemStatus, pendingCandidates, inboxCounts } from "../../inbox";
+import { itemStatus, pendingCandidates, inboxCounts, sharedItems } from "../../inbox";
 import type { ItemStatus } from "../../inbox";
 import { platformLabel } from "../../capture";
 import { Chip, ItemRow, Segments, statusLabel } from "../../inboxUI";
@@ -48,7 +48,7 @@ export default function InboxHome() {
   }
 
   const groups: ItemStatus[] = ["to_review", "needs_screenshot"];
-  const items = inbox.state.items;
+  const items = sharedItems(inbox.state);
   const openItem = (itemId: string) => router.push({ pathname: "/inbox/[itemId]", params: { itemId } });
   return (
     <Page>

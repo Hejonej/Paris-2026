@@ -1,3 +1,4 @@
+import { sharedItems } from "../inbox";
 import React, { useState } from "react";
 import { Text, View, ActivityIndicator } from "react-native";
 import { Page, Action } from "../ui";
@@ -71,7 +72,7 @@ export default function BackupScreen() {
         내보낸 파일을 새 버전에서 가져오면 돼요.
       </Text>
       <Text style={{ fontSize: 16, color: ui.muted, marginTop: 8 }}>
-        이 기기: 여행 {all.length}개 · 저장한 게시물 {posts}개 · 장소 {places}곳 · 받은 공유 {inbox.state.items.length}개 · 내
+        이 기기: 여행 {all.length}개 · 저장한 게시물 {posts}개 · 장소 {places}곳 · 받은 공유 {sharedItems(inbox.state).length}개 · 내
         보관함 {inbox.state.library.length}곳
       </Text>
       <Action title="백업 내보내기" tone="primary" disabled={!!busy} onPress={exportNow} />

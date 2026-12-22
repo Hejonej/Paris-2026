@@ -4,6 +4,7 @@ import { uploadImages } from "./captureMedia";
 import { requestScreenExtraction, ExtractionError } from "./screenExtraction";
 import type { InboxItem } from "./inbox";
 import type { ExtractionResult } from "./capture";
+import type { InspirationPost } from "./data";
 import { requestPostReading, ReadPostMissing } from "./postReading";
 import type { ReadProduct, ReadTip } from "./postReading";
 
@@ -75,5 +76,37 @@ export async function readInboxItem(
       return extractInboxItem(item, area, inbox.applyExtraction, onProgress);
     }
     return { ok: false, message: e instanceof Error ? e.message : "읽지 못했어요. 다시 시도해 주세요." };
+  }
+}
+
+// A post saved in a trip (Instagram import): read from its caption plus any screen text the capture
+// panel already got, so a long carousel is never sent twice. Reads only the one post that is open.
+export const tripPostText = (post: InspirationPost) =>
+  [post.name, post.caption === post.name ? "" : post.caption, post.capture?.screenText].filter(Boolean).join("\n");
+export const readableTripPost = (post: InspirationPost) =>
+  [post.caption, post.capture?.screenText]
+    .filter(Boolean)
+    .join("\n")
+    .replace(/https?:\/\/\S+/g, "")
+    .trim().length >= 8;
+export async function readTripPost(
+  tripId: string,
+  post: InspirationPost,
+  city: string,
+  inbox: {
+    openTripPost: (tripId: string, post: InspirationPost) => InboxItem | undefined;
+    applyReading: (
+      itemId: string,
+      read: { result: ExtractionResult; products: ReadProduct[]; tips: ReadTip[] },
+    ) => { ok: boolean; message: string };
+  },
+) {
+  try {
+    const read = await requestPostReading({ images: [], text: tripPostText(post), city, platform: post.platform || "instagram" });
+    const item = inbox.openTripPost(tripId, post);
+    if (!item) return { ok: false, message: "보관함을 불러오지 못해 나누지 못했어요. 앱을 닫았다가 다시 열어 주세요." };
+    return inbox.applyReading(item.id, read);
+  } catch (e) {
+    return { ok: false, message: e instanceof Error && !(e instanceof ReadPostMissing) ? e.message : "지금은 나누지 못했어요. 잠시 후 다시 시도해 주세요." };
   }
 }

@@ -18,7 +18,8 @@ import { Sheet } from "../../sheet";
 import { routeValue } from "../../route";
 import { shoppingList } from "../../shopping";
 import { tipList } from "../../postReading";
-import type { ReadProduct, ReadTip } from "../../postReading";
+import type { ReadProduct } from "../../postReading";
+import { Row, SectionTitle, SheetLine, tipWhere } from "../../readingUI";
 import { ShoppingRow } from "../../shoppingUI";
 import { suggestSlot } from "../../slotSuggest";
 import { tripPlaces } from "../../data";
@@ -34,8 +35,6 @@ const hint = {
   text: "",
   screen: "",
 };
-const tipWhere = (t: ReadTip, city: string) =>
-  t.kind === "place" ? `${t.place} 메모에 넣어요` : t.kind === "prep" ? "출발 전에 챙길 것" : city ? `${city} 꿀팁` : "도시 꿀팁";
 
 type Fix = { kind: "place"; id: string; name: string } | { kind: "product"; p: ReadProduct } | null;
 
@@ -122,7 +121,7 @@ export default function InboxItemScreen() {
   const placeTips = (placeName: string) => tips.filter((t) => t.kind === "place" && placeKey(t.place) === placeKey(placeName));
   const postShopping = shoppingList(inbox.state).filter((x) => x.sourceItemId === current.id);
   const savedTips = tipList(inbox.state).filter((t) => t.sourceItemId === current.id);
-  const nextItem = inbox.state.items.find((i) => i.id !== current.id && itemStatus(i) === "to_review");
+  const nextItem = inbox.state.items.find((i) => i.id !== current.id && !i.tripPost && itemStatus(i) === "to_review");
   const total = chosen.length + keptProducts.length + keptTips.length;
   const offerTrip = justSaved ? live.find((t) => t.id === justSaved.tripId) : undefined;
   const offers = offerTrip
@@ -544,77 +543,6 @@ export default function InboxItemScreen() {
   );
 }
 
-function SectionTitle({ icon, title }: { icon: React.ComponentProps<typeof Ionicons>["name"]; title: string }) {
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 4 }}>
-      <View style={st.icon}>
-        <Ionicons name={icon} size={18} color={ui.ink} />
-      </View>
-      <Text style={{ fontSize: 17, fontWeight: "700", color: ui.ink }}>{title}</Text>
-    </View>
-  );
-}
-
-function Row({
-  first,
-  on,
-  onPress,
-  onMore,
-  title,
-  sub,
-  badge,
-  right,
-  wrap,
-}: {
-  first: boolean;
-  on: boolean;
-  onPress: () => void;
-  onMore?: () => void;
-  title: string;
-  sub?: string;
-  badge?: string;
-  right?: string;
-  wrap?: boolean;
-}) {
-  return (
-    <View style={[st.row, !first && { borderTopWidth: 1, borderTopColor: ui.subtle }]}>
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: on }}
-        onPress={onPress}
-        style={{ flex: 1, flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 11 }}
-      >
-        <View style={[st.box, on && st.boxOn]}>{on && <Ionicons name="checkmark" size={15} color={ui.lemon} />}</View>
-        <View style={{ flex: 1 }}>
-          <Text numberOfLines={wrap ? undefined : 2} style={{ fontSize: 17, color: on ? ui.ink : ui.muted, lineHeight: 23 }}>
-            {title}
-          </Text>
-          {!!sub && (
-            <Text numberOfLines={3} style={{ fontSize: 15, color: ui.muted, marginTop: 2, lineHeight: 21 }}>
-              {sub}
-            </Text>
-          )}
-        </View>
-        {!!badge && (
-          <View style={st.badge}>
-            <Text style={{ fontSize: 14, fontWeight: "700", color: ui.ink }}>{badge}</Text>
-          </View>
-        )}
-        {!!right && (
-          <Text numberOfLines={1} style={{ fontSize: 15, color: ui.muted, maxWidth: 110 }}>
-            {right}
-          </Text>
-        )}
-      </Pressable>
-      {onMore && (
-        <Pressable accessibilityRole="button" accessibilityLabel="고치기" onPress={onMore} hitSlop={8} style={{ paddingLeft: 10, paddingVertical: 12 }}>
-          <Ionicons name="ellipsis-horizontal" size={20} color={ui.muted} />
-        </Pressable>
-      )}
-    </View>
-  );
-}
-
 function AddLine({ placeholder, value, onChange, onAdd }: { placeholder: string; value: string; onChange: (v: string) => void; onAdd: () => void }) {
   return (
     <View style={{ flexDirection: "row", gap: 8 }}>
@@ -630,15 +558,6 @@ function AddLine({ placeholder, value, onChange, onAdd }: { placeholder: string;
         <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>추가</Text>
       </Pressable>
     </View>
-  );
-}
-
-function SheetLine({ icon, label, onPress }: { icon: React.ComponentProps<typeof Ionicons>["name"]; label: string; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 54 }}>
-      <Ionicons name={icon} size={22} color={ui.ink} />
-      <Text style={{ fontSize: 17, color: ui.ink }}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -687,11 +606,6 @@ const st = StyleSheet.create({
     elevation: 1,
   },
   count: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12, backgroundColor: ui.lemon },
-  icon: { width: 30, height: 30, borderRadius: 9, backgroundColor: ui.lemon, alignItems: "center", justifyContent: "center" },
-  row: { flexDirection: "row", alignItems: "flex-start" },
-  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: "#8A8A8A", alignItems: "center", justifyContent: "center", marginTop: 1 },
-  boxOn: { backgroundColor: ui.ink, borderColor: ui.ink },
-  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: ui.lemon, borderWidth: 1.5, borderColor: ui.ink },
   pick: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 52, borderRadius: 14, backgroundColor: ui.lemon },
   more: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 50, marginTop: 14, paddingHorizontal: 4 },
   bar: {

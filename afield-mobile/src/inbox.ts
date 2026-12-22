@@ -46,6 +46,9 @@ export type InboxItem = {
   // What the one-call post reader found besides places (things to buy, tips), until saved.
   reading?: PostReading;
   archivedAt?: string;
+  // The reading of a post that lives in a trip (Instagram import), not something shared here: kept so
+  // its things to buy and tips have a source. Never listed or counted in the inbox.
+  tripPost?: { tripId: string };
 };
 export type LibraryPlace = {
   id: string;
@@ -211,7 +214,7 @@ const sameSource = (a: InspirationPost, b: InspirationPost) => {
   return !!ua && ua === ub;
 };
 export function addInboxItem(state: InboxState, item: InboxItem) {
-  const existing = state.items.find((i) => !i.archivedAt && (i.id === item.id || sameSource(i.post, item.post)));
+  const existing = state.items.find((i) => !i.archivedAt && !i.tripPost && (i.id === item.id || sameSource(i.post, item.post)));
   if (existing) {
     // Same link shared again: keep one item, but keep any new text or images it brought.
     const extra = item.post.candidates.filter(
@@ -235,7 +238,7 @@ export function addInboxItem(state: InboxState, item: InboxItem) {
     };
   }
   return {
-    state: { ...state, items: [item, ...state.items].slice(0, 2000) },
+    state: { ...state, items: capItems([item, ...state.items]) },
     itemId: item.id,
     duplicate: false,
     message: item.post.candidates.length
@@ -243,6 +246,44 @@ export function addInboxItem(state: InboxState, item: InboxItem) {
       : item.readable === "link_only"
         ? "링크를 보관함에 저장했어요. 장소는 나중에 스크린샷으로 찾을 수 있어요."
         : "보관함에 저장했어요.",
+  };
+}
+// Trip-post readings never push out what the traveler shared.
+function capItems(items: InboxItem[]) {
+  let shared = 0;
+  return items.filter((i) => i.tripPost || ++shared <= 2000);
+}
+export const sharedItems = (state: InboxState) => state.items.filter((i) => !i.tripPost);
+
+// The inbox item that holds a trip post's reading: the shared item it came from, or its own.
+export function tripPostItem(state: InboxState, tripId: string, postId: string) {
+  return (
+    state.items.find((i) => i.id === `trip:${tripId}:${postId}`) || state.items.find((i) => i.id === postId && !i.tripPost)
+  );
+}
+// Makes (or refreshes) that item from the trip's copy of the post. Caption lines the importer guessed
+// as places are left out: the reading decides what is a place. Names the traveler typed or a
+// screenshot gave stay. The trip itself is not touched.
+export function openTripPost(state: InboxState, tripId: string, post: InspirationPost, now: string) {
+  const old = tripPostItem(state, tripId, post.id);
+  const kept = post.candidates.filter((c) => c.kind === "manual" || c.kind === "screen");
+  const candidates = old
+    ? [...old.post.candidates, ...kept.filter((c) => !old.post.candidates.some((o) => key(o.name) === key(c.name)))]
+    : kept;
+  const item: InboxItem = old
+    ? { ...old, post: { ...old.post, candidates, capture: post.capture || old.post.capture } }
+    : {
+        id: `trip:${tripId}:${post.id}`,
+        receivedAt: now,
+        via: "typed",
+        readable: post.capture?.media.length ? "screen" : "text",
+        decisions: [],
+        tripPost: { tripId },
+        post: { ...post, candidates },
+      };
+  return {
+    item,
+    state: { ...state, items: old ? state.items.map((i) => (i.id === old.id ? item : i)) : [item, ...state.items] },
   };
 }
 const rank = (r: Readable) => ["link_only", "title", "text", "screen"].indexOf(r);
@@ -260,7 +301,7 @@ export function itemStatus(item: InboxItem): ItemStatus {
 }
 export function inboxCounts(state: InboxState) {
   const c = { to_review: 0, needs_screenshot: 0, done: 0, places: 0 };
-  for (const i of state.items) {
+  for (const i of sharedItems(state)) {
     const s = itemStatus(i);
     c[s]++;
     if (s === "to_review") c.places += pendingCandidates(i).length;
@@ -414,7 +455,11 @@ export function addPostToTrip(trips: Trip[], tripId: string, post: InspirationPo
     ? {
         ...old,
         candidates: [
-          ...old.candidates,
+          // A description the post reader wrote (with its tips) fills in where the trip had none.
+          ...old.candidates.map((o) => {
+            const same = o.description ? undefined : post.candidates.find((c) => key(c.name) === key(o.name));
+            return same?.description ? { ...o, description: same.description } : o;
+          }),
           ...post.candidates.filter((c) => !old.candidates.some((o) => o.id === c.id || key(o.name) === key(c.name))),
         ],
         capture: old.capture || post.capture,
@@ -529,6 +574,7 @@ export function validInbox(raw: unknown): raw is InboxState {
         ["link_only", "title", "text", "screen"].includes(i.readable) &&
         (i.archivedAt === undefined || typeof i.archivedAt === "string") &&
         validReading(i.reading) &&
+        (i.tripPost === undefined || (!!i.tripPost && typeof i.tripPost.tripId === "string")) &&
         (i.shopped === undefined || (Array.isArray(i.shopped) && i.shopped.every((x: unknown) => typeof x === "string"))) &&
         Array.isArray(i.decisions) &&
         i.decisions.every(

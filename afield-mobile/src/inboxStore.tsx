@@ -7,6 +7,7 @@ import {
   createInboxItem,
   sharedError,
   addInboxItem,
+  openTripPost,
   addInboxCandidate,
   attachInboxMedia,
   applyInboxExtraction,
@@ -21,7 +22,7 @@ import {
   markLibraryLinked,
   removeLibraryPlace,
 } from "./inbox";
-import type { InboxState, SharedInput } from "./inbox";
+import type { InboxItem, InboxState, SharedInput } from "./inbox";
 import { addProducts, addShopping, candidatesToShopping, updateShopping, setBought, removeShopping } from "./shopping";
 import type { ShoppingInput, ProductDraft } from "./shopping";
 import { applyPostReading, saveReading } from "./postReading";
@@ -31,7 +32,7 @@ import type { ExtractionOutcome } from "./capture";
 import { extractionMessage } from "./capture";
 import { mergeInbox } from "./backup";
 import { useTrips } from "./store";
-import type { CaptureMedia, CaptureSource } from "./data";
+import type { CaptureMedia, CaptureSource, InspirationPost } from "./data";
 
 type Result = { ok: boolean; message: string; itemId?: string; candidateId?: string };
 type Inbox = {
@@ -42,6 +43,8 @@ type Inbox = {
   error: string;
   state: InboxState;
   receive: (input: Omit<SharedInput, "now">) => Promise<Result>;
+  // The item that holds the reading of a post saved in a trip (made on first use).
+  openTripPost: (tripId: string, post: InspirationPost) => InboxItem | undefined;
   addCandidate: (itemId: string, name: string) => Result;
   attachMedia: (
     itemId: string,
@@ -132,6 +135,12 @@ export function InboxProvider({ children }: { children: React.ReactNode }) {
       const r = addInboxItem(current.current, createInboxItem(full));
       save(r.state);
       return { ok: true, message: r.message, itemId: r.itemId };
+    },
+    openTripPost: (tripId, post) => {
+      if (guard()) return undefined;
+      const r = openTripPost(current.current, tripId, post, now());
+      save(r.state);
+      return r.item;
     },
     addCandidate: (itemId, name) => {
       if (guard()) return blocked;

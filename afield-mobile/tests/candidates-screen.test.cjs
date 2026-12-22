@@ -3455,3 +3455,114 @@ test("a single place action is shown directly, and a place taken out by mistake 
   assert.equal(h.navigation.at(-1).params.placeId, a);
   await act(async () => next.tree.unmount());
 });
+
+const bbqPost = {
+  id: "bbq", url: "https://www.instagram.com/p/Bbq1/", name: "[저장•공유] 호주인 승객께 직접 들은 호주 로컬 꿀팁 푼다,,🇦🇺",
+  caption: "공원 BBQ 그릴 무료 이용법\n① 울월스(Woolworths)에서 고기랑 반찬 사기\n③ 구글맵에 ‘public bbq’ 검색\nThisbowl\n호주 직장인 점메추 맛집\nWhittaker’s 초콜릿\n맛 추천: Berry & Biscuit / Coconut\nByron Bay Cookies\n선물용 추천",
+  owner: "", username: "", collection: "호주시드니", category: "맛집·카페",
+};
+const bbqReading = {
+  screenText: "",
+  places: [],
+  candidates: [{ name: "Thisbowl", evidence: "Thisbowl", description: "호주 직장인 점메추 맛집", confidence: "high", imageIds: [] }],
+  products: [
+    { name: "초콜릿", brand: "Whittaker’s", place: "", where: "울월스", note: "맛 추천: Berry & Biscuit / Coconut", imageIds: [] },
+    { name: "Byron Bay Cookies", brand: "", place: "", where: "", note: "선물용 추천", imageIds: [] },
+  ],
+  tips: [
+    { text: "구글맵에서 public bbq를 검색하면 무료 그릴을 찾을 수 있어요", kind: "city", place: "" },
+    { text: "Thisbowl은 Glass Noodle로 바꿔 주문해 보세요", kind: "place", place: "Thisbowl" },
+  ],
+};
+async function seedBbq() {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  const { extractCandidates } = seed.load("src/instagram.ts");
+  await act(async () => base.store.importInstagram("paris", [{ ...bbqPost, candidates: extractCandidates(bbqPost.caption) }]));
+  const post = base.store.trips[0].inspirations[0];
+  await act(async () => base.tree.unmount());
+  return { raw: seed.raw, post };
+}
+const inspirationScreen = "src/app/trip/[tripId]/inspiration/[postId].tsx";
+
+test("an imported post is split into places, things to buy and tips, and saved in one tap", async () => {
+  const { raw, post } = await seedBbq();
+  const asked = [];
+  const options = {
+    fetcher: async (url, config) => {
+      asked.push(JSON.parse(config.body));
+      assert.match(String(url), /\/read-post$/);
+      return { ok: true, status: 200, json: async () => bbqReading };
+    },
+  };
+  const h = harness({ tripId: "paris", postId: post.id }, raw, options);
+  const v = await mountScreen(h, inspirationScreen);
+  await act(async () => {});
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].text, /Byron Bay Cookies/);
+  const text = words(v.tree);
+  assert.match(text, /장소 1/);
+  assert.match(text, /살 것 2/);
+  assert.match(text, /꿀팁 2/);
+  // Caption lines are not offered as places, but stay one tap away and stay on the post.
+  assert.doesNotMatch(text, /③ 구글맵에/);
+  await act(async () => tapText(v, "캡션 줄에서 직접 고르기"));
+  assert.match(words(v.tree), /③ 구글맵에/);
+  await act(async () => tapText(v, "나눈 목록으로 돌아가기"));
+  await act(async () => tapText(v, "5개 저장"));
+  assert.match(words(v.tree), /장소 1 · 살 것 2 · 꿀팁 2 저장했어요/);
+  const trip = v.store.trips[0];
+  const place = trip.importedPlaces.find((p) => p.name === "Thisbowl");
+  assert.ok(place.sourcePostIds.includes(post.id));
+  assert.match(place.note, /Glass Noodle/);
+  assert.equal(trip.inspirations.length, 1);
+  assert.equal(trip.inspirations[0].caption, post.caption);
+  assert.ok(post.candidates.every((c) => trip.inspirations[0].candidates.some((x) => x.id === c.id)));
+  assert.deepEqual(JSON.parse(JSON.stringify(v.inbox.state.shopping.map((s) => s.tripId))), ["paris", "paris"]);
+  assert.equal(v.inbox.state.tips.length, 2);
+  // The reading is not listed or counted among shared posts, and the stored inbox still loads.
+  const ib = h.load("src/inbox.ts");
+  assert.equal(ib.sharedItems(v.inbox.state).length, 0);
+  assert.equal(ib.inboxCounts(v.inbox.state).to_review, 0);
+  assert.ok(ib.validInbox(JSON.parse(JSON.stringify(v.inbox.state))));
+  await act(async () => v.tree.unmount());
+});
+
+test("review mode: a post with only things to buy counts as seen and moves on; it can also be passed", async () => {
+  const { raw, post } = await seedBbq();
+  const options = {
+    fetcher: async () => ({ ok: true, status: 200, json: async () => ({ ...bbqReading, candidates: [], tips: [] }) }),
+  };
+  const h = harness({ tripId: "paris", postId: post.id, review: "1" }, raw, options);
+  const v = await mountScreen(h, inspirationScreen);
+  await act(async () => {});
+  assert.match(words(v.tree), /넘기기/);
+  await act(async () => tapText(v, "2개 저장 · 다음 ›"));
+  assert.equal(v.store.trips[0].inspirations[0].reviewed, "saved");
+  assert.equal(v.inbox.state.shopping.length, 2);
+  assert.equal((v.store.trips[0].importedPlaces || []).length, 0);
+  assert.equal(h.navigation.length, 1);
+  await act(async () => v.tree.unmount());
+});
+
+test("when the reader is unreachable the caption lines still work; a finished post is not read on its own", async () => {
+  const { raw, post } = await seedBbq();
+  let calls = 0;
+  const options = { fetcher: async () => { calls++; return { ok: false, status: 500, json: async () => ({}) }; } };
+  const h = harness({ tripId: "paris", postId: post.id }, raw, options);
+  const v = await mountScreen(h, inspirationScreen);
+  await act(async () => {});
+  assert.equal(calls, 1);
+  assert.match(words(v.tree), /③ 구글맵에/);
+  assert.match(words(v.tree), /장소·살 것·꿀팁으로 나누기/);
+  await act(async () => v.store.markPostReviewed("paris", post.id, "skipped"));
+  const raw2 = h.raw;
+  await act(async () => v.tree.unmount());
+  const h2 = harness({ tripId: "paris", postId: post.id }, raw2, options);
+  const v2 = await mountScreen(h2, inspirationScreen);
+  await act(async () => {});
+  assert.equal(calls, 1);
+  await act(async () => tapText(v2, "장소·살 것·꿀팁으로 나누기"));
+  assert.equal(calls, 2);
+  await act(async () => v2.tree.unmount());
+});

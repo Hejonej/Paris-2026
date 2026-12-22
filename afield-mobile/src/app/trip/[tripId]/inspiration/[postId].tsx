@@ -2,7 +2,7 @@ import { addressProgress, isConfirmed, nextToConfirm } from "../../../../address
 import { AddressBar, AddressRows } from "../../../../addressCheckUI";
 import React, { useEffect, useRef, useState } from "react";
 import { PostStatus } from "../../../../postStatus";
-import { View, Text, Pressable, Linking } from "react-native";
+import { View, Text, Pressable, Linking, ActivityIndicator } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Page, H, P, Label, Action, Field, s } from "../../../../ui";
 import { useTripParams } from "../../../../route";
@@ -13,10 +13,29 @@ import { ui } from "../../../../theme";
 import { Sheet } from "../../../../sheet";
 import { Tick } from "../../../../tick";
 import type { ExtractedCandidate } from "../../../../data";
+import { useOptionalInbox } from "../../../../inboxStore";
+import { tripPostItem, pendingCandidates } from "../../../../inbox";
+import { readTripPost, readableTripPost } from "../../../../inboxRun";
+import { Row, SectionTitle, SheetLine, tipWhere } from "../../../../readingUI";
+import { ShoppingRow } from "../../../../shoppingUI";
+import { shoppingList } from "../../../../shopping";
+import { tipList } from "../../../../postReading";
+import type { ReadProduct } from "../../../../postReading";
+import { placeKey } from "../../../../capture";
+import { guessTripCity, multiCity } from "../../../../tripCity";
+import { Ionicons } from "@expo/vector-icons";
 import { nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
-export default function Inspiration() {
+type Fix = { kind: "place"; id: string; name: string } | { kind: "product"; p: ReadProduct } | null;
+
+// Remounts per post, so ticks and a running read never carry over to the next one.
+export default function InspirationScreen() {
+  const { postId } = useTripParams();
+  return <Inspiration key={postId} />;
+}
+function Inspiration() {
   const { tripId, postId, returnTo, date, review } = useTripParams();
-  const { trips, confirmInstagram, addInspirationCandidate, markPostReviewed, mergePostCandidates, undoPostMerge } = useTrips();
+  const { trips, confirmInstagram, addInspirationCandidate, markPostReviewed, mergePostCandidates, undoPostMerge, setPlaceNote } = useTrips();
+  const inbox = useOptionalInbox();
   // Opened from "이어서 보기": one post at a time, save or skip, then straight to the next.
   const reviewMode = review === "1";
   const trip = trips.find((t) => t.id === tripId);
@@ -47,6 +66,39 @@ export default function Inspiration() {
   const { notice } = useLocalSearchParams<{ notice?: string }>();
   const [message, setMessage] = useState(typeof notice === "string" ? notice : "");
   const router = useRouter();
+  // 장소 · 살 것 · 꿀팁 from the post reader (same as the share inbox). The caption lines stay one tap away.
+  const item = inbox && post ? tripPostItem(inbox.state, tripId, postId) : undefined;
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const [lines, setLines] = useState(false);
+  const [sorting, setSorting] = useState(false);
+  const [sortError, setSortError] = useState("");
+  const [fix, setFix] = useState<Fix>(null);
+  const reading = useRef(false);
+  const tried = useRef("");
+  const readAt = item?.reading?.at || "";
+  const screenAt = post?.capture?.extraction.status === "done" ? post.capture.extraction.at || "" : "";
+  const seenBefore = !!post?.reviewed || !!trip?.importedPlaces?.some((p) => p.sourcePostIds.includes(postId));
+  const city = !trip ? "" : multiCity(trip) ? guessTripCity(trip, post?.name, post?.caption, post?.capture?.screenText) : trip.city;
+  async function sort() {
+    if (!inbox || !post || reading.current) return;
+    reading.current = true;
+    setSorting(true);
+    setSortError("");
+    const r = await readTripPost(tripId, post, city, inbox);
+    reading.current = false;
+    setSorting(false);
+    setOff(new Set());
+    if (r.ok) setLines(false);
+    setSortError(r.message);
+  }
+  // Only the open post is read: once when it is new, and again after a screenshot added words.
+  useEffect(() => {
+    if (!inbox?.ready || inbox.failed || !post || !readableTripPost(post)) return;
+    const newWords = !!screenAt && screenAt > readAt;
+    if (newWords ? tried.current === screenAt : !!readAt || seenBefore || !!tried.current) return;
+    tried.current = screenAt || "caption";
+    void sort();
+  }, [inbox?.ready, screenAt]);
   if (!post)
     return (
       <Page>
@@ -126,8 +178,85 @@ export default function Inspiration() {
     setSelected(new Set(undo.picked));
     setUndo(null);
   }
+  const savedKeys = alreadySaved.map((p) => placeKey(p.name));
+  const isSaved = (name: string) => {
+    const k = placeKey(name);
+    return savedKeys.some((s) => s === k || (k.length >= 4 && s.includes(k)));
+  };
+  const boughtHere = item && inbox ? shoppingList(inbox.state).filter((x) => x.sourceItemId === item.id) : [];
+  const tipsHere = item && inbox ? tipList(inbox.state).filter((t) => t.sourceItemId === item.id) : [];
+  const fresh = item?.reading && !item.reading.savedAt ? item.reading : undefined;
+  const sorted = !!fresh && !lines;
+  const foundPlaces = fresh ? pendingCandidates(item!).filter((c) => !isSaved(c.name)) : [];
+  const foundProducts = (fresh?.products || []).filter(
+    (p) => !off.has(p.id + ":moved") && !boughtHere.some((x) => placeKey(x.brand + x.name) === placeKey(p.brand + p.name)),
+  );
+  const foundTips = (fresh?.tips || []).filter((t) => !tipsHere.some((x) => placeKey(x.text) === placeKey(t.text)));
+  const keptPlaces = foundPlaces.filter((c) => !off.has(c.id));
+  const keptProducts = foundProducts.filter((p) => !off.has(p.id));
+  const keptTips = foundTips.filter((t) => !off.has(t.id));
+  const keptTotal = keptPlaces.length + keptProducts.length + keptTips.length;
+  const foundTotal = foundPlaces.length + foundProducts.length + foundTips.length;
+  const flip = (id: string) => {
+    setMessage("");
+    setOff((old) => {
+      const next = new Set(old);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
+  function saveSorted() {
+    if (!inbox || !item || !keptTotal) return;
+    const kept = new Set(keptPlaces.map((c) => placeKey(c.name)));
+    const has = (name: string) => kept.has(placeKey(name)) || isSaved(name);
+    const r = inbox.saveReading(item.id, {
+      products: keptProducts,
+      // Advice about a place that is not being saved is kept with the city, so it still shows up.
+      tips: keptTips.map((t) => (t.kind === "place" && !has(t.place) ? { ...t, kind: "city" as const, place: "" } : t)),
+      tripId,
+      city,
+      media: item.post.capture?.media || [],
+    });
+    if (!r.ok) return setMessage(r.message);
+    if (keptPlaces.length) {
+      const p = inbox.toTrip(item.id, keptPlaces.map((c) => c.id), tripId);
+      if (!p.ok) return setMessage(p.message);
+    }
+    // A place saved earlier gets the new advice added to its memo; its own words stay.
+    for (const place of alreadySaved) {
+      const add = keptTips
+        .filter((t) => t.kind === "place" && !kept.has(placeKey(t.place)) && placeKey(place.name).includes(placeKey(t.place)))
+        .map((t) => "꿀팁: " + t.text)
+        .filter((l) => !(place.note || "").includes(l));
+      if (add.length) setPlaceNote(tripId, place.id, [place.note, ...add].filter(Boolean).join("\n"));
+    }
+    if (!keptPlaces.length && !alreadySaved.length) markPostReviewed(tripId, postId, "saved");
+    const done = [
+      keptPlaces.length ? `장소 ${keptPlaces.length}` : "",
+      r.products ? `살 것 ${r.products}` : "",
+      r.tips ? `꿀팁 ${r.tips}` : "",
+    ].filter(Boolean);
+    const text = done.length ? `${done.join(" · ")} 저장했어요.` : "이미 저장돼 있어요.";
+    setOff(new Set());
+    setSortError("");
+    if (reviewMode) return goNext(text);
+    setMessage(text);
+  }
+  function applyFix(action: "toShopping" | "reject" | "toPlace") {
+    if (!fix || !inbox || !item) return;
+    const r =
+      fix.kind === "product"
+        ? inbox.addCandidate(item.id, fix.p.name)
+        : action === "toShopping"
+          ? inbox.shopCandidates(item.id, [fix.id], { where: city, tripId })
+          : inbox.reject(item.id, [fix.id]);
+    if (fix.kind === "product" && r.ok) setOff((o) => new Set([...o, fix.p.id + ":moved"]));
+    setMessage(r.message);
+    setFix(null);
+  }
+  const showLines = !sorted && !sorting && (lines || !item?.reading);
   const index = posts.findIndex((p) => p.id === postId);
-  const bar = picked.length ? "pick" : mergedPlaces.length ? "merged" : reviewMode ? "review" : "";
+  const bar = sorting ? (reviewMode ? "review" : "") : sorted && keptTotal ? "sorted" : sorted ? (reviewMode ? "review" : "") : picked.length ? "pick" : mergedPlaces.length ? "merged" : reviewMode ? "review" : "";
   return (
     <View style={{ flex: 1, backgroundColor: ui.bg }}>
     <Page>
@@ -163,7 +292,7 @@ export default function Inspiration() {
         {post.name}
       </Text>
       <PostStatus status={post.reviewed ? "done" : alreadySaved.length ? "seen" : "new"} />
-      <P>장소를 골라 주소를 확인하세요. 일정은 나중에 AI가 제안해요.</P>
+      <P>{showLines ? "장소를 골라 주소를 확인하세요." : "장소·살 것·꿀팁으로 나눠 저장해요."} 일정은 나중에 AI가 제안해요.</P>
       <CapturePanel tripId={tripId} post={post} onMessage={setMessage} />
       {!!alreadySaved.length && (
         <View style={{ marginBottom: 14 }}>
@@ -214,7 +343,102 @@ export default function Inspiration() {
               : "내보내기 파일에 캡션이 없어요. 원본을 확인하고 장소 후보를 직접 추가할 수 있어요.")}
         </Text>
       )}
-      {!!availableCandidates.length && (
+      {sorting && (
+        <View style={[card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
+          <ActivityIndicator color={ui.ink} />
+          <Text style={{ flex: 1, fontSize: 17, color: ui.ink }}>장소·살 것·꿀팁 나누는 중</Text>
+        </View>
+      )}
+      {!sorting && !!sortError && (
+        <Text accessibilityRole="alert" style={{ fontSize: 16, lineHeight: 22, color: ui.ink, marginBottom: 8 }}>{sortError}</Text>
+      )}
+      {sorted && foundPlaces.length > 0 && (
+        <View style={card}>
+          <SectionTitle icon="location-outline" title={`장소 ${foundPlaces.length}`} />
+          {foundPlaces.map((c, i) => (
+            <Row
+              key={c.id}
+              first={i === 0}
+              on={!off.has(c.id)}
+              onPress={() => flip(c.id)}
+              onMore={() => setFix({ kind: "place", id: c.id, name: c.name })}
+              title={c.name}
+              sub={[
+                c.confidence === "low" ? "장소가 맞는지 확인해 주세요" : "",
+                ...foundTips.filter((t) => t.kind === "place" && placeKey(t.place) === placeKey(c.name)).map((t) => "꿀팁: " + t.text),
+              ].filter(Boolean).join("\n")}
+              badge={
+                foundProducts.some((p) => p.place && placeKey(p.place) === placeKey(c.name))
+                  ? `살 것 ${foundProducts.filter((p) => p.place && placeKey(p.place) === placeKey(c.name)).length}`
+                  : ""
+              }
+            />
+          ))}
+        </View>
+      )}
+      {sorted && foundProducts.length > 0 && (
+        <View style={card}>
+          <SectionTitle icon="bag-handle-outline" title={`살 것 ${foundProducts.length}`} />
+          {foundProducts.map((p, i) => (
+            <Row
+              key={p.id}
+              first={i === 0}
+              on={!off.has(p.id)}
+              onPress={() => flip(p.id)}
+              onMore={() => setFix({ kind: "product", p })}
+              title={[p.brand, p.name].filter(Boolean).join(" ")}
+              sub={p.note}
+              right={p.place || p.where}
+            />
+          ))}
+        </View>
+      )}
+      {sorted && foundTips.length > 0 && (
+        <View style={card}>
+          <SectionTitle icon="bulb-outline" title={`꿀팁 ${foundTips.length}`} />
+          {foundTips.map((t, i) => (
+            <Row key={t.id} first={i === 0} on={!off.has(t.id)} onPress={() => flip(t.id)} title={t.text} sub={tipWhere(t, city)} wrap />
+          ))}
+        </View>
+      )}
+      {sorted && !foundTotal && !sortError && <P>이 게시물에서 찾은 건 모두 정리했어요.</P>}
+      {!sorting && (boughtHere.length > 0 || tipsHere.length > 0) && (
+        <View style={card}>
+          <Text style={{ fontSize: 17, fontWeight: "700", color: ui.ink, marginBottom: 4 }}>이 게시물에서 저장한 살 것·꿀팁</Text>
+          {boughtHere.map((x) => (
+            <View key={x.id} style={{ borderTopWidth: 1, borderTopColor: ui.subtle }}>
+              <ShoppingRow
+                item={x}
+                onToggle={() => setMessage(inbox!.setBought(x.id, !x.boughtAt).message)}
+                onPress={() => router.push({ pathname: "/inbox", params: { tab: "shopping" } })}
+              />
+            </View>
+          ))}
+          {tipsHere.map((t) => (
+            <View key={t.id} style={{ flexDirection: "row", gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: ui.subtle }}>
+              <Ionicons name="bulb-outline" size={20} color={ui.ink} />
+              <Text style={{ flex: 1, fontSize: 16, lineHeight: 22, color: ui.ink }}>{t.text}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+      {!!inbox && !sorting && readableTripPost(post) && (
+        <View style={{ flexDirection: "row", gap: 16, flexWrap: "wrap" }}>
+          {fresh && lines ? (
+            <Action title="나눈 목록으로 돌아가기" tone="link" onPress={() => setLines(false)} />
+          ) : (
+            <Action
+              title={item?.reading ? "다시 나누기" : "장소·살 것·꿀팁으로 나누기"}
+              tone={item?.reading ? "link" : "secondary"}
+              onPress={() => void sort()}
+            />
+          )}
+          {!!item?.reading && !lines && !!availableCandidates.length && (
+            <Action title="캡션 줄에서 직접 고르기" tone="link" onPress={() => setLines(true)} />
+          )}
+        </View>
+      )}
+      {showLines && !!availableCandidates.length && (
         <>
           <Text style={[s.title, { marginBottom: 6 }]}>어디에 가고 싶나요?</Text>
           <P>
@@ -223,7 +447,7 @@ export default function Inspiration() {
           </P>
         </>
       )}
-      {availableCandidates.map((c) => {
+      {showLines && availableCandidates.map((c) => {
         const on = selected.has(c.id);
         const merged = mergedIds.has(c.id);
         return (
@@ -279,10 +503,10 @@ export default function Inspiration() {
           </Pressable>
         );
       })}
-      {!!availableCandidates.length && !adding && (
+      {!!(showLines ? availableCandidates.length : item?.reading || sorting) && !adding && (
         <Action title="+ 빠진 장소 직접 적기" tone="link" onPress={() => setAdding(true)} />
       )}
-      {(adding || !availableCandidates.length) && (
+      {(adding || (showLines && !availableCandidates.length)) && (
       <View style={{ marginVertical: 20 }}>
         <Label>누락된 장소 직접 추가 · 여러 곳은 줄을 바꿔 적기</Label>
         <Field
@@ -345,7 +569,7 @@ export default function Inspiration() {
           <Action title="완료 표시 지우기" tone="link" onPress={() => markPostReviewed(tripId, postId, undefined)} />
         ) : (
           <Action
-            title={alreadySaved.length ? "이 게시물 완료 ✓" : "장소 없음 · 이 게시물 완료 ✓"}
+            title={alreadySaved.length ? "이 게시물 완료 ✓" : showLines ? "장소 없음 · 이 게시물 완료 ✓" : "저장할 것 없음 · 이 게시물 완료 ✓"}
             secondary
             onPress={() => {
               markPostReviewed(tripId, postId, alreadySaved.length ? "saved" : "skipped");
@@ -379,9 +603,36 @@ export default function Inspiration() {
         ))}
       </View>
     </Sheet>
+    <Sheet visible={!!fix} title={fix?.kind === "place" ? fix.name : fix?.kind === "product" ? fix.p.name : ""} onClose={() => setFix(null)}>
+      {fix?.kind === "place" ? (
+        <>
+          <SheetLine icon="bag-handle-outline" label="살 것으로 옮기기" onPress={() => applyFix("toShopping")} />
+          <SheetLine icon="close-circle-outline" label="장소 아님 · 빼기" onPress={() => applyFix("reject")} />
+        </>
+      ) : (
+        <SheetLine icon="location-outline" label="장소로 옮기기" onPress={() => applyFix("toPlace")} />
+      )}
+    </Sheet>
     {!!bar && (
       <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28, borderTopWidth: 1, borderColor: ui.line, backgroundColor: ui.surface }}>
         {bar === "review" && !!message && <Text accessibilityRole="alert" style={barText}>{message}</Text>}
+        {bar === "sorted" && (
+          <BarHead
+            text={
+              message ||
+              [
+                keptPlaces.length ? `장소 ${keptPlaces.length}` : "",
+                keptProducts.length ? `살 것 ${keptProducts.length}` : "",
+                keptTips.length ? `꿀팁 ${keptTips.length}` : "",
+              ].filter(Boolean).join(" · ")
+            }
+            action="모두 해제"
+            onPress={() => {
+              setMessage("");
+              setOff((o) => new Set([...o, ...[...foundPlaces, ...foundProducts, ...foundTips].map((x) => x.id)]));
+            }}
+          />
+        )}
         {bar === "pick" && (
           <BarHead
             text={message || (picked.length === 1 ? "1개 골랐어요. 설명 줄도 고르면 합칠 수 있어요." : `${picked.length}개 골랐어요`)}
@@ -402,12 +653,24 @@ export default function Inspiration() {
         <View style={{ flexDirection: "row", gap: 10 }}>
           {bar === "review" && (
             <BarButton
-              title={alreadySaved.length ? "완료 · 다음 게시물" : "장소 없음 · 넘기기"}
+              title={alreadySaved.length ? "완료 · 다음 게시물" : showLines ? "장소 없음 · 넘기기" : "저장 안 하고 넘기기"}
               onPress={() => {
                 markPostReviewed(tripId, postId, alreadySaved.length ? "saved" : "skipped");
                 goNext();
               }}
             />
+          )}
+          {bar === "sorted" && reviewMode && (
+            <BarButton
+              title="넘기기"
+              onPress={() => {
+                markPostReviewed(tripId, postId, alreadySaved.length ? "saved" : "skipped");
+                goNext();
+              }}
+            />
+          )}
+          {bar === "sorted" && (
+            <BarButton title={reviewMode ? `${keptTotal}개 저장 · 다음 ›` : `${keptTotal}개 저장`} tone="dark" onPress={saveSorted} />
           )}
           {bar === "pick" && picked.length >= 2 && (
             <BarButton title="한 장소로 합치기" tone="lemon" onPress={() => setMergeOpen(true)} />
@@ -447,6 +710,7 @@ export default function Inspiration() {
   );
 }
 
+const card = { backgroundColor: ui.surface, borderRadius: 16, borderWidth: 1, borderColor: ui.line, paddingHorizontal: 16, paddingVertical: 14, marginBottom: 12 } as const;
 const barText = { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "600", color: ui.ink } as const;
 function BarHead({ text, action, onPress }: { text: string; action: string; onPress: () => void }) {
   return (
