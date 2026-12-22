@@ -198,9 +198,8 @@ async function askOpenAI(env, instructions, content, name, schema, tune = {}) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: tune.model || env.EXTRACT_MODEL || DEFAULT_MODEL,
+        model: env.EXTRACT_MODEL || DEFAULT_MODEL,
         ...(tune.effort ? { reasoning: { effort: tune.effort } } : {}),
-        ...(tune.tier ? { service_tier: tune.tier } : {}),
         instructions,
         input: [{ role: "user", content }],
         text: { format: { type: "json_schema", name, schema, strict: true } },
@@ -877,10 +876,7 @@ async function handleReadPost(request, env) {
   const city = String(body?.city || "").slice(0, 100);
   const platform = PLATFORMS.includes(body?.platform) ? body.platform : "other";
   if (!images.length)
-    return readPostText(env, caption, city, platform, {
-      model: ["gpt-6-luna"].includes(body?.tryModel) ? body.tryModel : undefined,
-      effort: body?.tryEffort === "medium" ? "medium" : "low",
-    });
+    return readPostText(env, caption, city, platform, { effort: "low" });
   const content = [];
   for (const image of images) {
     const at = typeof image.frameAtMs === "number" ? ` (video ${Math.round(image.frameAtMs / 1000)}s)` : "";

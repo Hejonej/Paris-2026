@@ -24,7 +24,7 @@ import type { ReadProduct } from "../../../../postReading";
 import { placeKey } from "../../../../capture";
 import { guessTripCity, multiCity } from "../../../../tripCity";
 import { Ionicons } from "@expo/vector-icons";
-import { nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
+import { nextPostToReview, nextPostsToReview, reviewProgress } from "../../../../inspirationProgress";
 type Fix = { kind: "place"; id: string; name: string } | { kind: "product"; p: ReadProduct } | null;
 
 // Remounts per post, so ticks and a running read never carry over to the next one.
@@ -101,6 +101,18 @@ function Inspiration() {
     tried.current = screenAt || "caption";
     void sort();
   }, [inbox?.ready, screenAt]);
+  // Going through posts one by one: read the next two while this one is looked at, never the whole list.
+  const readAhead = useRef(false);
+  useEffect(() => {
+    if (!reviewMode || !inbox?.ready || inbox.failed || !trip || sorting || readAhead.current) return;
+    if (post && readableTripPost(post) && !readAt && !seenBefore && !sortError) return;
+    readAhead.current = true;
+    for (const next of nextPostsToReview(trip, postId, 2)) {
+      if (!readableTripPost(next) || tripPostItem(inbox.state, tripId, next.id)?.reading) continue;
+      const nextCity = multiCity(trip) ? guessTripCity(trip, next.name, next.caption, next.capture?.screenText) : trip.city;
+      void readTripPost(tripId, next, nextCity, inbox);
+    }
+  }, [reviewMode, inbox?.ready, sorting, readAt, sortError]);
   if (!post)
     return (
       <Page>
