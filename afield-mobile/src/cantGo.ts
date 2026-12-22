@@ -50,7 +50,7 @@ export function km(a?: LatLng, b?: LatLng): number {
     Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(q));
 }
-const kmText = (n: number) => (n < 1 ? `${Math.max(50, Math.round(n * 20) * 50)}m` : `${n.toFixed(1)}km`);
+const kmText = (n: number) => (n < 0.975 ? `${Math.max(50, Math.round(n * 20) * 50)}m` : `${n.toFixed(1)}km`);
 const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
 const norm = (q = "") => q.trim().toLowerCase().replace(/\s+/g, " ");
 const kindOf = (trip: Trip) => (e: Entry) =>

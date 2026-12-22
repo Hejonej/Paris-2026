@@ -114,7 +114,7 @@ function Choices({
     const name = placeText(lost.name);
     const message =
       option.kind === "swap"
-        ? `${name} 대신 ${placeText(option.place!.name)}, 일정에 넣었어요.`
+        ? `일정을 바꿨어요 · ${placeText(option.place!.name)}`
         : option.kind === "move"
           ? `${name}, 다른 날로 옮겼어요.`
           : `${name}, 일정에서 뺐어요.`;
@@ -162,6 +162,7 @@ function Choices({
             );
           })}
         </View>
+        {option && <Summary option={option} coords={coords} />}
         {option?.place && (
           <View style={{ marginTop: 10 }}>
             <Text style={st.body}>영업시간은 앱이 확인하지 못해요. 지금 여는지 지도에서 먼저 봐 주세요.</Text>
@@ -175,7 +176,6 @@ function Choices({
             </Pressable>
           </View>
         )}
-        {option && <Summary option={option} coords={coords} />}
         <Pressable accessibilityRole="button" onPress={onChat} style={[st.link, { marginTop: 8 }]}>
           <Text style={st.linkText}>원하는 게 없으면 말로 고치기 ›</Text>
         </Pressable>
