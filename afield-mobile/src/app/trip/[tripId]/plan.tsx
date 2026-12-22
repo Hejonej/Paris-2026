@@ -35,7 +35,7 @@ import {
 import { useRouter, useNavigation } from "expo-router";
 import { Page, H, P, Label, Field, Action, s } from "../../../ui";
 import { DateField } from "../../../tripFields";
-import { TimeFields } from "../../../timeField";
+import { MinutesField, TimeFields } from "../../../timeField";
 import { useTripParams } from "../../../route";
 import { useTrips } from "../../../store";
 import {
@@ -1389,12 +1389,13 @@ export default function Plan() {
             </>)}
             {row("buffer", "장소 사이 여유", `${c.buffer}분`)}
             {open === "buffer" && (<>
-            <Field
-              accessibilityLabel="이동 여유 시간"
-              value={String(c.buffer)}
-              onChangeText={(v) => update("buffer", Number(v))}
-              keyboardType="number-pad"
-              maxLength={3}
+            <MinutesField
+              label="비워 둘 시간"
+              value={c.buffer}
+              onChange={(v) => update("buffer", v)}
+              quick={[0, 15, 30, 60]}
+              min={0}
+              max={180}
             />
             <P>장소와 장소 사이에 이동 외로 더 비워 둘 시간이에요.</P>
             </>)}
@@ -1793,12 +1794,13 @@ export default function Plan() {
                   <TimeFields
                     items={[{ label: `고정 일정 ${index + 1} 시각`, value: event.time, onChange: (v) => change("time", v), quick: ["10:00", "12:00", "14:00", "19:00"] }]}
                   />
-                  <Label>예약으로 고정할 시간 · 분</Label>
-                  <Field
-                    accessibilityLabel={`고정 일정 ${index + 1} 예약 시간 구간`}
-                    value={String(event.duration)}
-                    keyboardType="number-pad"
-                    onChangeText={(v) => change("duration", Number(v))}
+                  <MinutesField
+                    label="걸리는 시간"
+                    value={event.duration}
+                    onChange={(v) => change("duration", v)}
+                    quick={[30, 60, 90, 120, 180]}
+                    min={15}
+                    max={1080}
                   />
                   <Field
                     accessibilityLabel={`고정 일정 ${index + 1} 주소`}

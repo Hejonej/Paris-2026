@@ -39,6 +39,7 @@ function harness(params, initialRaw = null, options = {}) {
   native.Modal = ({ visible, children, ...props }) =>
     visible ? React.createElement("Modal", props, children) : null;
   native.ActivityIndicator = "ActivityIndicator";
+  native.InputAccessoryView = "InputAccessoryView";
   // Enough of Animated/PanResponder for swipe rows; gestures are exercised through props.
   native.Animated = {
     Value: class { constructor(v) { this.v = v; } setValue(v) { this.v = v; } stopAnimation() {} interpolate() { return 0; } },
@@ -3794,11 +3795,14 @@ test("the booking screen says why it cannot save next to the button, and saves t
   await type("고정 일정 1 이름", "루브르 투어");
   const pressLabel = (label) =>
     act(async () => v.tree.root.findAllByType("Pressable").find((n) => n.props.accessibilityLabel === label).props.onPress());
+  await pressLabel("걸리는 시간 2시간");
+  await pressLabel("걸리는 시간 늘리기");
   await pressLabel("고정 일정 1 시각 14:00, 바꾸기");
   await act(async () => v.tree.root.findAll((n) => n.type === "TimeWheel")[0].props.onChange({ type: "set" }, new Date(2026, 0, 15, 9, 30)));
   await act(async () => tapText(v, "저장"));
   assert.deepEqual(h.navigation.at(-1), { back: true });
   assert.equal(v.store.trips.find((t) => t.id === "paris").planning.fixed[0].time, "09:30");
+  assert.equal(v.store.trips.find((t) => t.id === "paris").planning.fixed[0].duration, 135);
   await act(async () => v.tree.unmount());
 });
 test("an old stay outside the trip dates does not block saving a booking, only asking for a plan", async () => {

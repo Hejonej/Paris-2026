@@ -1,8 +1,10 @@
 import { imageSource } from "./images";
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import {
   ScrollView,
+  InputAccessoryView,
   Keyboard,
+  Platform,
   useWindowDimensions,
   Text,
   View,
@@ -178,13 +180,38 @@ export function Photo({ uri, height = 160 }: { uri: string; height?: number }) {
     />
   );
 }
-export function Field(props: TextInputProps) {
+/**
+ * Text box. The keyboard can always be put away: one line has 완료 on the keyboard itself; a box
+ * with several lines (where return makes a new line) gets a 완료 bar above the iPhone keyboard.
+ */
+export function Field({ doneBar, ...props }: TextInputProps & { doneBar?: boolean }) {
+  const barId = `done-${useId()}`;
+  const bar =
+    Platform.OS === "ios" && (doneBar ?? (!!props.multiline && props.submitBehavior !== "blurAndSubmit"));
   return (
-    <TextInput
-      placeholderTextColor={ui.muted}
-      {...props}
-      style={[s.field, props.style]}
-    />
+    <>
+      <TextInput
+        placeholderTextColor={ui.muted}
+        returnKeyType={props.multiline ? undefined : "done"}
+        inputAccessoryViewID={bar ? barId : undefined}
+        {...props}
+        style={[s.field, props.style]}
+      />
+      {bar && (
+        <InputAccessoryView nativeID={barId} backgroundColor={ui.subtle}>
+          <View style={{ alignItems: "flex-end", borderTopWidth: 1, borderColor: ui.line }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="자판 닫기"
+              onPress={() => Keyboard.dismiss()}
+              style={{ minHeight: 44, paddingHorizontal: 20, justifyContent: "center" }}
+            >
+              <Text style={{ fontSize: 17, fontWeight: "600", color: ui.ink }}>완료</Text>
+            </Pressable>
+          </View>
+        </InputAccessoryView>
+      )}
+    </>
   );
 }
 export const s = StyleSheet.create({

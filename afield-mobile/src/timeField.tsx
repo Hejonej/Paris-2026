@@ -5,6 +5,7 @@ import React, { useState } from "react";
 import { Keyboard, Platform, Pressable, Text, View } from "react-native";
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { Label } from "./ui";
+import { formatMinutes } from "./duration";
 import { ui } from "./theme";
 
 const VALID = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -94,31 +95,17 @@ export function TimeFields({ items, step = 5 }: { items: TimeItem[]; step?: 1 | 
       {!!(shown?.quick?.length || shown?.emptyLabel) && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
           {[...(shown.emptyLabel ? [""] : []), ...(shown.quick || [])].map((time) => {
-            const selected = shown.value === time;
             return (
-              <Pressable
+              <Chip
                 key={time || "empty"}
-                accessibilityRole="button"
-                accessibilityLabel={`${shown.label} ${time || shown.emptyLabel}`}
-                accessibilityState={{ selected }}
+                label={`${shown.label} ${time || shown.emptyLabel}`}
+                text={time || shown.emptyLabel || ""}
+                selected={shown.value === time}
                 onPress={() => {
                   shown.onChange(time);
                   if (!time) setOpen(-1);
                 }}
-                style={{
-                  minHeight: 44,
-                  justifyContent: "center",
-                  paddingHorizontal: 11,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: selected ? ui.ink : ui.line,
-                  backgroundColor: selected ? ui.lemon : ui.surface,
-                }}
-              >
-                <Text style={{ fontSize: 16, fontWeight: selected ? "700" : "500", color: ui.ink }}>
-                  {time || shown.emptyLabel}
-                </Text>
-              </Pressable>
+              />
             );
           })}
         </View>
@@ -151,5 +138,77 @@ export function TimeFields({ items, step = 5 }: { items: TimeItem[]; step?: 1 | 
         </View>
       )}
     </View>
+  );
+}
+
+/** A length of time without a keyboard: tap a common one, or step by 15 minutes. */
+export function MinutesField({
+  label,
+  value,
+  onChange,
+  quick,
+  min,
+  max,
+}: {
+  label: string;
+  value: number;
+  onChange: (minutes: number) => void;
+  quick: number[];
+  min: number;
+  max: number;
+}) {
+  const now = Number.isFinite(value) ? value : min;
+  const less = Math.max(min, Math.ceil(now / 15) * 15 - 15);
+  const more = Math.min(max, Math.floor(now / 15) * 15 + 15);
+  const step = (sign: string, to: number, spoken: string) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label} ${spoken}`}
+      accessibilityState={{ disabled: to === now }}
+      disabled={to === now}
+      onPress={() => onChange(to)}
+      style={{ width: 56, minHeight: 52, alignItems: "center", justifyContent: "center", opacity: to === now ? 0.3 : 1 }}
+    >
+      <Text style={{ fontSize: 24, fontWeight: "600", color: ui.ink }}>{sign}</Text>
+    </Pressable>
+  );
+  return (
+    <View style={{ marginBottom: 16 }}>
+      <Label>{label}</Label>
+      <View style={{ flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: ui.line, borderRadius: 12, backgroundColor: ui.surface }}>
+        {step("−", less, "줄이기")}
+        <Text accessibilityLiveRegion="polite" style={{ flex: 1, textAlign: "center", fontSize: 18, fontWeight: "600", color: ui.ink }}>
+          {formatMinutes(now)}
+        </Text>
+        {step("+", more, "늘리기")}
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+        {quick.map((m) => (
+          <Chip key={m} label={`${label} ${formatMinutes(m)}`} text={formatMinutes(m)} selected={m === value} onPress={() => onChange(m)} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function Chip({ label, text, selected, onPress }: { label: string; text: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={{
+        minHeight: 44,
+        justifyContent: "center",
+        paddingHorizontal: 11,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: selected ? ui.ink : ui.line,
+        backgroundColor: selected ? ui.lemon : ui.surface,
+      }}
+    >
+      <Text style={{ fontSize: 16, fontWeight: selected ? "700" : "500", color: ui.ink }}>{text}</Text>
+    </Pressable>
   );
 }

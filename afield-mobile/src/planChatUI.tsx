@@ -281,6 +281,7 @@ export function ChatBox({
           onChangeText={setText}
           placeholder="예: 19일 점심은 브런치 맛집으로"
           multiline
+          doneBar={false}
           editable={!busy}
           accessibilityLabel="일정 고칠 내용 입력"
           style={{ flex: 1, minHeight: 48, maxHeight: 120, marginBottom: 0 }}
