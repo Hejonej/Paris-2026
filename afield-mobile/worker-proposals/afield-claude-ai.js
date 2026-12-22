@@ -188,7 +188,7 @@ function readImages(body) {
 }
 
 // Calls the Responses API with a strict JSON schema; returns { parsed } or { error: Response }.
-async function askOpenAI(env, instructions, content, name, schema) {
+async function askOpenAI(env, instructions, content, name, schema, tune = {}) {
   let response;
   try {
     response = await fetch("https://api.openai.com/v1/responses", {
@@ -198,7 +198,9 @@ async function askOpenAI(env, instructions, content, name, schema) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: env.EXTRACT_MODEL || DEFAULT_MODEL,
+        model: tune.model || env.EXTRACT_MODEL || DEFAULT_MODEL,
+        ...(tune.effort ? { reasoning: { effort: tune.effort } } : {}),
+        ...(tune.tier ? { service_tier: tune.tier } : {}),
         instructions,
         input: [{ role: "user", content }],
         text: { format: { type: "json_schema", name, schema, strict: true } },
@@ -786,7 +788,12 @@ async function handleReadPost(request, env) {
       "Return the JSON described in the instructions.",
   });
   // The caption may carry the text already read from the images ("[m0] ..." blocks), one block per frame.
-  const result = await askOpenAI(env, POST_INSTRUCTIONS, content, "saved_post", POST_SCHEMA);
+  const result = await askOpenAI(env, POST_INSTRUCTIONS, content, "saved_post", POST_SCHEMA, {
+    // Temporary, for one timing comparison: fixed choices only.
+    model: ["gpt-6.2-sol", "gpt-6-luna"].includes(body?.tryModel) ? body.tryModel : undefined,
+    effort: ["none", "low", "medium"].includes(body?.tryEffort) ? body.tryEffort : undefined,
+    tier: body?.tryTier === "fast" ? "fast" : undefined,
+  });
   if (result.error) return result.error;
   const p = result.parsed;
   // The app validates again (src/postReading.ts normalizePostReading) and the traveler confirms.
