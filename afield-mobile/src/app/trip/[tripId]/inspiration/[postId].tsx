@@ -54,6 +54,8 @@ function Inspiration() {
     ids.forEach((id) => seenCandidates.current!.add(id));
     if (fresh.length) setSelected((old) => new Set([...old, ...fresh.map((c) => c.id)]));
   }, [candidateKey]);
+  // Where picked caption rows go. Not every saved post is about places.
+  const [saveAs, setSaveAs] = useState<"place" | "product" | "tip">("place");
   const [mergeOpen, setMergeOpen] = useState(false);
   // Places made by merging here and not saved yet. Merging clears the ticks, so the next place can
   // be picked right away, and one button saves all of these at the end.
@@ -107,9 +109,15 @@ function Inspiration() {
     );
   const alreadySaved =
     trip?.importedPlaces?.filter((p) => p.sourcePostIds.includes(postId)) || [];
+  const boughtHere = item && inbox ? shoppingList(inbox.state).filter((x) => x.sourceItemId === item.id) : [];
+  const tipsHere = item && inbox ? tipList(inbox.state).filter((t) => t.sourceItemId === item.id) : [];
   const availableCandidates = post.candidates.filter(
-    (c) => !alreadySaved.some((p) => p.name === c.name),
+    (c) =>
+      !alreadySaved.some((p) => p.name === c.name) &&
+      !boughtHere.some((x) => x.name === c.name) &&
+      !tipsHere.some((t) => t.text.split("\n")[0] === c.name),
   );
+  const savedAny = !!alreadySaved.length || !!boughtHere.length || !!tipsHere.length;
   const picked = availableCandidates.filter((c) => selected.has(c.id));
   const mergedPlaces = availableCandidates.filter((c) => mergedIds.has(c.id));
   // Merged places waiting to be saved go along with whatever is ticked, so none is left behind.
@@ -158,6 +166,22 @@ function Inspiration() {
       if (first) openPlace(first);
     }
   }
+  // Things to buy and tips: just the ticked rows (or, with none ticked, every merged one), so a post
+  // that mixes kinds is saved kind by kind. Stays here until the traveler moves on.
+  const lineRows = picked.length ? picked : mergedPlaces;
+  function saveLineRows(kind: "product" | "tip") {
+    if (!inbox || !post || !lineRows.length) return;
+    const target = inbox.openTripPost(tripId, post);
+    if (!target) return setMessage("보관함을 불러오지 못해 저장하지 못했어요. 앱을 닫았다가 다시 열어 주세요.");
+    const r = inbox.saveLines(target.id, kind, lineRows, { tripId, city });
+    if (!r.ok) return setMessage(r.message);
+    const n = kind === "product" ? r.products || 0 : r.tips || 0;
+    if (n && !alreadySaved.length) markPostReviewed(tripId, postId, "saved");
+    setSelected(new Set());
+    setMergedIds((old) => new Set([...old].filter((id) => !lineRows.some((c) => c.id === id))));
+    setUndo(null);
+    setMessage(n ? `${kind === "product" ? "살 것" : "꿀팁"} ${n}개 저장했어요.` : "이미 저장돼 있어요.");
+  }
   function merge(keepId: string) {
     const before = post!.candidates;
     const ids = picked.map((c) => c.id);
@@ -183,8 +207,6 @@ function Inspiration() {
     const k = placeKey(name);
     return savedKeys.some((s) => s === k || (k.length >= 4 && s.includes(k)));
   };
-  const boughtHere = item && inbox ? shoppingList(inbox.state).filter((x) => x.sourceItemId === item.id) : [];
-  const tipsHere = item && inbox ? tipList(inbox.state).filter((t) => t.sourceItemId === item.id) : [];
   const fresh = item?.reading && !item.reading.savedAt ? item.reading : undefined;
   const sorted = !!fresh && !lines;
   const foundPlaces = fresh ? pendingCandidates(item!).filter((c) => !isSaved(c.name)) : [];
@@ -293,7 +315,13 @@ function Inspiration() {
       </Text>
       <PostStatus status={post.reviewed ? "done" : alreadySaved.length ? "seen" : "new"} />
       <P>{showLines ? "장소를 골라 주소를 확인하세요." : "장소·살 것·꿀팁으로 나눠 저장해요."} 일정은 나중에 AI가 제안해요.</P>
-      <CapturePanel tripId={tripId} post={post} onMessage={setMessage} />
+      <CapturePanel
+        tripId={tripId}
+        post={post}
+        onMessage={setMessage}
+        split={!!inbox}
+        little={!post.reviewed && (fresh ? (fresh.products.length + fresh.tips.length + item!.post.candidates.length) < 3 : !sorting && !readableTripPost(post))}
+      />
       {!!alreadySaved.length && (
         <View style={{ marginBottom: 14 }}>
           <Text style={[s.title, { marginBottom: 6 }]}>이 게시물에서 저장한 장소</Text>
@@ -440,10 +468,10 @@ function Inspiration() {
       )}
       {showLines && !!availableCandidates.length && (
         <>
-          <Text style={[s.title, { marginBottom: 6 }]}>어디에 가고 싶나요?</Text>
+          <Text style={[s.title, { marginBottom: 6 }]}>무엇을 저장할까요?</Text>
           <P>
-            {post.capture ? "화면 글자나 붙여 넣은 글" : "캡션"}에서 찾은 글이에요. 한 장소의 이름과 설명이 여러 줄로 나뉘어 있으면 함께
-            골라 한 장소로 합치세요.
+            {post.capture ? "화면 글자나 붙여 넣은 글" : "캡션"}에서 찾은 글이에요. 이름과 설명이 여러 줄로 나뉘어 있으면 함께 골라 합친 뒤,
+            장소·살 것·꿀팁 중 어디에 저장할지 고르세요.
           </P>
         </>
       )}
@@ -569,23 +597,23 @@ function Inspiration() {
           <Action title="완료 표시 지우기" tone="link" onPress={() => markPostReviewed(tripId, postId, undefined)} />
         ) : (
           <Action
-            title={alreadySaved.length ? "이 게시물 완료 ✓" : showLines ? "장소 없음 · 이 게시물 완료 ✓" : "저장할 것 없음 · 이 게시물 완료 ✓"}
+            title={savedAny ? "이 게시물 완료 ✓" : showLines ? "장소 없음 · 이 게시물 완료 ✓" : "저장할 것 없음 · 이 게시물 완료 ✓"}
             secondary
             onPress={() => {
-              markPostReviewed(tripId, postId, alreadySaved.length ? "saved" : "skipped");
+              markPostReviewed(tripId, postId, savedAny ? "saved" : "skipped");
               setMessage("완료한 게시물로 표시했어요. 남은 후보는 그대로 둬요.");
             }}
           />
         ))}
     </Page>
-    <Sheet visible={mergeOpen && picked.length >= 2} title="어느 게 장소 이름인가요?" onClose={() => setMergeOpen(false)}>
-      <P>이름을 누르면 바로 합쳐져요. 나머지 글은 그 장소의 메모로 들어가요.</P>
+    <Sheet visible={mergeOpen && picked.length >= 2} title="어느 게 이름인가요?" onClose={() => setMergeOpen(false)}>
+      <P>이름을 누르면 바로 합쳐져요. 나머지 글은 메모로 들어가요.</P>
       <View style={{ gap: 10 }}>
         {picked.map((c) => (
           <Pressable
             key={c.id}
             accessibilityRole="button"
-            accessibilityLabel={`${c.name} 장소 이름으로 합치기`}
+            accessibilityLabel={`${c.name} 이름으로 합치기`}
             onPress={() => merge(c.id)}
             style={({ pressed }) => ({
               minHeight: 54,
@@ -645,17 +673,42 @@ function Inspiration() {
         )}
         {bar === "merged" && (
           <BarHead
-            text={message || `합친 장소 ${mergedPlaces.length}곳이 있어요. 다른 장소도 이어서 고르세요.`}
+            text={message || `합친 것 ${mergedPlaces.length}개가 있어요. 종류가 섞였으면 골라서 따로 저장하세요.`}
             action={canUndo ? "되돌리기" : ""}
             onPress={takeBack}
           />
         )}
+        {!!inbox && (bar === "pick" || bar === "merged") && (
+          <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+            {([["place", "장소"], ["product", "살 것"], ["tip", "꿀팁"]] as const).map(([id, label]) => (
+              <Pressable
+                key={id}
+                accessibilityRole="radio"
+                accessibilityLabel={`${label}(으)로 저장`}
+                accessibilityState={{ checked: saveAs === id }}
+                onPress={() => setSaveAs(id)}
+                style={{
+                  flex: 1,
+                  minHeight: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 10,
+                  borderWidth: saveAs === id ? 1.5 : 1,
+                  borderColor: saveAs === id ? ui.ink : ui.line,
+                  backgroundColor: saveAs === id ? ui.lemon : ui.surface,
+                }}
+              >
+                <Text style={{ fontSize: 16, fontWeight: saveAs === id ? "700" : "400", color: ui.ink }}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         <View style={{ flexDirection: "row", gap: 10 }}>
           {bar === "review" && (
             <BarButton
-              title={alreadySaved.length ? "완료 · 다음 게시물" : showLines ? "장소 없음 · 넘기기" : "저장 안 하고 넘기기"}
+              title={savedAny ? "완료 · 다음 게시물" : showLines ? "장소 없음 · 넘기기" : "저장 안 하고 넘기기"}
               onPress={() => {
-                markPostReviewed(tripId, postId, alreadySaved.length ? "saved" : "skipped");
+                markPostReviewed(tripId, postId, savedAny ? "saved" : "skipped");
                 goNext();
               }}
             />
@@ -664,7 +717,7 @@ function Inspiration() {
             <BarButton
               title="넘기기"
               onPress={() => {
-                markPostReviewed(tripId, postId, alreadySaved.length ? "saved" : "skipped");
+                markPostReviewed(tripId, postId, savedAny ? "saved" : "skipped");
                 goNext();
               }}
             />
@@ -673,9 +726,16 @@ function Inspiration() {
             <BarButton title={reviewMode ? `${keptTotal}개 저장 · 다음 ›` : `${keptTotal}개 저장`} tone="dark" onPress={saveSorted} />
           )}
           {bar === "pick" && picked.length >= 2 && (
-            <BarButton title="한 장소로 합치기" tone="lemon" onPress={() => setMergeOpen(true)} />
+            <BarButton title="하나로 합치기" tone="lemon" onPress={() => setMergeOpen(true)} />
           )}
-          {bar === "pick" && (
+          {(bar === "pick" || bar === "merged") && saveAs !== "place" && (
+            <BarButton
+              title={saveAs === "product" ? `살 것 ${lineRows.length}개 저장` : `꿀팁 ${lineRows.length}개 저장`}
+              tone="dark"
+              onPress={() => saveLineRows(saveAs)}
+            />
+          )}
+          {bar === "pick" && saveAs === "place" && (
             <BarButton
               title={
                 reviewMode
@@ -690,7 +750,7 @@ function Inspiration() {
               onPress={() => savePlaces(saveIds, true)}
             />
           )}
-          {bar === "merged" && (
+          {bar === "merged" && saveAs === "place" && (
             <BarButton
               title={
                 reviewMode

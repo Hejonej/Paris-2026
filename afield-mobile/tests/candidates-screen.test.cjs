@@ -2821,11 +2821,11 @@ test("screen recording import keeps sampled frames, records an undeployed server
   const before = JSON.stringify(view.store.trips[0].days);
   await act(async () => tapLabel(view, "스크린샷·화면 녹화 고르기"));
   assert.ok(words(view.tree).includes("장면 "));
-  await act(async () => tapText(view, "3장에서 장소 찾기"));
+  await act(async () => tapText(view, "6장에서 장소 찾기"));
   const post = view.store.trips[0].inspirations[0];
   assert.equal(post.platform, "xiaohongshu");
   assert.equal(post.capture.kind, "screen_recording");
-  assert.equal(post.capture.media.length, 3);
+  assert.equal(post.capture.media.length, 6);
   assert.ok(post.capture.media.every((m) => m.uri.startsWith("file:///test-documents/capture-sources/")));
   assert.equal(post.capture.extraction.status, "unavailable");
   assert.equal(post.candidates.length, 0);
@@ -3155,7 +3155,7 @@ test("a reel's places: several names typed at once are saved together and the po
   const h = harness({ tripId: "paris", postId: posts[0].id, review: "1" }, raw);
   const v = await mountScreen(h, "src/app/trip/[tripId]/inspiration/[postId].tsx");
   // A reel offers attaching a screen recording.
-  assert.ok(words(v.tree).includes("영상 속 장소 찾기"));
+  assert.ok(words(v.tree).includes("화면 녹화·스크린샷 붙이기"));
   const field = v.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "게시물의 장소 이름")[0];
   await act(async () => field.props.onChangeText("1. Cafe Kitsune\n2. Boot Cafe\n- Ten Belles"));
   await act(async () => tapText(v, "3곳 저장"));
@@ -3392,16 +3392,16 @@ test("one place split over several caption lines: tick, merge, undo and save fro
   const v = await mountScreen(h, "src/app/trip/[tripId]/inspiration/[postId].tsx");
   const box = (name) => v.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox" && n.props.accessibilityLabel === name)[0];
   const tap = async (...list) => { for (const n of list) await act(async () => box(n).props.onPress()); };
-  const mergeAs = (name) => act(async () => v.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityLabel === `${name} 장소 이름으로 합치기`)[0].props.onPress());
+  const mergeAs = (name) => act(async () => v.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityLabel === `${name} 이름으로 합치기`)[0].props.onPress());
   const left = () => v.store.trips[0].inspirations[0].candidates.map((c) => c.name).join("|");
 
-  assert.equal(words(v.tree).includes("한 장소로 합치기"), false);
+  assert.equal(words(v.tree).includes("하나로 합치기"), false);
   await tap(names[0]);
   assert.equal(box(names[0]).props.accessibilityState.checked, true);
-  assert.equal(words(v.tree).includes("한 장소로 합치기"), false);
+  assert.equal(words(v.tree).includes("하나로 합치기"), false);
   await tap(names[1], names[2]);
   assert.ok(words(v.tree).includes("3개 골랐어요"));
-  await act(async () => tapText(v, "한 장소로 합치기"));
+  await act(async () => tapText(v, "하나로 합치기"));
   await mergeAs(names[0]);
   assert.equal(left(), [names[0], names[3], names[4], names[5]].join("|"));
 
@@ -3409,13 +3409,13 @@ test("one place split over several caption lines: tick, merge, undo and save fro
   await act(async () => tapText(v, "되돌리기"));
   assert.equal(left(), names.join("|"));
   assert.ok(words(v.tree).includes("3개 골랐어요"));
-  await act(async () => tapText(v, "한 장소로 합치기"));
+  await act(async () => tapText(v, "하나로 합치기"));
   await mergeAs(names[0]);
 
   // The ticks are cleared, so the next place can be merged straight away; then both save at once.
   assert.equal(box(names[0]).props.accessibilityState.checked, false);
   await tap(names[3], names[4]);
-  await act(async () => tapText(v, "한 장소로 합치기"));
+  await act(async () => tapText(v, "하나로 합치기"));
   await mergeAs(names[3]);
   await act(async () => tapText(v, "합친 2곳 저장하고 주소 확인 →"));
   const saved = v.store.trips[0].importedPlaces;
@@ -3565,4 +3565,105 @@ test("when the reader is unreachable the caption lines still work; a finished po
   await act(async () => tapText(v2, "장소·살 것·꿀팁으로 나누기"));
   assert.equal(calls, 2);
   await act(async () => v2.tree.unmount());
+});
+
+test("rows merged by hand can be kept as things to buy or tips, kind by kind", async () => {
+  const { raw, post } = await seedBbq();
+  const h = harness({ tripId: "paris", postId: post.id, review: "1" }, raw, { fetcher: async () => ({ ok: false, status: 500, json: async () => ({}) }) });
+  const v = await mountScreen(h, inspirationScreen);
+  await act(async () => {});
+  const press = (label) =>
+    act(async () => v.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityLabel === label)[0].props.onPress());
+  await press("Whittaker’s 초콜릿");
+  await press("맛 추천: Berry & Biscuit / Coconut");
+  await act(async () => tapText(v, "하나로 합치기"));
+  await press("Whittaker’s 초콜릿 이름으로 합치기");
+  await press("공원 BBQ 그릴 무료 이용법");
+  await press("③ 구글맵에 ‘public bbq’ 검색");
+  await act(async () => tapText(v, "하나로 합치기"));
+  await press("공원 BBQ 그릴 무료 이용법 이름으로 합치기");
+  // Only the ticked row goes with the chosen kind; the other merged one waits.
+  await press("공원 BBQ 그릴 무료 이용법");
+  await press("꿀팁(으)로 저장");
+  await act(async () => tapText(v, "꿀팁 1개 저장"));
+  assert.equal(v.inbox.state.tips.length, 1);
+  assert.match(v.inbox.state.tips[0].text, /공원 BBQ 그릴 무료 이용법\n.*public bbq/);
+  assert.equal(v.inbox.state.tips[0].tripId, "paris");
+  await press("살 것(으)로 저장");
+  await act(async () => tapText(v, "살 것 1개 저장"));
+  assert.equal(v.inbox.state.shopping[0].name, "Whittaker’s 초콜릿");
+  assert.match(v.inbox.state.shopping[0].note, /Berry & Biscuit/);
+  assert.equal((v.store.trips[0].importedPlaces || []).length, 0);
+  assert.equal(v.store.trips[0].inspirations[0].reviewed, "saved");
+  // Saved rows leave the list; the rest of the caption stays, and the next post is one tap away.
+  assert.equal(v.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityLabel === "Whittaker’s 초콜릿").length, 0);
+  assert.match(words(v.tree), /Byron Bay Cookies/);
+  await act(async () => tapText(v, "완료 · 다음 게시물"));
+  assert.equal(v.store.trips[0].inspirations[0].reviewed, "saved");
+  assert.ok(h.load("src/inbox.ts").validInbox(JSON.parse(JSON.stringify(v.inbox.state))));
+  await act(async () => v.tree.unmount());
+});
+
+test("a post merged by hand before the update still splits, and the merged rows stay", async () => {
+  const { raw, post } = await seedBbq();
+  const h0 = harness({ tripId: "paris" }, raw);
+  const base = await mountScreen(h0, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  const [a, b] = ["Byron Bay Cookies", "선물용 추천"].map((n) => post.candidates.find((c) => c.name === n).id);
+  await act(async () => base.store.mergePostCandidates("paris", post.id, a, [a, b]));
+  const merged = h0.raw;
+  await act(async () => base.tree.unmount());
+  const h = harness({ tripId: "paris", postId: post.id }, merged, { fetcher: async () => ({ ok: true, status: 200, json: async () => bbqReading }) });
+  const v = await mountScreen(h, inspirationScreen);
+  await act(async () => {});
+  assert.match(words(v.tree), /살 것 2/);
+  assert.equal(v.store.trips[0].inspirations[0].candidates.find((c) => c.id === a).description, "선물용 추천");
+  await act(async () => v.tree.unmount());
+});
+
+test("a carousel's screen text: app chrome and repeated frames go, every slide stays", () => {
+  const h = harness({});
+  const { tidyScreenText } = h.load("src/inboxRun.ts");
+  const chrome = "Instagram\n내 스토리\ntaxreturn77_au\n팔로우";
+  const out = tidyScreenText(
+    [
+      `[m0] ${chrome}\n호주에서 돈 아끼기?`,
+      `[m1] ${chrome}\n망고\n성수기 : 11월 ~ 1월\n→ 산미 적음`,
+      `[m2] ${chrome}\n망고\n성수기 : 11월 ~ 1월\n→ 산미 적음\n꼭지 쪽에서 달콤한 망고향`,
+      `[m3] ${chrome}\n납작복숭아\n성수기 : 12월 ~ 2월\n→ 산미 적음`,
+      `[m4] ${chrome}\n체리`,
+    ].join("\n"),
+  );
+  assert.equal(out, "호주에서 돈 아끼기?\n망고\n성수기 : 11월 ~ 1월\n→ 산미 적음\n꼭지 쪽에서 달콤한 망고향\n납작복숭아\n성수기 : 12월 ~ 2월\n→ 산미 적음\n체리");
+});
+
+test("a carousel whose caption says little asks for the slides, then sorts what they say", async () => {
+  const { raw, post } = await seedBbq();
+  const asked = [];
+  const options = {
+    fetcher: async (url, config) => {
+      const body = JSON.parse(config.body);
+      asked.push(body.text);
+      const slides = /망고/.test(body.text);
+      return { ok: true, status: 200, json: async () => ({
+        screenText: "", candidates: [],
+        products: slides ? [{ name: "망고", brand: "", place: "", where: "", note: "성수기 11~1월\n고르는 법: 달콤한 향", imageIds: [] }] : [],
+        tips: [{ text: "제철 과일을 사 먹으면 식비를 아껴요", kind: "city", place: "" }],
+      }) };
+    },
+  };
+  const h = harness({ tripId: "paris", postId: post.id }, raw, options);
+  const v = await mountScreen(h, inspirationScreen);
+  await act(async () => {});
+  assert.match(words(v.tree), /사진 속 글은 아직 못 읽었어요/);
+  await act(async () => v.store.attachPostCapture("paris", post.id, { kind: "screen_recording", media: [{ id: "m0", uri: "file:///a.jpg" }], videoDurationMs: 10500 }));
+  const at = new Date(Date.now() + 1000).toISOString();
+  await act(async () => v.store.applyCaptureExtraction("paris", post.id, { ok: true, at, result: { candidates: [], screenText: "[m0] 망고\n성수기 : 11월 ~ 1월" } }));
+  await act(async () => {});
+  assert.equal(asked.length, 2);
+  assert.match(asked[1], /망고/);
+  assert.match(words(v.tree), /살 것 1/);
+  assert.match(words(v.tree), /고르는 법: 달콤한 향/);
+  await act(async () => tapText(v, "2개 저장"));
+  assert.equal(v.inbox.state.shopping[0].note, "성수기 11~1월\n고르는 법: 달콤한 향");
+  await act(async () => v.tree.unmount());
 });

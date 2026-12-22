@@ -25,7 +25,7 @@ import {
 import type { InboxItem, InboxState, SharedInput } from "./inbox";
 import { addProducts, addShopping, candidatesToShopping, updateShopping, setBought, removeShopping } from "./shopping";
 import type { ShoppingInput, ProductDraft } from "./shopping";
-import { applyPostReading, saveReading } from "./postReading";
+import { applyPostReading, saveLines, saveReading } from "./postReading";
 import type { ReadProduct, ReadTip } from "./postReading";
 import type { ExtractionResult } from "./capture";
 import type { ExtractionOutcome } from "./capture";
@@ -72,6 +72,12 @@ type Inbox = {
   saveReading: (
     itemId: string,
     pick: { products: ReadProduct[]; tips: ReadTip[]; tripId?: string; city: string; media: { id: string; uri: string }[] },
+  ) => Result & { products?: number; tips?: number };
+  saveLines: (
+    itemId: string,
+    kind: "product" | "tip",
+    rows: { id: string; name: string; description?: string }[],
+    opts: { tripId?: string; city: string },
   ) => Result & { products?: number; tips?: number };
   addProducts: (
     drafts: ProductDraft[],
@@ -251,6 +257,12 @@ export function InboxProvider({ children }: { children: React.ReactNode }) {
     saveReading: (itemId, pick) => {
       if (guard()) return blocked;
       const r = saveReading(current.current, itemId, pick, now());
+      if (r.ok) save(r.state);
+      return { ok: r.ok, message: r.message, products: r.products, tips: r.tips };
+    },
+    saveLines: (itemId, kind, rows, opts) => {
+      if (guard()) return blocked;
+      const r = saveLines(current.current, itemId, kind, rows, opts, now());
       if (r.ok) save(r.state);
       return { ok: r.ok, message: r.message, products: r.products, tips: r.tips };
     },

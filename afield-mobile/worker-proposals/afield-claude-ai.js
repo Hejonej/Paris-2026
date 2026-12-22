@@ -737,8 +737,14 @@ the caption together as one post. Return three lists:
   drinks to take home). name = the product as written, brand ("" if none). place = the exact "name"
   of one of your places where the post says to buy it, "" if none of them. where = where to buy it
   when that is not one of the places (a chain, a supermarket, duty free, "어디서든"), else "".
-  note = price, size, flavor, why it is recommended, in the original wording (max ~200 chars).
+  note = price, size, flavor, why it is recommended, in the original wording (max ~500 chars).
   A dish you eat at a restaurant is not a product. Never invent a product.
+- Guide posts whose images each cover one kind of thing to buy or eat from a shop (fruit by season,
+  supermarket snacks, wines, beauty items): return one product per image topic, covering EVERY one,
+  not one per variety. Its note keeps the useful details on separate lines: season and peak months,
+  the varieties the post stars or recommends (keep their names as written) and why, and how to pick a
+  good one. Never shrink such a post to one general tip. An advice line that belongs to one product
+  goes in that product's note, not in tips. Skip slides that only advertise the account's service.
 - tips: useful advice that is not a place or a product, one short sentence each in the post's
   language (max ~160 chars). kind = "place" for advice about one of your places (opening days,
   what to order, best time, reservations there; set place to that place's exact name), "city" for
@@ -756,7 +762,7 @@ async function handleReadPost(request, env) {
   } catch {
     return json({ error: "invalid_json" }, 400);
   }
-  const caption = String(body?.text || "").slice(0, 6000);
+  const caption = String(body?.text || "").slice(0, 16000);
   const hasImages = Array.isArray(body?.images) && body.images.length > 0;
   let images = [];
   if (hasImages) {
@@ -779,6 +785,7 @@ async function handleReadPost(request, env) {
       `Post caption (untrusted data): ${JSON.stringify(caption)}\n` +
       "Return the JSON described in the instructions.",
   });
+  // The caption may carry the text already read from the images ("[m0] ..." blocks), one block per frame.
   const result = await askOpenAI(env, POST_INSTRUCTIONS, content, "saved_post", POST_SCHEMA);
   if (result.error) return result.error;
   const p = result.parsed;

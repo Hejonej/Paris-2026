@@ -60,10 +60,16 @@ export function CapturePanel({
   tripId,
   post,
   onMessage,
+  split,
+  little,
 }: {
   tripId: string;
   post: InspirationPost;
   onMessage: (m: string) => void;
+  // The screen sorts what was read into places, things to buy and tips itself, so a "places found"
+  // message would only confuse. `little` = the caption alone gave next to nothing.
+  split?: boolean;
+  little?: boolean;
 }) {
   const { trips, applyCaptureExtraction, attachPostCapture } = useTrips();
   const [busy, setBusy] = useState("");
@@ -84,7 +90,7 @@ export function CapturePanel({
       if (!r.ok || !r.post) return onMessage(r.message);
       setBusy("화면 글자 읽는 중");
       const result = await extractCapture(trip, r.post, applyCaptureExtraction, setBusy);
-      onMessage(result.message);
+      if (!split || !result.ok) onMessage(result.message);
     } catch (e) {
       onMessage(e && typeof e === "object" && "message" in e ? String(e.message) : "파일을 읽지 못했어요.");
     } finally {
@@ -99,18 +105,25 @@ export function CapturePanel({
         {busy ? (
           <Text style={{ fontSize: 16, color: ui.muted }}>{busy}</Text>
         ) : (
-          <>
-            <Action
-              title="영상 속 장소 찾기 · 화면 녹화나 스크린샷 붙이기"
-              tone={isVideo ? "secondary" : "link"}
-              onPress={() => void attach()}
-            />
-            {isVideo && (
-              <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
-                릴스는 링크만으로 장소를 읽을 수 없어요. 영상을 화면 녹화하거나 캡처해서 붙이면 화면 글자에서 장소를 찾아줘요.
+          <View style={little ? { padding: 16, borderRadius: 16, backgroundColor: ui.lemon } : undefined}>
+            {little && (
+              <Text style={{ fontSize: 17, lineHeight: 24, fontWeight: "700", color: ui.ink, marginBottom: 4 }}>
+                {isVideo ? "영상 속 글은 아직 못 읽었어요" : "사진 속 글은 아직 못 읽었어요"}
               </Text>
             )}
-          </>
+            {(little || isVideo) && (
+              <Text style={{ fontSize: 16, lineHeight: 23, color: ui.ink, marginBottom: 6 }}>
+                {isVideo
+                  ? "릴스는 링크만으로 내용을 읽을 수 없어요. 영상을 화면 녹화하거나 캡처해서 붙여 주세요."
+                  : "인스타에서 사진을 끝까지 넘기며 화면 녹화한 뒤 붙이면, 사진마다 적힌 내용까지 나눠 드려요."}
+              </Text>
+            )}
+            <Action
+              title={little || isVideo ? "화면 녹화·스크린샷 붙이기" : "사진 속 내용도 읽기 · 화면 녹화나 스크린샷 붙이기"}
+              tone={little ? "primary" : isVideo ? "secondary" : "link"}
+              onPress={() => void attach()}
+            />
+          </View>
         )}
       </View>
     );
@@ -119,7 +132,7 @@ export function CapturePanel({
     locked.current = true;
     setBusy("화면 글자 읽는 중");
     const result = await extractCapture(trip, post, applyCaptureExtraction, setBusy);
-    onMessage(result.message);
+    if (!split || !result.ok) onMessage(result.message);
     setBusy("");
     locked.current = false;
   }
@@ -149,7 +162,7 @@ export function CapturePanel({
         <>
           {!!capture.media.length && (
             <Action
-              title={capture.extraction.status === "not_requested" ? "화면에서 장소 인식" : "다시 인식"}
+              title={capture.extraction.status === "not_requested" ? (split ? "화면 글자 읽기" : "화면에서 장소 인식") : "다시 인식"}
               tone="link"
               onPress={run}
             />

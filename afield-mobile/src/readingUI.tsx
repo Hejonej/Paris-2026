@@ -54,7 +54,7 @@ export function Row({
             {title}
           </Text>
           {!!sub && (
-            <Text numberOfLines={3} style={{ fontSize: 15, color: ui.muted, marginTop: 2, lineHeight: 21 }}>
+            <Text numberOfLines={10} style={{ fontSize: 15, color: ui.muted, marginTop: 2, lineHeight: 21 }}>
               {sub}
             </Text>
           )}

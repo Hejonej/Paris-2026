@@ -82,7 +82,7 @@ export function mergePostCandidates(trips: Trip[], tripId: string, postId: strin
   };
   return {
     ok: true,
-    message: `${others.length + 1}개를 ‘${keep.name}’ 한 곳으로 합쳤어요.`,
+    message: `${others.length + 1}개를 ‘${keep.name}’ 하나로 합쳤어요.`,
     trips: trips.map((t) =>
       t.id === tripId ? { ...t, inspirations: t.inspirations!.map((p) => (p.id === postId ? next : p)) } : t,
     ),

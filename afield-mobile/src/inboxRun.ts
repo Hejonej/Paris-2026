@@ -82,7 +82,33 @@ export async function readInboxItem(
 // A post saved in a trip (Instagram import): read from its caption plus any screen text the capture
 // panel already got, so a long carousel is never sent twice. Reads only the one post that is open.
 export const tripPostText = (post: InspirationPost) =>
-  [post.name, post.caption === post.name ? "" : post.caption, post.capture?.screenText].filter(Boolean).join("\n");
+  [post.name, post.caption === post.name ? "" : post.caption, tidyScreenText(post.capture?.screenText || "")]
+    .filter(Boolean)
+    .join("\n");
+// A recording of a carousel repeats itself: app chrome on every frame, and the same slide on several.
+// Dropping both keeps every slide inside what one request can carry.
+export function tidyScreenText(screenText: string) {
+  const blocks: string[][] = [];
+  for (const raw of screenText.split("\n")) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (/^\[[^\]]{1,60}\]/.test(l) || !blocks.length) blocks.push([]);
+    blocks[blocks.length - 1].push(l.replace(/^\[[^\]]{1,60}\]\s*/, ""));
+  }
+  const times = new Map<string, number>();
+  for (const b of blocks) for (const l of new Set(b)) times.set(l, (times.get(l) || 0) + 1);
+  const chrome = (l: string) => blocks.length >= 4 && (times.get(l) || 0) > blocks.length * 0.7;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const b of blocks) {
+    const own = b.filter((l) => l && !chrome(l));
+    const fresh = own.filter((l) => !seen.has(l));
+    own.forEach((l) => seen.add(l));
+    // Mostly new: a new slide, kept whole. Mostly seen: the same slide again, only what was cut off before.
+    out.push(...(fresh.length * 2 >= own.length ? own : fresh));
+  }
+  return out.join("\n");
+}
 export const readableTripPost = (post: InspirationPost) =>
   [post.caption, post.capture?.screenText]
     .filter(Boolean)
