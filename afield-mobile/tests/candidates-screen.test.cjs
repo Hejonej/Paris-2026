@@ -78,6 +78,7 @@ function harness(params, initialRaw = null, options = {}) {
   native.Platform = { OS: "ios" };
   native.StyleSheet = { create: (x) => x };
   native.Alert = { alert: () => {} };
+  native.Share = { share: async (content) => { options.sharedText = content.message; } };
   native.Linking = {
     openURL: async (url) => {
       openedUrls.push(url);
@@ -116,7 +117,7 @@ function harness(params, initialRaw = null, options = {}) {
           __esModule: true,
         };
       if (name === "expo-clipboard")
-        return { getStringAsync: async () => options.clipboard || "" };
+        return { getStringAsync: async () => options.clipboard || "", setStringAsync: async (v) => { options.copied = v; } };
       if (name === "@react-native-community/datetimepicker")
         return { __esModule: true, default: "TimeWheel", DateTimePickerAndroid: { open() {} } };
       if (name === "expo-haptics")
@@ -3945,4 +3946,38 @@ test("the place screen shows the city its address is in, opens its Google Maps p
   assert.equal(saved.googlePlaceId, undefined);
   assert.ok(words(view.tree).includes("Sydney · 일정에 없음"));
   await act(async () => view.tree.unmount());
+});
+
+test("가고 싶은 곳 list can be copied or shared as text, only what is shown", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  await act(async () => base.tree.unmount());
+  const stored = JSON.parse(JSON.stringify(base.store.trips));
+  const trip = stored.find((t) => t.id === "paris");
+  const add = (id, extra) => ({ id, name: id, category: "영감", area: "Paris", description: "", image: "", query: id, sourcePostIds: [], matchStatus: "confirmed", ...extra });
+  trip.importedPlaces = [
+    add("Alpha Coffee", { address: "1 Rue A, 75001 Paris", note: "창가 자리\n플랫화이트" }),
+    add("Beta Museum", { matchStatus: "needs_confirmation" }),
+  ];
+  trip.candidates = ["Alpha Coffee", "Beta Museum"];
+  trip.planning = { ...JSON.parse(JSON.stringify(seed.load("src/planner.ts").defaultConditions(trip))), mustIds: ["Alpha Coffee"] };
+  const { listText } = seed.load("src/listExport.ts");
+  const text = listText("Paris 2곳", [
+    { name: "Alpha Coffee", kind: "카페", address: "1 Rue A", note: "창가\n자리", must: true, times: 3 },
+    { name: "Beta", kind: "관광", unconfirmed: true },
+    { name: "Gamma", kind: "카페" },
+  ]);
+  assert.equal(text, "Paris 2곳\n\n[카페 2]\n1. Alpha Coffee | 꼭 가기 | 추천 3번 | 1 Rue A | 메모: 창가 자리\n2. Gamma\n\n[관광 1]\n3. Beta | 주소 미확인");
+
+  const options = {};
+  const h = harness({ tripId: "paris" }, JSON.stringify(stored), options);
+  const v = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  const press = (label) => v.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityLabel === label)[0].props.onPress();
+  await act(async () => press("보이는 2곳 목록 복사"));
+  assert.match(options.copied, /Alpha Coffee \| 꼭 가기 \| 1 Rue A, 75001 Paris \| 메모: 창가 자리 플랫화이트/);
+  assert.match(options.copied, /Beta Museum \| 주소 미확인/);
+  assert.match(words(v.tree), /2곳을 복사했어요/);
+  await act(async () => press("보이는 2곳 목록 공유"));
+  assert.equal(options.sharedText, options.copied);
+  await act(async () => v.tree.unmount());
 });
