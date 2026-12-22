@@ -3820,3 +3820,97 @@ test("an old stay outside the trip dates does not block saving a booking, only a
   assert.deepEqual(["9:00", "930", "14시", "14시30분", "9", "25:00"].map(tidyClock), ["09:00", "09:30", "14:00", "14:30", "09:00", "25:00"]);
   await act(async () => v.tree.unmount());
 });
+async function australia(options = {}) {
+  const first = harness({ tripId: "paris" });
+  const seeded = await mountScreen(first, "src/app/trip/[tripId]/plan.tsx");
+  const base = JSON.parse(JSON.stringify(seeded.store.trips.find((t) => t.id === "paris")));
+  const planning = JSON.parse(JSON.stringify(first.load("src/planner.ts").defaultConditions(base)));
+  await act(async () => seeded.tree.unmount());
+  const place = (id, name, address) => ({
+    id, name, address, query: address, category: "식사", area: "", description: "", image: "",
+    sourcePostIds: [], matchStatus: "confirmed",
+  });
+  const importedPlaces = [
+    place("mel1", "Dukes Coffee", "247 Flinders Ln, Melbourne VIC 3000"),
+    place("mel2", "Good Measure", "193 Lygon St, Carlton VIC 3053"),
+    place("syd1", "Mamak", "15 Goulburn St, Haymarket NSW 2000"),
+    place("syd2", "Restaurant Hubert", "15 Bligh St, Sydney NSW 2000"),
+    place("none", "이름만 저장한 곳", "주소 모름"),
+  ];
+  const dates = ["2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28"];
+  const trip = {
+    ...base, id: "aus", name: "호주", city: "Melbourne", country: "Australia", start: dates[0], end: dates.at(-1),
+    days: dates.map((date, i) => ({ ...base.days[0], id: `d${i}`, date, items: [] })),
+    segments: [
+      { id: "m", city: "Melbourne", country: "Australia", start: "2026-12-23", end: "2026-12-26" },
+      { id: "s", city: "Sydney", country: "Australia", start: "2026-12-26", end: "2026-12-28" },
+    ],
+    importedPlaces, candidates: importedPlaces.map((p) => p.id), planDraft: undefined,
+  };
+  trip.planning = {
+    ...planning, stays: [], flights: [], fixed: [], mustIds: [], durations: {},
+    rangeStart: "2026-12-23", rangeEnd: "2026-12-25",
+    selectedIds: importedPlaces.map((p) => p.id), knownPlaceIds: importedPlaces.map((p) => p.id), ...options.planning,
+  };
+  const h = harness({ tripId: "aus" }, JSON.stringify([trip]), options);
+  const v = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
+  assert.ok(v.store.trips.some((t) => t.id === "aus"), "seeded trip loads");
+  return v;
+}
+const pressA11y = (v, label) =>
+  act(async () => v.tree.root.findAllByType("Pressable").find((n) => String(n.props.accessibilityLabel).startsWith(label)).props.onPress());
+const boxes = (v) =>
+  v.tree.root.findAllByType("Pressable").filter((n) => n.props.accessibilityRole === "checkbox").map((n) => n.props.accessibilityLabel.replace(" 계획에 선택", ""));
+
+test("AI plan: a Melbourne period lists and plans only Melbourne places; Sydney is one tap away", async () => {
+  const v = await australia({ fetcher: async () => ({ ok: false, status: 500, json: async () => ({}) }) });
+  await act(async () => tapText(v, "장소"));
+  assert.deepEqual(boxes(v), ["Dukes Coffee", "Good Measure"]);
+  // A place whose city is unknown is not lost: it has its own tab.
+  await pressA11y(v, "도시 미정 1곳");
+  assert.deepEqual(boxes(v), ["이름만 저장한 곳"]);
+  await pressA11y(v, "이름만 저장한 곳 계획에");
+  // Sydney's ticks from before stay out of a Melbourne plan.
+  await act(async () => tapText(v, "AI로 일정 만들기"));
+  const saved = () => v.store.trips.find((t) => t.id === "aus").planning;
+  assert.deepEqual(JSON.parse(JSON.stringify(saved().selectedIds)), ["mel1", "mel2"]);
+  // Sydney tab: shown but not tickable in this period, with a button that plans Sydney instead.
+  await pressA11y(v, "Sydney 2곳");
+  assert.deepEqual(boxes(v), []);
+  assert.ok(words(v.tree).includes("Mamak"));
+  await act(async () => tapText(v, "Sydney 12/26–12/28 일정 짜기"));
+  assert.deepEqual(boxes(v), ["Mamak", "Restaurant Hubert"]);
+  await act(async () => tapText(v, "AI로 일정 만들기"));
+  assert.deepEqual(JSON.parse(JSON.stringify(saved().selectedIds)), ["syd1", "syd2"]);
+  assert.equal(saved().rangeStart, "2026-12-26");
+  await act(async () => v.tree.unmount());
+});
+test("AI plan: a whole-trip period offers every city by tab, and select-all touches only the city shown", async () => {
+  const v = await australia({ planning: { rangeEnd: "2026-12-28" } });
+  await act(async () => tapText(v, "장소"));
+  assert.deepEqual(boxes(v), ["Dukes Coffee", "Good Measure"]);
+  assert.ok(words(v.tree).includes("새로 넣을 장소 5곳"));
+  await act(async () => tapText(v, "모두 해제"));
+  assert.ok(words(v.tree).includes("새로 넣을 장소 3곳"));
+  await pressA11y(v, "Sydney 2곳");
+  assert.deepEqual(boxes(v), ["Mamak", "Restaurant Hubert"]);
+  await act(async () => v.tree.unmount());
+});
+test("AI plan: moving the period to a city with nothing ticked ticks its places, and keeps the traveler's own picks", () => {
+  const h = harness({});
+  const { planCities, selectionForCities } = h.load("src/segmentPick.ts");
+  const trip = {
+    city: "Melbourne", country: "Australia", start: "2026-12-23", end: "2026-12-28", days: [], candidates: [],
+    segments: [
+      { id: "m", city: "Melbourne", start: "2026-12-23", end: "2026-12-26" },
+      { id: "s", city: "Sydney", start: "2026-12-26", end: "2026-12-28" },
+    ],
+  };
+  const places = [{ id: "m1", address: "Melbourne" }, { id: "s1", address: "Sydney" }, { id: "s2", address: "Sydney" }];
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  assert.deepEqual(plain(planCities(trip, { rangeStart: "2026-12-23", rangeEnd: "2026-12-25" })), ["Melbourne"]);
+  assert.deepEqual(plain(planCities(trip, {})), ["Melbourne", "Sydney"]);
+  assert.deepEqual(plain(planCities(trip, {}, ["s"])), ["Sydney"]);
+  assert.deepEqual(plain(selectionForCities(trip, places, ["m1"], ["Melbourne"], ["Sydney"], 250)), ["m1", "s1", "s2"]);
+  assert.deepEqual(plain(selectionForCities(trip, places, ["m1", "s2"], ["Melbourne"], ["Sydney"], 250)), ["m1", "s2"]);
+});
