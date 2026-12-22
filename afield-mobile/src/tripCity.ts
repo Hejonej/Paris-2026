@@ -33,8 +33,8 @@ export function guessTripCity(trip: TripLike, ...texts: (string | undefined)[]) 
 }
 export const multiCity = (trip: TripLike) => tripCities(trip).length > 1;
 
-// The city a saved place is in: what its address names (city, or an Australian state + postcode),
-// else what its memo/description names, else its own area when that is a trip city (older places
+// The city a saved place is in: what its address names (an Australian state + postcode, which also
+// settles "Sydney Rd, Brunswick VIC", or the city), else the city the traveler picked, else what its memo/description names, else its own area when that is a trip city (older places
 // carry the trip's first city as area, so everything above wins over it).
 // Single-city chapters: always that city.
 // Australian addresses name the suburb and state ("Fitzroy VIC 3065"), rarely the city itself.
@@ -55,11 +55,15 @@ function cityByState(trip: TripLike, address?: string) {
 
 export function placeCity(
   trip: TripLike,
-  place: { area?: string; address?: string; note?: string; description?: string },
+  place: { area?: string; address?: string; note?: string; description?: string; city?: string },
 ) {
   if (!multiCity(trip)) return trip.city;
-  const byAddress = guessTripCity(trip, place.address) || cityByState(trip, place.address);
+  const byAddress = cityByState(trip, place.address) || guessTripCity(trip, place.address);
   if (byAddress) return byAddress;
+  // The city the traveler picked, as long as it is still in the trip.
+  const own = place.city ? norm(place.city) : "";
+  const chosen = own && tripCities(trip).find((c) => names(c.city).includes(own));
+  if (chosen) return chosen.city;
   // The user's memo or the post's words ("멜번에서 가장 기억에 남은…") before the old default area.
   const byWords = guessTripCity(trip, place.note, place.description);
   if (byWords) return byWords;

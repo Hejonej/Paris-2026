@@ -129,6 +129,7 @@ export type BookEntry = {
   // Where the place is saved. A place saved in two trips appears once with both.
   homes: { kind: "trip"; tripId: string; tripName: string; placeId: string; scheduled: string[] }[];
   library?: LibraryPlace;
+  city?: string; // picked by the traveler
   sourceUrl?: string;
 };
 
@@ -153,6 +154,7 @@ export function buildBook(trips: Trip[], inbox: InboxState, overrides: BookOverr
     } else {
       if (!e.note && seed.note) e.note = seed.note;
       if (!e.area && seed.area) e.area = seed.area;
+      if (!e.city && seed.city) e.city = seed.city;
       if (!e.address && seed.address) e.address = seed.address;
       if (!e.sourceUrl && seed.sourceUrl) e.sourceUrl = seed.sourceUrl;
     }
@@ -170,6 +172,7 @@ export function buildBook(trips: Trip[], inbox: InboxState, overrides: BookOverr
           note: (ip.note || "").trim(),
           area: p.area || "",
           address: ip.address,
+          city: ip.city,
         });
         if (!categoryOf.has(e.key)) categoryOf.set(e.key, { category: p.category, description: p.description });
         e.homes.push({ kind: "trip", tripId: t.id, tripName: t.name, placeId: p.id, scheduled: scheduledDates(t, p.id) });

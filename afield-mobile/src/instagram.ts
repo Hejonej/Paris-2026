@@ -584,6 +584,7 @@ export function updateImportedPlace(
     query: string;
     address: string;
     googlePlaceId?: string;
+    city?: string;
   },
 ) {
   const trip = trips.find((t) => t.id === tripId);
@@ -613,6 +614,9 @@ export function updateImportedPlace(
                     ...update,
                     name: update.name.trim(),
                     query: update.query.trim(),
+                    // A typed address has no Google id; the old one would point at the old place.
+                    googlePlaceId: update.googlePlaceId,
+                    city: update.city || p.city,
                     matchStatus: "confirmed" as const,
                   }
                 : p,
