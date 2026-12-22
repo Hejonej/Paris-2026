@@ -22,6 +22,7 @@ import { RevisitButton } from "../../../../revisitUI";
 import { placeNoteFromPost } from "../../../../instagram";
 import { COMMON_TIMES, TimeFields } from "../../../../timeField";
 import { ui } from "../../../../theme";
+import { canFallThrough } from "../../../../cantGo";
 import { KindPicker } from "../../../../kindPicker";
 import { guessChapters, placeKey } from "../../../../placeBook";
 import { usePlaceBookOverrides } from "../../../../placeBookStore";
@@ -313,6 +314,8 @@ function Place() {
     [
       hereEntry && hereDay && ["calendar-outline", "다른 날로 옮기기 · 시간 바꾸기", () =>
         router.push({ pathname: "/trip/[tripId]/edit-itinerary", params: { tripId, date: hereDay.date, entryId: hereEntry.id } })],
+      hereEntry && hereDay && canFallThrough(trip, hereDay.date, hereEntry) && ["close-circle-outline", "못 가게 됐어요 · 대안 보기", () =>
+        router.dismissTo({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date: hereDay.date, cantGo: hereEntry.id } })],
       hereEntry && hereDay && ["swap-horizontal-outline", "다른 장소로 바꾸기", () =>
         router.push({ pathname: "/trip/[tripId]/entry/[entryId]", params: { tripId, date: hereDay.date, entryId: hereEntry.id } })],
       confirmed && (hereEntry || !saved) && ["add-circle-outline", "일정에 추가", openAdd],

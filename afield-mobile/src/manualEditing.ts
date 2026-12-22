@@ -1,5 +1,5 @@
 import { reservedMinutes } from "./visitTiming";
-import type { Trip, Day, Entry, ImportedPlace } from "./data";
+import type { Trip, Day, Entry, ImportedPlace, MoveHistory } from "./data";
 import { tripPlaces } from "./data";
 import { minutes, clock } from "./planner";
 import { legKey, typedLine } from "./routing";
@@ -235,7 +235,7 @@ export function applyManualEdit(
     const modes: NonNullable<Day["travelModes"]> = {};
     d.items.slice(0, -1).forEach((e, i) => {
       const key = legKey(e.id, d.items[i + 1].id);
-      const mode = knownModes.get(key);
+      const mode = knownModes.get(key) || d.travelModes?.[key];
       if (mode) modes[key] = mode;
     });
     return { ...d, travelModes: Object.keys(modes).length ? modes : undefined };
@@ -322,6 +322,8 @@ export function applyChatDays(
   snapshot: string,
   /** Stops taken off the itinerary that should go back to "가고 싶은 곳". */
   returned: Entry[] = [],
+  /** A stop moved to another day, noted on the day it left. */
+  moved?: MoveHistory,
 ) {
   const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
   const fail = (message: string) => ({ trips, ok: false, message });
@@ -342,7 +344,7 @@ export function applyChatDays(
     });
     d.items.slice(0, -1).forEach((e, i) => {
       const key = legKey(e.id, d.items[i + 1].id);
-      const mode = knownModes.get(key);
+      const mode = knownModes.get(key) || d.travelModes?.[key];
       if (mode) modes[key] = mode;
     });
     return { ...d, travelModes: Object.keys(modes).length ? modes : undefined };
@@ -356,6 +358,7 @@ export function applyChatDays(
             ...t,
             ...(returned.length ? returnToCandidates(t, returned) : {}),
             days: next,
+            ...(moved ? { replanHistory: [...(t.replanHistory || []), moved].slice(-100) } : {}),
             planDraft: undefined,
           }
         : t,

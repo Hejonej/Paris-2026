@@ -24,14 +24,14 @@ import { dateLabel } from "../../../data";
 import { placeText } from "../../../placeText";
 import { ui } from "../../../theme";
 export default function Replan() {
-  const { tripId, date } = useTripParams(),
+  const { tripId, date, entryId } = useTripParams(),
     store = useTrips(),
     router = useRouter();
   const trip = store.trips.find((t) => t.id === tripId),
     day = trip?.days.find((d) => d.date === date);
   const remaining = trip && day ? dayVisits(trip, day).remaining : [];
   const eligible = remaining.filter((e) => !pickLock(trip!, date, e));
-  const [ids, setIds] = useState<Set<string>>(new Set());
+  const [ids, setIds] = useState<Set<string>>(new Set(entryId ? [entryId] : []));
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [proposal, setProposal] = useState<ReplanProposal | null>(null),
     [busy, setBusy] = useState(false),

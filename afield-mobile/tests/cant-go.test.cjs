@@ -1,0 +1,148 @@
+const test = require("node:test"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  path = require("node:path"),
+  vm = require("node:vm"),
+  ts = require("typescript");
+const cache = new Map();
+function load(file) {
+  file = path.resolve(file);
+  if (cache.has(file)) return cache.get(file);
+  const m = { exports: {} };
+  cache.set(file, m.exports);
+  vm.runInNewContext(
+    ts.transpileModule(fs.readFileSync(file, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    {
+      module: m,
+      exports: m.exports,
+      require: (n) => (n.startsWith(".") ? load(path.resolve(path.dirname(file), n + ".ts")) : require(n)),
+      URL, Date, Math, Set, Map,
+    },
+  );
+  return m.exports;
+}
+const { cantGoOptions, canFallThrough } = load("src/cantGo.ts");
+const { applyChatDays, editSnapshot } = load("src/manualEditing.ts");
+const { validMoveHistory } = load("src/replanning.ts");
+const { defaultConditions } = load("src/planner.ts");
+const plain = (x) => JSON.parse(JSON.stringify(x));
+const D1 = "2027-02-01", D2 = "2027-02-02", D3 = "2027-02-03";
+const address = (id) => `${id} George St, Sydney NSW 2000, Australia`;
+const place = (id, over = {}) => ({
+  id, name: id, query: address(id), address: address(id), category: "관광", area: "Sydney", description: "", image: "",
+  sourcePostIds: [], matchStatus: "confirmed", ...over,
+});
+const stop = (id, time, over = {}) => ({
+  id: `e-${id}`, name: id, time, placeId: id, location: { label: id, query: address(id), description: "", placeId: id }, ...over,
+});
+function tripOf(over = {}) {
+  const importedPlaces = ["Museum A", "Beach B", "Tower C", "Garden D", "Near Park", "Far Park", "Near Bistro", "Garden E"].map((n) => place(n));
+  importedPlaces[6].category = "레스토랑";
+  const t = {
+    id: "t", name: "T", city: "Sydney", country: "Australia", start: D1, end: D3, inspirations: [],
+    importedPlaces, candidates: importedPlaces.map((p) => p.id),
+    days: [
+      { date: D1, items: [stop("Museum A", "10:00"), stop("Beach B", "13:30"), stop("Tower C", "15:00"), stop("Garden D", "16:00")] },
+      { date: D2, items: [] },
+      { date: D3, items: [stop("Garden E", "11:00")] },
+    ],
+    ...over,
+  };
+  t.planning = { ...defaultConditions(t), start: "09:00", end: "21:00" };
+  return t;
+}
+const points = { "Museum A": 0, "Beach B": 0.01, "Tower C": 0.02, "Garden D": 0.03, "Near Park": 0.012, "Far Park": 0.5, "Near Bistro": 0.011, "Garden E": 0.015 };
+const where = (q) => {
+  const id = Object.keys(points).find((k) => address(k) === q);
+  return id ? { lat: -33.8, lng: 151.2 + points[id] } : undefined;
+};
+const run = (t, id = "e-Beach B", w = where) => cantGoOptions(t, D1, id, w, D1, 1);
+const save = (t, o) => applyChatDays([t], "t", o.days, editSnapshot(t), o.returned, o.moved);
+
+test("a nearby saved sight stands in; far places and restaurants do not", () => {
+  const swaps = run(tripOf()).filter((o) => o.kind === "swap");
+  assert.deepEqual(plain(swaps.map((o) => o.place.name)), ["Near Park"]);
+  assert.match(swaps[0].detail, /직선/);
+});
+
+test("swapping keeps the spot, sends the lost stop back, and the summary says exactly that", () => {
+  const t = tripOf({ candidates: ["Near Park"] });
+  const o = run(t)[0];
+  assert.deepEqual(plain(o.summary), { out: ["Beach B · 가고 싶은 곳에 남겨 둬요"], in: ["Near Park · 점심"], change: [] });
+  const r = save(t, o);
+  assert.equal(r.ok, true);
+  const after = r.trips[0];
+  assert.deepEqual(plain(after.days[0].items.map((e) => [e.name, e.time])), [["Museum A", "10:00"], ["Near Park", "13:30"], ["Tower C", "15:00"], ["Garden D", "16:00"]]);
+  assert.ok(after.candidates.includes("Beach B"));
+  assert.deepEqual(plain(after.days.slice(1)), plain(t.days.slice(1)));
+});
+
+test("looking at the options changes nothing in the trip", () => {
+  const t = tripOf(), before = JSON.stringify(t);
+  run(t);
+  assert.equal(JSON.stringify(t), before);
+});
+
+test("dropping pulls the later stops forward, but never past a booking", () => {
+  const t = tripOf();
+  const o = run(t).at(-1);
+  assert.deepEqual(plain(o.days[0].items.map((e) => e.time)), ["10:00", "13:30", "14:30"]);
+  assert.deepEqual(plain(o.summary.change), ["뒤 일정 2곳 · 1시간 30분 앞당김"]);
+  t.planning.fixed = [{ id: "f", date: D1, time: "15:00", name: "Tower C", query: address("Tower C"), duration: 60 }];
+  const booked = run(t).at(-1);
+  assert.deepEqual(plain(booked.days[0].items.map((e) => e.time)), ["10:00", "15:00", "16:00"]);
+  assert.deepEqual(plain(booked.summary.change), []);
+});
+
+test("moving picks a later day of the same city near its stops and is written to the history", () => {
+  const t = tripOf();
+  const o = run(t).find((x) => x.kind === "move");
+  assert.equal(o.id, `move:${D3}`);
+  assert.equal(o.returned.length, 0);
+  const r = save(t, o).trips[0];
+  assert.ok(r.days[2].items.some((e) => e.id === "e-Beach B"));
+  assert.ok(!r.days[0].items.some((e) => e.id === "e-Beach B"));
+  assert.equal(r.replanHistory.length, 1);
+  assert.ok(validMoveHistory(r.replanHistory[0]));
+});
+
+test("another city's day is never offered", () => {
+  const t = tripOf({ segments: [
+    { id: "a", city: "Sydney", start: D1, end: D1 },
+    { id: "b", city: "Melbourne", start: D2, end: D3 },
+  ] });
+  assert.equal(run(t).some((o) => o.kind === "move"), false);
+});
+
+test("a lost meal is replaced by somewhere to eat, or leaves its slot open", () => {
+  const t = tripOf();
+  t.importedPlaces.push(place("Lunch Place", { category: "레스토랑" }));
+  t.days[0].items[1] = stop("Lunch Place", "13:00", { tag: "meal" });
+  const list = run(t, "e-Lunch Place", (q) => (q === address("Lunch Place") ? { lat: -33.8, lng: 151.21 } : where(q)));
+  assert.deepEqual(plain(list.filter((o) => o.kind === "swap").map((o) => o.place.name)), ["Near Bistro"]);
+  const drop = list.at(-1);
+  assert.equal(drop.title, "이 일정만 빼기");
+  assert.deepEqual(plain(drop.days[0].items.map((e) => e.time)), ["10:00", "15:00", "16:00"]);
+});
+
+test("a booking can be swapped or dropped but its day is not changed", () => {
+  const t = tripOf();
+  t.planning.fixed = [{ id: "f", date: D1, time: "13:30", name: "Beach B", query: address("Beach B"), duration: 60 }];
+  assert.deepEqual([...new Set(plain(run(t).map((o) => o.kind)))], ["swap", "drop"]);
+});
+
+test("without coordinates no distance is claimed", () => {
+  const swaps = run(tripOf(), "e-Beach B", () => undefined).filter((o) => o.kind === "swap");
+  assert.ok(swaps.length);
+  assert.ok(swaps.every((o) => /거리 미확인/.test(o.detail) && !/직선/.test(o.detail)));
+});
+
+test("past, done, flight and hotel stops are not offered", () => {
+  const t = tripOf();
+  assert.equal(canFallThrough(t, D1, t.days[0].items[0], D2), false);
+  assert.equal(canFallThrough(t, D1, { ...t.days[0].items[0], visitedOn: D1 }, D1), false);
+  assert.equal(canFallThrough(t, D1, { id: "x", name: "도착", time: "09:00", anchorKey: "flight-1-" + D1, tag: "transport" }, D1), false);
+  assert.equal(canFallThrough(t, D1, { id: "y", name: "Hotel", time: "15:00", anchorKey: "in-1", tag: "stay" }, D1), false);
+});

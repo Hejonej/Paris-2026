@@ -76,6 +76,7 @@ function harness(params, initialRaw = null, options = {}) {
     fontScale: 1,
   });
   native.Platform = { OS: "ios" };
+  native.Keyboard = { addListener: () => ({ remove() {} }), dismiss() {} };
   native.StyleSheet = { create: (x) => x };
   native.Alert = { alert: () => {} };
   native.Share = { share: async (content) => { options.sharedText = content.message; } };
@@ -4146,4 +4147,39 @@ test("the place screen changes a saved place's 종류", async () => {
   await act(async () => tapText(v, "자동 분류로 되돌리기"));
   assert.equal(words(v.tree).includes("식사 ✓"), false);
   await act(async () => v.tree.unmount());
+});
+test("못 가게 됐어요 changes the day only after 이대로 바꾸기, shows what changes, and can be undone", async () => {
+  const place = (id, name) => ({
+    id, name, query: `${name}, Paris`, address: `${name}, Paris`, area: "Paris", category: "관광", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed",
+  });
+  const stop = (id, name, time) => ({ id: "e-" + id, name, time, placeId: id, location: { label: name, query: `${name}, Paris`, description: "", placeId: id } });
+  const trip = {
+    id: "paris", name: "Paris", city: "Paris", start: "2026-11-14", end: "2026-11-14", candidates: ["c"], inspirations: [],
+    importedPlaces: [place("a", "Garden A"), place("b", "Museum B"), place("c", "Museum C")],
+    days: [{ date: "2026-11-14", items: [stop("a", "Garden A", "10:00"), stop("b", "Museum B", "15:00")] }],
+  };
+  const h = harness({ tripId: "paris", date: "2026-11-14" }, JSON.stringify([trip]), {
+    fetcher: async (_url, config) => {
+      const body = JSON.parse(config.body);
+      const lng = { "Garden A, Paris": 2.35, "Museum B, Paris": 2.37, "Museum C, Paris": 2.355 };
+      const data = body.kind === "locate"
+        ? { located: Object.fromEntries(body.addresses.map((q) => [q, { lat: 48.85, lng: lng[q] }])) }
+        : { from: body.from, to: body.to, mode: body.mode, durationSeconds: body.to.includes("Museum C") ? 300 : 1200, distanceMeters: 900, retrievedAt: "2026-11-14T00:00:00Z" };
+      return { ok: true, json: async () => data };
+    },
+  });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  const names = () => view.store.trips[0].days[0].items.map((e) => e.name);
+  await act(async () => tapLabel(view, "Garden A 못 가게 됐어요, 대안 보기"));
+  for (let i = 0; i < 20; i++) await act(async () => new Promise((r) => setTimeout(r, 2)));
+  const shown = words(view.tree);
+  for (const text of ["대신 Museum C 가기", "빠짐", "Garden A · 가고 싶은 곳에 남겨 둬요", "추가", "Museum C · 아침", "영업시간은 앱이 확인하지 못해요"])
+    assert.ok(shown.includes(text), text);
+  assert.deepEqual([...names()], ["Garden A", "Museum B"]);
+  await act(async () => tapText(view, "이대로 바꾸기"));
+  assert.deepEqual([...names()], ["Museum C", "Museum B"]);
+  assert.ok(view.store.trips[0].candidates.includes("a"));
+  await act(async () => view.store.undoManualEdit("paris"));
+  assert.deepEqual([...names()], ["Garden A", "Museum B"]);
+  await act(async () => view.tree.unmount());
 });

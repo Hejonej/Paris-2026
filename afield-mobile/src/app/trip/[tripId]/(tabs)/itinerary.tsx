@@ -14,7 +14,7 @@ import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
 import { rememberVisit } from "../../../../footprints";
 import { localToday } from "../../../../planner";
-import { exactTime, whenLabel } from "../../../../timeOfDay";
+import { exactTime, partOfDay, whenLabel } from "../../../../timeOfDay";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
 import { routeMode, timedFlights } from "../../../../planner";
@@ -42,7 +42,7 @@ import {
 import { useRouter } from "expo-router";
 import { Page, H, P, Action, s } from "../../../../ui";
 import { dateLabel } from "../../../../data";
-import type { Day, Entry, Trip } from "../../../../data";
+import type { Day, Entry, MoveHistory, Trip } from "../../../../data";
 import { useTrips } from "../../../../store";
 import { useTripParams } from "../../../../route";
 import {
@@ -58,11 +58,13 @@ import {
   travelModes,
 } from "../../../../routing";
 import { ui } from "../../../../theme";
+import { CantGo } from "../../../../cantGoUI";
+import { canFallThrough } from "../../../../cantGo";
 import { useInbox } from "../../../../inboxStore";
 import { DayTips } from "../../../../tipsUI";
 import { placeShopping, shoppingList } from "../../../../shopping";
 export default function Itinerary() {
-  const { tripId, date, updatedEntry, addedPlace, planApplied, manualEdited } =
+  const { tripId, date, updatedEntry, addedPlace, planApplied, manualEdited, cantGo } =
     useTripParams();
   const {
     trips,
@@ -96,6 +98,8 @@ export default function Itinerary() {
   const [sortPick, setSortPick] = useState<Set<string> | null>(null);
   const [sortBusy, setSortBusy] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  // 못 가게 됐어요: the stop's id, or "" to pick the stop first.
+  const [cantGoFor, setCantGoFor] = useState<string | null>(null);
   const [error, setError] = useState("");
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -107,6 +111,12 @@ export default function Itinerary() {
     if (date) setSelection(date);
     setError("");
   }, [date, tripId]);
+  // Opened from the place screen for one stop.
+  useEffect(() => {
+    if (!cantGo) return;
+    setCantGoFor(cantGo);
+    router.setParams({ cantGo: "" });
+  }, [cantGo]);
   const day =
     trip?.days.find((d) => d.date === selection) ||
     trip?.days.find((d) => d.date === localToday()) ||
@@ -185,9 +195,9 @@ export default function Itinerary() {
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
   /** Saves with 되돌리기 in the toast; returns the problem, or "" when saved. */
-  function saveDays(days: Day[], message: string, sendBack: boolean | Entry[] = true): string {
+  function saveDays(days: Day[], message: string, sendBack: boolean | Entry[] = true, moved?: MoveHistory): string {
     if (!trip) return "";
-    const r = applyChatDays(trip.id, days, editSnapshot(trip), Array.isArray(sendBack) ? sendBack : sendBack ? removedStops(trip.days, days) : undefined);
+    const r = applyChatDays(trip.id, days, editSnapshot(trip), Array.isArray(sendBack) ? sendBack : sendBack ? removedStops(trip.days, days) : undefined, moved);
     if (!r.ok) {
       setError(r.message);
       return r.message;
@@ -640,7 +650,8 @@ export default function Itinerary() {
           </View>
           {!!trip && <DayTips trip={trip} date={day.date} />}
           {!!nextUp && (
-            <View style={styles.next} accessibilityLabel={`다음 일정 ${whenLabel(trip, day.date, nextUp)} ${placeText(nextUp.name)}`}>
+            <View style={styles.next}>
+            <View style={styles.nextRow} accessibilityLabel={`다음 일정 ${whenLabel(trip, day.date, nextUp)} ${placeText(nextUp.name)}`}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={styles.nextLabel}>다음 · {whenLabel(trip, day.date, nextUp)}</Text>
                 <Text style={styles.nextName} numberOfLines={1}>
@@ -668,6 +679,18 @@ export default function Itinerary() {
                 <Text style={[styles.nextButtonText, { color: ui.ink }]}>완료</Text>
               </Pressable>
             </View>
+            {!!trip && canFallThrough(trip, day.date, nextUp) && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${placeText(nextUp.name)} 못 가게 됐어요, 대안 보기`}
+                onPress={() => setCantGoFor(nextUp.id)}
+                style={styles.cantGoLink}
+              >
+                <Text style={styles.cantGoText}>못 가게 됐어요</Text>
+                <Ionicons name="chevron-forward" size={16} color={ui.muted} />
+              </Pressable>
+            )}
+            </View>
           )}
           {trip?.replanHistory?.flatMap((h) =>
             h.changes
@@ -682,7 +705,7 @@ export default function Itinerary() {
                     marginBottom: 8,
                   }}
                 >
-                  {placeText(c.name)} → {dateLabel(c.toDate)} {c.toTime}로 옮김
+                  옮김 · {placeText(c.name)} → {dateLabel(c.toDate)} {partOfDay(c.toTime)}
                 </Text>
               )),
           )}
@@ -1625,6 +1648,32 @@ export default function Itinerary() {
         </Sheet>
       )}
       {!!trip && !!day && (
+        <Sheet visible={cantGoFor !== null} title="못 가게 됐어요" onClose={() => setCantGoFor(null)} fill>
+          {cantGoFor !== null && (
+            <CantGo
+              key={cantGoFor}
+              trip={trip}
+              date={day.date}
+              entryId={cantGoFor}
+              onApply={(option, message) => {
+                const problem = saveDays(option.days, message, option.returned, option.moved);
+                if (!problem) setCantGoFor(null);
+                return problem;
+              }}
+              onChat={() => {
+                setCantGoFor(null);
+                // iOS shows one sheet at a time: let this one finish closing first.
+                setTimeout(() => setChatOpen(true), 400);
+              }}
+              onSpread={(id) => {
+                setCantGoFor(null);
+                router.push({ pathname: "/trip/[tripId]/replan", params: { tripId, date: day.date, entryId: id } });
+              }}
+            />
+          )}
+        </Sheet>
+      )}
+      {!!trip && !!day && (
         <Sheet visible={!!mealFor} title={mealFor ? `${placeText(mealFor.name)} · 끼니` : ""} onClose={() => setMealFor(null)}>
           {[...MEALS, null].map((m) => {
             const on = (mealFor ? meals[mealFor.id] || null : null) === m;
@@ -1679,6 +1728,7 @@ export default function Itinerary() {
                 "이 날",
                 [
                   day && ["calendar-outline", "다른 날로 옮기기 · 시간 바꾸기", () => manualEdit()],
+                  !!trip && day?.items.some((e) => canFallThrough(trip, day.date, e)) && ["close-circle-outline", "못 가게 된 곳, 대안 보기", () => setTimeout(() => setCantGoFor(""), 400)],
                   day && !!visits?.remaining.length && ["git-branch-outline", "못 간 곳, 남은 날짜에 나눠 넣기", () =>
                     router.push({ pathname: "/trip/[tripId]/replan", params: { tripId, date: day.date } })],
                   ["search-outline", day ? "이 날짜에 갈 장소 찾기" : "예시 장소 둘러보기", () =>
@@ -1838,10 +1888,10 @@ function removedStops(before: Day[], after: Day[]): Entry[] {
   return before.flatMap((d) => d.items).filter((e) => !kept.has(e.id));
 }
 const styles = StyleSheet.create({
+  nextRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  cantGoLink: { flexDirection: "row", alignItems: "center", gap: 2, minHeight: 44, alignSelf: "flex-start", marginBottom: -8 },
+  cantGoText: { fontSize: 16, fontWeight: "600", color: ui.muted },
   next: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderRadius: 12,
