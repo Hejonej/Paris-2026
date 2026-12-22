@@ -237,7 +237,7 @@ export function PlaceShopping({ placeName, tripId }: { placeName: string; tripId
           }}
           style={{ minHeight: 44, paddingHorizontal: 16, justifyContent: "center", borderRadius: 10, backgroundColor: ui.ink, opacity: text.trim() ? 1 : 0.3 }}
         >
-          <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>추가</Text>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: "#fff" }}>추가</Text>
         </Pressable>
       </View>
     </View>
@@ -291,7 +291,7 @@ export function ShoppingRow({
             accessibilityLabel={`${placeLink.name} 장소 보기`}
             onPress={placeLink.open}
             hitSlop={6}
-            style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", marginTop: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: ui.lemon }}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", marginTop: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: ui.subtle }}
           >
             <Ionicons name="location-outline" size={15} color={ui.ink} />
             <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>{placeLink.name}</Text>
@@ -594,11 +594,11 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
       )}
       {sections.map((sec) => (
         <View key={sec.id} style={{ marginTop: 14 }}>
-          <Text style={{ fontSize: 16, fontWeight: "700", color: sec.id === "today" ? ui.lemonInk : ui.muted }}>{sec.title}</Text>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: sec.id === "today" ? ui.ink : ui.muted }}>{sec.title}</Text>
           {sec.places.map((p) => (
             <View
               key={p.name + (p.date || "")}
-              style={{ marginTop: 8, paddingHorizontal: 14, paddingTop: p.name ? 10 : 2, borderRadius: 14, backgroundColor: sec.id === "today" ? ui.lemon : ui.surface }}
+              style={{ marginTop: 8, paddingHorizontal: 14, paddingTop: p.name ? 10 : 2, borderRadius: 14, backgroundColor: ui.surface }}
             >
               {!!p.name && (
                 <Text style={{ fontSize: 17, fontWeight: "700", color: ui.ink }}>

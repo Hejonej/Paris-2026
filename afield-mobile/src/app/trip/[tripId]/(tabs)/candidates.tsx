@@ -509,7 +509,7 @@ export default function Candidates() {
           ) : (
             !rows.length && (
               <View style={{ alignItems: "center", paddingVertical: 36, gap: 10 }}>
-                <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: ui.lemon, alignItems: "center", justifyContent: "center" }}>
+                <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center" }}>
                   <Ionicons name="bookmark-outline" size={28} color={ui.ink} />
                 </View>
                 <Text style={{ fontSize: 18, fontWeight: "800", color: ui.ink, textAlign: "center" }}>
@@ -527,8 +527,8 @@ export default function Candidates() {
                     onPress={() => router.push({ pathname: "/trip/[tripId]/recommend", params: { tripId, tab: "manual" } })}
                     style={{ height: 44, paddingHorizontal: 18, borderRadius: 22, backgroundColor: ui.ink, flexDirection: "row", alignItems: "center", gap: 6 }}
                   >
-                    <Ionicons name="add" size={20} color={ui.lemon} />
-                    <Text style={{ fontSize: 16, fontWeight: "800", color: ui.lemon }}>장소 추가</Text>
+                    <Ionicons name="add" size={20} color="#fff" />
+                    <Text style={{ fontSize: 16, fontWeight: "800", color: "#fff" }}>장소 추가</Text>
                   </Pressable>
                 )}
               </View>
