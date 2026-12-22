@@ -456,6 +456,8 @@ export type ArrivalContext = {
   travelVerified: boolean;
   luggageNeedsConfirmation: boolean;
 };
+/** Ends every notice about a time the traveler should look at; the review shows these up front. */
+export const CHECK_TIME = "시각을 확인해 주세요.";
 export function dayBase(
   trip: Trip,
   c: PlanningConditions,
@@ -487,8 +489,9 @@ export function dayBase(
     const saved = existing.find((e) => e.anchorKey === row.id);
     if (saved) {
       if (saved.time !== row.time)
-        issues.push(
-          `${date} ${row.name}: 기존 확정 시각과 새 조건이 달라요. 기존 일정을 보호하므로 먼저 확인해 주세요.`,
+        // Moved by hand, or an earlier buffer/flight setting: keep the traveler's entry, only tell them.
+        advisories.push(
+          `${row.name}: 일정에 있는 ${saved.time}을 그대로 두었어요. 지금 항공편·숙소 설정으로는 ${row.time}이에요. ${CHECK_TIME}`,
         );
       return;
     }
@@ -520,10 +523,12 @@ export function dayBase(
         ),
       );
     if (conflict) {
-      issues.push(
-        `${date} ${row.name}: ${soft ? "고정 일정과 겹쳐 시간을 비워 두었어요." : "기존 일정 또는 다른 고정 조건과 겹쳐요."}`,
-      );
-      if (soft) return;
+      if (soft) {
+        issues.push(`${date} ${row.name}: 고정 일정과 겹쳐 시간을 비워 두었어요.`);
+        return;
+      }
+      // Both stay in the plan: the traveler sees the overlap and decides, the plan is not refused.
+      advisories.push(`${date} ${row.name} ${row.time}: 다른 일정과 시간이 겹쳐요. ${CHECK_TIME}`);
     }
     anchors.push(row);
   };

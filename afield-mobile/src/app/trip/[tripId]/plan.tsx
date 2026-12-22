@@ -46,6 +46,7 @@ import {
   planningSnapshot,
   planningModes,
   syncPlanningPlaces,
+  CHECK_TIME,
   tidyClock,
   validateRows,
   MAX_PLAN_PLACES,
@@ -744,6 +745,11 @@ export default function Plan() {
             ))}
           </View>
         )}
+        {[...new Set(draft.issues.filter((i) => i.endsWith(CHECK_TIME)))].map((notice) => (
+          <Text key={notice} style={{ fontSize: 16, lineHeight: 23, color: ui.ink, backgroundColor: ui.lemon, padding: 14, borderRadius: 12, marginBottom: 12 }}>
+            {notice}
+          </Text>
+        ))}
         <P>영업시간·날씨와 여행 날짜의 교통 시간표는 확인이 필요해요.</P>
         <Action
           title={
