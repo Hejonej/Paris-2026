@@ -129,6 +129,12 @@ test("a shared post goes to the chapter city it talks about", () => {
   assert.equal(tc.placeCity(trip, { area: "Sydney", note: "멜번에서 가장 기억에 남은 숨은 빈티지샵" }), "Melbourne");
   assert.equal(tc.placeCity(trip, { area: "Sydney", address: "Queen Victoria Building, 455 George St, Sydney NSW 2000" }), "Sydney");
   assert.equal(tc.placeCity(trip, { area: "" }), "");
+  // A street named after another city: the state decides.
+  assert.equal(tc.placeCity(trip, { area: "Sydney", address: "400 Sydney Rd, Brunswick VIC 3056" }), "Melbourne");
+  // The traveler's own pick beats the memo and the default area, not an address that names a city.
+  assert.equal(tc.placeCity(trip, { area: "Sydney", city: "Shanghai", note: "멜번 친구 추천", address: "1 Unknown Lane" }), "Shanghai");
+  assert.equal(tc.placeCity(trip, { area: "Sydney", city: "Sydney", address: "Watson Pl, Melbourne VIC 3000" }), "Melbourne");
+  assert.equal(tc.placeCity(trip, { area: "Sydney", city: "Paris" }), "Sydney");
   const one = { city: "Paris", start: "2026-05-01", end: "2026-05-04" };
   assert.equal(tc.placeCity(one, { area: "" }), "Paris");
   const seg = load("src/segments.ts");

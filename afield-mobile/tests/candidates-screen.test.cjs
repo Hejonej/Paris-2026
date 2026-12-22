@@ -3914,3 +3914,35 @@ test("AI plan: moving the period to a city with nothing ticked ticks its places,
   assert.deepEqual(plain(selectionForCities(trip, places, ["m1"], ["Melbourne"], ["Sydney"], 250)), ["m1", "s1", "s2"]);
   assert.deepEqual(plain(selectionForCities(trip, places, ["m1", "s2"], ["Melbourne"], ["Sydney"], 250)), ["m1", "s2"]);
 });
+
+test("the place screen shows the city its address is in, opens its Google Maps page, and keeps a picked city", async () => {
+  const seed = harness({}), source = JSON.parse(JSON.stringify(seed.load("src/data.ts").trips));
+  const t = source[0];
+  t.segments = [
+    { id: "s1", city: "Sydney", country: "Australia", start: t.start, end: t.start },
+    { id: "s2", city: "Melbourne", country: "Australia", start: t.start, end: t.end },
+  ];
+  t.city = "Sydney";
+  t.importedPlaces = [{ id: "craft", name: "Craft Victoria", category: "관광", area: "Sydney", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed",
+    query: "Craft Victoria, Watson Pl, Melbourne VIC 3000", address: "Watson Pl, Melbourne VIC 3000", googlePlaceId: "g-craft" }];
+  t.candidates = ["craft"];
+  const h = harness({ tripId: t.id, placeId: "craft" }, JSON.stringify(source));
+  const view = await mountScreen(h, "src/app/trip/[tripId]/place/[placeId].tsx");
+  assert.ok(words(view.tree).includes("Melbourne · 일정에 없음"));
+  await act(async () => tapText(view, "구글 지도에서 보기"));
+  assert.match(h.openedUrls.at(-1), /maps\/search.*query_place_id=g-craft/);
+  // Typing an address that names no city: the tapped city is kept, and the old Google id is not.
+  await act(async () => openMore(view));
+  await act(async () => tapText(view, "주소 수정"));
+  await act(async () => tapLabel(view, "Sydney에서 검색"));
+  await act(async () => tapText(view, "검색에 없으면 주소 직접 입력"));
+  await act(async () =>
+    view.tree.root.findAllByType("TextInput").find((n) => n.props.accessibilityLabel === "확인할 지도 검색어").props.onChangeText("1 Unknown Lane"),
+  );
+  await act(async () => tapText(view, "이 주소로 바꾸기"));
+  const saved = view.store.trips[0].importedPlaces[0];
+  assert.equal(saved.city, "Sydney");
+  assert.equal(saved.googlePlaceId, undefined);
+  assert.ok(words(view.tree).includes("Sydney · 일정에 없음"));
+  await act(async () => view.tree.unmount());
+});
