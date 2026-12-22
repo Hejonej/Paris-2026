@@ -6,7 +6,8 @@
 //         POST /extract-flights (flight booking screenshot → flight legs),
 //         POST /extract-products (쇼핑템 screenshots → products to review),
 //         POST /read-post (one saved post → places, things to buy, tips, in one call),
-//         POST /routes (Google travel times, legs, address search; replaces the Mac dev bridge).
+//         POST /routes (Google travel times, legs, address search; replaces the Mac dev bridge),
+//         POST /photos (Google place photos for saved places).
 
 const MAX_IMAGES = 24;
 const MAX_IMAGE_B64 = 1_500_000; // ~1.1MB JPEG; the app sends ~250–400KB per image (2048px long edge)
@@ -903,6 +904,91 @@ async function handleReadPost(request, env) {
   });
 }
 
+// ---- Google place photos (POST /photos) ----
+// Finding the place (Text Search, IDs only) and its photo names (Place Details, IDs only) are free
+// Google calls; only the photo itself is billed (Place Details Photos: 1,000 free a month, then $7
+// per 1,000). The app counts and stops before the free amount (src/placePhotos.ts).
+// Google's rules: only the place id may be kept. Photo names and links are never stored here.
+const PHOTO_BATCH = 8; // 3 Google calls each, well under the 50-subrequest limit
+const PHOTO_LIMIT_PER_ISOLATE = 1500;
+let photosServed = 0;
+
+async function googlePlaces(path, key, fields, init = {}) {
+  const r = await fetch("https://places.googleapis.com/v1/" + path, {
+    ...init,
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, ...(fields ? { "X-Goog-FieldMask": fields } : {}) },
+    signal: AbortSignal.timeout(8000),
+  });
+  return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
+}
+
+async function placePhoto({ googlePlaceId, query }, width, key) {
+  const find = async () => {
+    const r = await googlePlaces("places:searchText", key, "places.id", {
+      method: "POST",
+      body: JSON.stringify({ textQuery: query, pageSize: 1 }),
+    });
+    if (!r.ok) throw Error("search " + r.status);
+    return r.data.places?.[0]?.id;
+  };
+  const details = (id) => googlePlaces("places/" + encodeURIComponent(id), key, "id,photos", { method: "GET" });
+  let id = googlePlaceId || (await find());
+  if (!id) return { status: "none" };
+  let found = await details(id);
+  // A place id can go out of date; look the place up again by its name and address.
+  if (googlePlaceId && query && (found.status === 404 || found.status === 400)) {
+    id = await find();
+    if (!id) return { status: "none" };
+    found = await details(id);
+  }
+  if (!found.ok) throw Error("details " + found.status);
+  const photo = found.data.photos?.[0];
+  if (!photo?.name) return { status: "none", googlePlaceId: id };
+  if (++photosServed > PHOTO_LIMIT_PER_ISOLATE) throw Error("photo limit");
+  const media = await googlePlaces(photo.name + "/media?skipHttpRedirect=true&maxWidthPx=" + width, key, "", { method: "GET" });
+  if (!media.ok || !/^https:\/\//.test(media.data.photoUri || "")) throw Error("media " + media.status);
+  return {
+    status: "ok",
+    googlePlaceId: id,
+    uri: media.data.photoUri,
+    credits: (photo.authorAttributions || [])
+      .filter((a) => a.displayName)
+      .map((a) => ({ name: a.displayName, uri: a.uri ? a.uri.replace(/^\/\//, "https://") : "" })),
+  };
+}
+
+async function handlePhotos(request, env) {
+  const key = env.GOOGLE_MAPS_API_KEY;
+  if (!key) return json({ error: "GOOGLE_MAPS_API_KEY missing" }, 503);
+  let body;
+  try {
+    const raw = await request.text();
+    if (raw.length > 20000) return json({ error: "too_large" }, 413);
+    body = JSON.parse(raw);
+  } catch {
+    return json({ error: "bad_json" }, 400);
+  }
+  const places = body?.places;
+  const text = (v, max) => typeof v === "string" && !!v.trim() && v.length <= max;
+  if (
+    !Array.isArray(places) ||
+    !places.length ||
+    places.length > PHOTO_BATCH ||
+    places.some((p) => !(text(p?.query, 400) || (p?.query === undefined && p?.googlePlaceId)) || (p.googlePlaceId !== undefined && !/^[\w-]{5,300}$/.test(p.googlePlaceId)))
+  )
+    return json({ error: "bad_places" }, 400);
+  const width = body.size === "large" ? 1200 : 200;
+  const photos = await Promise.all(
+    places.map((p) =>
+      placePhoto(p, width, key).catch((e) => {
+        console.log("photo failed", String(e?.message || e)); // no place names in the log
+        return { status: "error" };
+      }),
+    ),
+  );
+  return json({ photos });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -911,7 +997,7 @@ export default {
       return json({
         ok: true,
         service: "Afield Claude AI",
-        routes: ["/extract-places", "/extract-flights", "/extract-products", "/read-post", "/routes"],
+        routes: ["/extract-places", "/extract-flights", "/extract-products", "/read-post", "/routes", "/photos"],
         maps: !!env.GOOGLE_MAPS_API_KEY,
         ai: !!env.OPENAI_API_KEY,
         model: env.EXTRACT_MODEL || DEFAULT_MODEL,
@@ -933,6 +1019,7 @@ export default {
       return handleReadPost(request, env);
     }
     if (url.pathname === "/routes" && request.method === "POST") return handleRoutes(request, env);
+    if (url.pathname === "/photos" && request.method === "POST") return handlePhotos(request, env);
     return json({ error: "not_found" }, 404);
   },
 };
