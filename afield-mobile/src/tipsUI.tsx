@@ -7,6 +7,7 @@ import { useOptionalInbox } from "./inboxStore";
 import { tipList } from "./postReading";
 import { dayTips } from "./tips";
 import { cityName } from "./segments";
+import { localToday } from "./planner";
 import type { SavedTip } from "./postReading";
 import type { Trip } from "./data";
 
@@ -32,7 +33,7 @@ export function DayTips({ trip, date }: { trip: Trip; date: string }) {
   const inbox = useOptionalInbox();
   const [open, setOpen] = useState<{ city: string; tips: SavedTip[] } | null>(null);
   if (!inbox) return null;
-  const groups = dayTips(tipList(inbox.state), trip, date);
+  const groups = dayTips(tipList(inbox.state), trip, date, localToday());
   if (!groups.length) return null;
   return (
     <View style={{ gap: 8, marginTop: 10 }}>
