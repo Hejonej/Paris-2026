@@ -3,6 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import { useInbox } from "../../../../inboxStore";
 import { takePendingUndo } from "../../../../candidateUndo";
 import { findDuplicates } from "../../../../duplicates";
+import { recommendedTimes } from "../../../../recommended";
 import { PostStatus, postState } from "../../../../postStatus";
 import type { RemovedCandidate } from "../../../../candidateEditing";
 import { multiCity, placeCity } from "../../../../tripCity";
@@ -613,6 +614,14 @@ export default function Candidates() {
                 </Text>
               )}
               <View style={{ flexDirection: "row", marginTop: 4 }}>
+              {!!recommendedTimes(trip, r.place.id) && (
+                <Text
+                  accessibilityLabel={`저장한 게시물 ${recommendedTimes(trip, r.place.id)}개가 추천`}
+                  style={{ fontSize: 16, lineHeight: 22, fontWeight: "700", color: ui.ink }}
+                >
+                  {`추천 ${recommendedTimes(trip, r.place.id)}번 · `}
+                </Text>
+              )}
               <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 22, color: ui.muted }}>
                 {[
                   kindsOf(r.place).filter((k) => k !== "etc").map(chapterLabel)[0] || r.place.category,

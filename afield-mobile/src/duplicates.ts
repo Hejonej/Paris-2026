@@ -1,12 +1,19 @@
 // Places saved twice (same Google place or same address) and places the traveler wants to go back to.
 import type { ImportedPlace, Trip } from "./data";
 
-const norm = (s = "") =>
-  s
-    .normalize("NFKC")
-    .toLocaleLowerCase()
-    .replace(/\b(australia|china|south korea|republic of korea|대한민국|호주|중국)\b/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, "");
+const normed = new Map<string, string>();
+const norm = (s = "") => {
+  let out = normed.get(s);
+  if (out === undefined) {
+    out = s
+      .normalize("NFKC")
+      .toLocaleLowerCase()
+      .replace(/\b(australia|china|south korea|republic of korea|대한민국|호주|중국)\b/g, "")
+      .replace(/[^\p{L}\p{N}]+/gu, "");
+    normed.set(s, out);
+  }
+  return out;
+};
 export const pairKey = (a: string, b: string) => [a, b].sort().join("|");
 
 export function samePlace(a: ImportedPlace, b: ImportedPlace) {

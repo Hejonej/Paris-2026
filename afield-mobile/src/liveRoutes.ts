@@ -8,6 +8,7 @@ import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
 import type { RouteContext, RouteFact } from "./routeFacts";
 import { groupDays } from "./dayGroups";
+import { recommendedTimes } from "./recommended";
 import type { LatLng } from "./dayGroups";
 // Published app: the Claude Worker holds the Google key (worker-proposals/afield-claude-ai.js /routes).
 // Mac development server (`AFIELD_ENABLE_DEV_ROUTES=1 expo start`): its local bridge is used instead.
@@ -213,6 +214,7 @@ async function largePlanRoutes(trip: Trip, used: Set<string | undefined>, signal
       id: p.id,
       query: p.query,
       must: c.mustIds.includes(p.id),
+      recommended: recommendedTimes(trip, p.id),
       city: placeCity(trip, p as { area?: string; address?: string }),
     }));
   const days = trip.days

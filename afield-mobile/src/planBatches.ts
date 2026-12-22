@@ -4,6 +4,7 @@ import { dayBase, readyPlaces, planPlaces, localToday } from "./planner";
 import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
 import { entryLocation } from "./routing";
+import { byPriority } from "./recommended";
 
 // Long trips with many places are planned in small pieces instead of asking the user to cut
 // the period or the places. Each piece covers a few consecutive days and the places grouped
@@ -61,10 +62,11 @@ export function planBatches(trip: Trip, routeContext?: RouteContext): PlanBatch[
         assigned.add(id);
       }
   }
-  // 2. Everything else goes to the least busy day in its city (must places first).
+  // 2. Everything else goes to the least busy day in its city (must places, then the most recommended, first).
+  const priority = byPriority(trip);
   const rest = places
     .filter((p) => !assigned.has(p.id))
-    .sort((a, b) => Number(c.mustIds.includes(b.id)) - Number(c.mustIds.includes(a.id)));
+    .sort((a, b) => priority(a.id, b.id));
   for (const p of rest) {
     const city = cityOfPlace(trip, p.id);
     const match = dates.filter((d) => datesMatchCity(trip, [d], city));

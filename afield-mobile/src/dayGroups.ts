@@ -2,7 +2,10 @@
 // Must-go places seed days first; each day grows from its seed (or its lodging) by nearest neighbour,
 // only within that day's city, up to `perDay`. The rest stay as options.
 export type LatLng = { lat: number; lng: number };
-export type GroupPlace = { id: string; query: string; must?: boolean; city?: string };
+export type GroupPlace = { id: string; query: string; must?: boolean; recommended?: number; city?: string };
+// Each extra post that recommends a place makes it count as this much nearer (up to 3 extra posts).
+const KM_PER_POST = 3;
+const pull = (p: GroupPlace) => Math.min(3, Math.max(0, (p.recommended || 0) - 1)) * KM_PER_POST;
 export type GroupDay = { date: string; city?: string; base?: string };
 
 export function km(x?: LatLng, y?: LatLng) {
@@ -33,6 +36,11 @@ export function groupDays(
     const group: GroupPlace[] = [];
     if (src && src.length) {
       let seedAt = src.findIndex((p) => p.must);
+      // Build the day around the place most posts recommend; its neighbours fill the rest.
+      if (seedAt < 0) {
+        const top = Math.max(...src.map((p) => p.recommended || 0));
+        if (top >= 2) seedAt = src.findIndex((p) => p.recommended === top);
+      }
       if (seedAt < 0 && day.base && where(day.base)) {
         let best = Infinity;
         src.forEach((p, i) => {
@@ -45,7 +53,7 @@ export function groupDays(
         let best = Infinity,
           at = 0;
         src.forEach((p, i) => {
-          const d = Math.min(...group.map((g) => km(where(g.query), where(p.query)))) - (p.must ? 1000 : 0);
+          const d = Math.min(...group.map((g) => km(where(g.query), where(p.query)))) - (p.must ? 1000 : pull(p));
           if (d < best) (best = d), (at = i);
         });
         group.push(src.splice(at, 1)[0]);

@@ -1,3 +1,4 @@
+import { recommendedTimes } from "../../../recommended";
 import { Tick } from "../../../tick";
 import { Ionicons } from "@expo/vector-icons";
 import { rowWhen } from "../../../timeOfDay";
@@ -224,7 +225,10 @@ export default function Plan() {
       d.items.map((e) => e.placeId || e.location?.placeId),
     ),
   );
-  const eligible = planPlaces(trip).filter((p) => !used.has(p.id));
+  // Most recommended first: also what survives when more places are saved than one plan can take.
+  const eligible = planPlaces(trip)
+    .filter((p) => !used.has(p.id))
+    .sort((a, b) => recommendedTimes(trip, b.id) - recommendedTimes(trip, a.id));
   const active = c.selectedIds.filter((id) =>
     eligible.some((p) => p.id === id),
   );
@@ -625,6 +629,7 @@ export default function Plan() {
                           }}
                         >
                           {mustIds.includes(row.placeId!) ? "꼭 가기 · " : ""}
+                          {recommendedTimes(trip, row.placeId) ? `추천 ${recommendedTimes(trip, row.placeId)}번 · ` : ""}
                           {row.edited ? "대화로 바꿈 · " : ""}
                           {row.reason}
                         </Text>
@@ -1059,6 +1064,14 @@ export default function Plan() {
                   <Text style={{ flex: 1, fontSize: 17, color: ui.ink }} numberOfLines={1}>
                     {place.name}
                   </Text>
+                  {!!recommendedTimes(trip, place.id) && (
+                    <Text
+                      accessibilityLabel={`저장한 게시물 ${recommendedTimes(trip, place.id)}개가 추천`}
+                      style={{ fontSize: 16, fontWeight: "600", color: ui.muted }}
+                    >
+                      {`추천 ${recommendedTimes(trip, place.id)}번`}
+                    </Text>
+                  )}
                 </Pressable>
                 {c.selectedIds.includes(place.id) && (
                   <Pressable
