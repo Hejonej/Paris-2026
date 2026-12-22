@@ -57,6 +57,17 @@ export function locationUrl(location: EntryLocation): string {
     encodeURIComponent(location.query)
   );
 }
+/** The place's own Google Maps page (rating, hours, photos): exact when its Google id is known. */
+export function placePageUrl(place: { name: string; query: string; googlePlaceId?: string }): string {
+  const text = place.query.toLocaleLowerCase().includes(place.name.toLocaleLowerCase())
+    ? place.query
+    : `${place.name}, ${place.query}`;
+  return (
+    "https://www.google.com/maps/search/?api=1&query=" +
+    encodeURIComponent(text) +
+    (place.googlePlaceId ? "&query_place_id=" + encodeURIComponent(place.googlePlaceId) : "")
+  );
+}
 export function navigationUrl(
   location: EntryLocation,
   mode: TravelMode = "walking",

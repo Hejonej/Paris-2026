@@ -22,6 +22,8 @@ export function PlaceSearch({
   onSelect,
   live = false,
   startCity,
+  onCity,
+  hint = "결과를 누르면 이름과 주소가 바로 채워져요.",
 }: {
   city: string;
   country?: string;
@@ -34,6 +36,10 @@ export function PlaceSearch({
   live?: boolean;
   // Which of `choices` to search in first (e.g. the city the traveler is in today).
   startCity?: string;
+  // The traveler tapped a city of `choices`.
+  onCity?: (city: string) => void;
+  // What happens when a result is tapped.
+  hint?: string;
 }) {
   const [query, setQuery] = useState(name);
   const [picked, setPicked] = useState(() =>
@@ -121,6 +127,7 @@ export function PlaceSearch({
               accessibilityLabel={`${c.city}에서 검색`}
               onPress={() => {
                 setPicked(i);
+                onCity?.(c.city);
                 setResults([]);
                 setMessage("");
               }}
@@ -203,7 +210,7 @@ export function PlaceSearch({
             disabled={busy || !query.trim()}
             onPress={search}
           />
-          <P>결과를 누르면 이름과 주소가 바로 채워져요.</P>
+          <P>{hint}</P>
         </>
       )}
       {!!message && (

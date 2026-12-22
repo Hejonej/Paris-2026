@@ -160,6 +160,7 @@ type Store = {
       query: string;
       address: string;
       googlePlaceId?: string;
+      city?: string;
     },
   ) => Result & { mergedInto?: string };
   edit: (tripId: string, details: TripDetails) => Result;
@@ -271,6 +272,7 @@ export function validTripList(parsed: any): parsed is Trip[] {
                         ["needs_confirmation", "confirmed"].includes(
                           p.matchStatus,
                         ) &&
+                        (p.city === undefined || typeof p.city === "string") &&
                         (p.note === undefined ||
                           (typeof p.note === "string" && p.note.length <= 1000)) &&
                         Array.isArray(p.sourcePostIds) &&

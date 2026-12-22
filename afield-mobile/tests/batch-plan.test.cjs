@@ -222,3 +222,14 @@ test("a stop's note that names a deleted earlier stop is replaced, others stay",
   assert.equal(r.currentRouteNote(checkin, ["킴튼 마고 시드니"]), checkin);
   assert.equal(r.currentRouteNote("가볍게 들르기 좋은 곳", []), "가볍게 들르기 좋은 곳");
 });
+
+test("mid-trip, AI planning starts from tomorrow unless a later range was chosen", () => {
+  const today = planner.localToday();
+  const day = (n) => { const d = new Date(today + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const t = { start: day(-2), end: day(3), days: [-2, -1, 0, 1, 2, 3].map((n) => ({ date: day(n), items: [] })) };
+  assert.equal(JSON.stringify(planner.upcomingRange(t, { rangeStart: day(-2), rangeEnd: day(3) })), JSON.stringify({ rangeStart: day(1), rangeEnd: day(3) }));
+  assert.equal(JSON.stringify(planner.upcomingRange(t, { rangeStart: day(2), rangeEnd: day(3) })), JSON.stringify({ rangeStart: day(2), rangeEnd: day(3) }));
+  assert.equal(JSON.stringify(planner.upcomingRange(t, { rangeStart: day(-2), rangeEnd: day(-1) })), JSON.stringify({ rangeStart: day(1), rangeEnd: day(3) }));
+  const before = { start: day(5), end: day(8), days: [] };
+  assert.equal(JSON.stringify(planner.upcomingRange(before, { rangeStart: day(5) })), JSON.stringify({ rangeStart: day(5) }));
+});
