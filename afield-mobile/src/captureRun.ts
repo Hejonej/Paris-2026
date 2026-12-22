@@ -1,8 +1,8 @@
 import { buildExtractPayload } from "./capture";
 import { uploadImages } from "./captureMedia";
 import { requestScreenExtraction, ExtractionError } from "./screenExtraction";
-import type { Trip, InspirationPost, ExtractedCandidate } from "./data";
-import type { applyExtraction } from "./capture";
+import type { Trip, InspirationPost, ExtractedCandidate, CaptureMedia } from "./data";
+import type { applyExtraction, ExtractionResult } from "./capture";
 
 type Apply = (
   tripId: string,
@@ -36,34 +36,53 @@ export async function extractCapture(
     let lastError: unknown;
     let anyOk = false;
     onStep?.({ done: 0, total: media.length, found: [] });
-    for (let i = 0; i < media.length; i += BATCH) {
-      const part = media.slice(i, i + BATCH);
-      onProgress?.(`화면 글자 읽는 중 · ${Math.min(i + part.length, media.length)}/${media.length}`);
-      try {
-        const images = await uploadImages(part);
-        const r = await requestScreenExtraction(buildExtractPayload(trip, post, images));
-        anyOk = true;
-        if (r.screenText) texts.push(r.screenText);
-        for (const c of r.candidates) {
-          const had = found.get(c.id);
-          found.set(
-            c.id,
-            had
-              ? {
-                  ...had,
-                  description: had.description || c.description,
-                  evidence: had.evidence || c.evidence,
-                  mediaIds: [...new Set([...(had.mediaIds || []), ...(c.mediaIds || [])])].slice(0, 10),
-                }
-              : c,
-          );
+    let done = 0;
+    let stop = false;
+    const parts: CaptureMedia[][] = [];
+    for (let i = 0; i < media.length; i += BATCH) parts.push(media.slice(i, i + BATCH));
+    const results: (ExtractionResult | undefined)[] = parts.map(() => undefined);
+    const names = new Set<string>();
+    let nextPart = 0;
+    onProgress?.(`화면 글자 읽는 중 · 0/${media.length}`);
+    // Three requests side by side: a 15-frame carousel recording took about a minute one by one.
+    const worker = async () => {
+      while (!stop && nextPart < parts.length) {
+        const at = nextPart++;
+        try {
+          const images = await uploadImages(parts[at]);
+          const r = await requestScreenExtraction(buildExtractPayload(trip, post, images));
+          anyOk = true;
+          results[at] = r;
+          for (const c of r.candidates) names.add(c.name);
+        } catch (e) {
+          lastError = e;
+          // The service isn't set up or is unreachable: the next batch would fail the same way.
+          if (e instanceof ExtractionError && e.status === "unavailable") stop = true;
         }
-      } catch (e) {
-        lastError = e;
-        // The service isn't set up or is unreachable: the next batch would fail the same way.
-        if (e instanceof ExtractionError && e.status === "unavailable") break;
+        done += parts[at].length;
+        onProgress?.(`화면 글자 읽는 중 · ${done}/${media.length}`);
+        onStep?.({ done, total: media.length, found: [...names] });
       }
-      onStep?.({ done: Math.min(i + part.length, media.length), total: media.length, found: [...found.values()].map((c) => c.name) });
+    };
+    await Promise.all(Array.from({ length: Math.min(3, parts.length) }, worker));
+    // Merged in the order of the frames, whichever request finished first.
+    for (const r of results) {
+      if (!r) continue;
+      if (r.screenText) texts.push(r.screenText);
+      for (const c of r.candidates) {
+        const had = found.get(c.id);
+        found.set(
+          c.id,
+          had
+            ? {
+                ...had,
+                description: had.description || c.description,
+                evidence: had.evidence || c.evidence,
+                mediaIds: [...new Set([...(had.mediaIds || []), ...(c.mediaIds || [])])].slice(0, 10),
+              }
+            : c,
+        );
+      }
     }
     if (!anyOk) throw lastError;
     const result = { candidates: [...found.values()].slice(0, 40), screenText: texts.join("\n").slice(0, 20000) };

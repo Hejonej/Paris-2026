@@ -115,7 +115,20 @@ export const readableTripPost = (post: InspirationPost) =>
     .join("\n")
     .replace(/https?:\/\/\S+/g, "")
     .trim().length >= 8;
-export async function readTripPost(
+type Read = { ok: boolean; message: string };
+// One request per post at a time: leaving the screen does not lose it, and opening a post that is
+// already being read ahead joins that request instead of paying for another.
+const inFlight = new Map<string, Promise<Read>>();
+export function readTripPost(...args: Parameters<typeof readTripPostOnce>): Promise<Read> {
+  const [tripId, post] = args;
+  const id = [tripId, post.id, post.capture?.extraction.at || ""].join("|");
+  const running = inFlight.get(id);
+  if (running) return running;
+  const started = readTripPostOnce(...args).finally(() => inFlight.delete(id));
+  inFlight.set(id, started);
+  return started;
+}
+async function readTripPostOnce(
   tripId: string,
   post: InspirationPost,
   city: string,
@@ -126,7 +139,7 @@ export async function readTripPost(
       read: { result: ExtractionResult; products: ReadProduct[]; tips: ReadTip[] },
     ) => { ok: boolean; message: string };
   },
-) {
+): Promise<Read> {
   try {
     const read = await requestPostReading({ images: [], text: tripPostText(post), city, platform: post.platform || "instagram" });
     const item = inbox.openTripPost(tripId, post);
