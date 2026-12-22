@@ -15,6 +15,7 @@ import {
   TextInputProps,
 } from "react-native";
 import { SearchVisibility, type SearchAnchor } from "./searchDropdown";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ui } from "./theme";
 export function Page({
   children,
@@ -23,6 +24,8 @@ export function Page({
   scrollEnabled = true,
   scrollRef,
   offsetRef,
+  footer,
+  onTitleGone,
 }: {
   children: React.ReactNode;
   stickyHeaderIndices?: number[];
@@ -32,7 +35,12 @@ export function Page({
   /** For screens that scroll the page themselves (drag auto-scroll). */
   scrollRef?: React.MutableRefObject<ScrollView | null>;
   offsetRef?: React.MutableRefObject<number>;
+  /** Stays at the bottom of the screen while the page scrolls (the screen's main button). */
+  footer?: React.ReactNode;
+  /** Told when the big title at the top scrolls out of (true) or back into (false) view. */
+  onTitleGone?: (gone: boolean) => void;
 }) {
+  const insets = useSafeAreaInsets();
   const ownScroll = useRef<ScrollView>(null);
   const ownOffset = useRef(0);
   const scroll = scrollRef || ownScroll;
@@ -82,6 +90,7 @@ export function Page({
         ref={scroll}
         onScroll={(event) => {
           offset.current = event.nativeEvent.contentOffset.y;
+          onTitleGone?.(offset.current > 44);
         }}
         scrollEventThrottle={16}
         scrollEnabled={scrollEnabled}
@@ -91,10 +100,24 @@ export function Page({
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         style={{ backgroundColor: ui.bg, flex: 1 }}
-        contentContainerStyle={{ padding: 20, paddingBottom: 112 }}
+        contentContainerStyle={{ padding: 20, paddingBottom: footer ? 32 : 112 }}
       >
         {children}
       </ScrollView>
+      {!!footer && (
+        <View
+          style={{
+            backgroundColor: ui.bg,
+            borderTopWidth: 1,
+            borderColor: ui.line,
+            paddingHorizontal: 20,
+            paddingTop: 10,
+            paddingBottom: Math.max(insets.bottom, 12),
+          }}
+        >
+          {footer}
+        </View>
+      )}
     </SearchVisibility.Provider>
   );
 }

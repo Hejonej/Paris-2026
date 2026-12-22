@@ -1,35 +1,46 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PLACE_BOOK_KEY, emptyOverrides, setOverride, validOverrides } from "./placeBook";
 import type { BookOverrides, ChapterId } from "./placeBook";
 
-// Hand-picked chapters for 저장한 곳 책. Kept apart from trips and the inbox.
+// Hand-picked 종류 for saved places. Kept apart from trips and the inbox.
+// One copy for the whole app: a 종류 changed on the place screen shows in the list behind it, and
+// no screen can save an older copy over it.
+let current: BookOverrides = emptyOverrides();
+let error = "";
+let loading: Promise<void> | undefined;
+const listeners = new Set<() => void>();
+const tell = () => listeners.forEach((l) => l());
+const load = () =>
+  (loading ??= AsyncStorage.getItem(PLACE_BOOK_KEY)
+    .then((raw) => {
+      if (!raw) return;
+      // Anything picked before the saved copy arrived stays on top of it.
+      current = { version: 1, chapters: { ...validOverrides(JSON.parse(raw)).chapters, ...current.chapters } };
+      tell();
+    })
+    .catch(() => undefined));
+
 export function usePlaceBookOverrides() {
-  const [overrides, setOverrides] = useState<BookOverrides>(emptyOverrides);
-  const current = useRef(overrides);
-  const [error, setError] = useState("");
+  const [, refresh] = useState(0);
   useEffect(() => {
-    let live = true;
-    AsyncStorage.getItem(PLACE_BOOK_KEY)
-      .then((raw) => {
-        if (!live) return;
-        if (!raw) return;
-        const next = validOverrides(JSON.parse(raw));
-        current.current = next;
-        setOverrides(next);
-      })
-      .catch(() => undefined);
+    const listener = () => refresh((v) => v + 1);
+    listeners.add(listener);
+    void load();
+    listener();
     return () => {
-      live = false;
+      listeners.delete(listener);
     };
   }, []);
   const pick = useCallback((name: string, ids: ChapterId[]) => {
-    const next = setOverride(current.current, name, ids);
-    current.current = next;
-    setOverrides(next);
-    AsyncStorage.setItem(PLACE_BOOK_KEY, JSON.stringify(next))
-      .then(() => setError(""))
-      .catch(() => setError("챕터를 기기에 저장하지 못했어요. 앱을 닫으면 사라질 수 있어요."));
+    void load().then(() => {
+      current = setOverride(current, name, ids);
+      tell();
+      return AsyncStorage.setItem(PLACE_BOOK_KEY, JSON.stringify(current)).then(
+        () => { error = ""; },
+        () => { error = "종류를 기기에 저장하지 못했어요. 앱을 닫으면 사라질 수 있어요."; },
+      ).then(tell);
+    });
   }, []);
-  return { overrides, pick, error };
+  return { overrides: current, pick, error };
 }
