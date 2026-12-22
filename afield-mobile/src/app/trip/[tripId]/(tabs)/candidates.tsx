@@ -16,6 +16,8 @@ import { CHAPTERS, chapterLabel, guessChapters, kindsInOrder, placeKey } from ".
 import type { ChapterId } from "../../../../placeBook";
 import { usePlaceBookOverrides } from "../../../../placeBookStore";
 import { PlaceRowBody } from "../../../../placeRow";
+import { PhotoSource, usePhotoList } from "../../../../placePhotoUI";
+import { photoTarget } from "../../../../placePhotos";
 import { TaskRow } from "../../../../taskRow";
 import { placeText } from "../../../../placeText";
 import React, { useCallback, useEffect, useState } from "react";
@@ -149,6 +151,8 @@ export default function Candidates() {
           )
           .map((place) => ({ kind: "place", id: place.id, place }));
   // The places on screen (this city, search and filters) as text to paste elsewhere.
+  const photoOf = (p: (typeof list)[number]) => (p.image ? undefined : photoTarget(p, confirmed(p)));
+  const photoList = usePhotoList((r: Row) => (r.kind === "place" ? photoOf(r.place) : undefined));
   const shownPlaces = rows.flatMap((r) => (r.kind === "place" ? [r.place] : []));
   function exportText() {
     const where = cityFilter === "all" ? trip?.name || "" : cityFilter ? cityName(cityFilter) : "도시 미정";
@@ -223,6 +227,7 @@ export default function Candidates() {
       style={{ backgroundColor: ui.bg, flex: 1 }}
       contentContainerStyle={{ padding: 20, paddingBottom: 80 }}
       data={rows}
+      {...photoList}
       keyExtractor={(r) => r.kind + r.id}
       ListHeaderComponent={
         tab === "posts" ? (
@@ -504,6 +509,7 @@ export default function Candidates() {
               ))}
             </View>
           )}
+          {shownPlaces.length > 0 && <PhotoSource />}
           {!trip ? (
             <P>여행 정보를 불러올 수 없어요.</P>
           ) : (
@@ -651,6 +657,7 @@ export default function Candidates() {
               name={placeText(r.place.name)}
               note={"note" in r.place ? r.place.note : undefined}
               image={r.place.image}
+              photo={photoOf(r.place)}
               kind={kindsOf(r.place)[0]}
               times={recommendedTimes(trip, r.place.id)}
               meta={[
