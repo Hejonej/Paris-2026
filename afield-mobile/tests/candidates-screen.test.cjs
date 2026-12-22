@@ -276,9 +276,10 @@ function tapLabel(view, label) {
 }
 // Place screen: secondary actions sit behind its ··· button.
 function openMore(view) {
+  // With a single action there is no ···: it is already on the screen.
   return view.tree.root
     .findAll((x) => x.props && x.props.accessibilityLabel === "더 보기" && typeof x.props.onPress === "function")[0]
-    .props.onPress();
+    ?.props.onPress();
 }
 async function advancePlanner(view, target) {
   // One-screen planning (decided 12-19): the place list opens from the 장소 row.
@@ -3372,4 +3373,33 @@ test("a post with many places: confirming one moves to the next, and the list sh
   assert.equal(nextToConfirm(trip, postId, c).id, a);
   const all = { ...trip, importedPlaces: trip.importedPlaces.map((p) => ({ ...p, matchStatus: "confirmed" })) };
   assert.equal(nextToConfirm(all, postId, c), undefined);
+});
+
+test("a single place action is shown directly, and a place taken out by mistake can be put back", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  await act(async () =>
+    base.store.importInstagram("paris", [
+      { id: "two", url: "https://instagram.com/p/TwoPost/", name: "두 곳", caption: "", owner: "", username: "", collection: "Test", category: "카페",
+        candidates: ["Undo Cafe A", "Undo Cafe B"].map((name, i) => ({ id: `u${i}`, name, kind: "manual", confidence: "medium" })) },
+    ]),
+  );
+  const postId = base.store.trips[0].inspirations[0].id;
+  await act(async () => base.store.confirmInstagram("paris", ["u0", "u1"].map((candidateId) => ({ postId, candidateId }))));
+  const [a, b] = base.store.trips[0].importedPlaces.map((p) => p.id);
+  await act(async () => base.tree.unmount());
+  const params = { tripId: "paris", placeId: a };
+  const h = harness(params, seed.raw);
+  const first = await mountScreen(h, "src/app/trip/[tripId]/place/[placeId].tsx");
+  assert.equal(first.tree.root.findAll((n) => n.props && n.props.accessibilityLabel === "더 보기").length, 0);
+  await act(async () => tapText(first, "가고 싶은 곳에서 빼기"));
+  assert.ok(!first.store.trips[0].candidates.includes(a));
+  assert.equal(h.navigation.at(-1).params.placeId, b);
+  Object.assign(params, h.navigation.at(-1).params);
+  await act(async () => first.tree.unmount());
+  const next = await mountScreen(h, "src/app/trip/[tripId]/place/[placeId].tsx");
+  await act(async () => tapText(next, "되돌리기"));
+  assert.ok(next.store.trips[0].candidates.includes(a));
+  assert.equal(h.navigation.at(-1).params.placeId, a);
+  await act(async () => next.tree.unmount());
 });

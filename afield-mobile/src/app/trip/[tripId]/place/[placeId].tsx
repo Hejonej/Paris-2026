@@ -16,7 +16,7 @@ import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
 import { useTrips } from "../../../../store";
-import { setPendingUndo } from "../../../../candidateUndo";
+import { setPendingUndo, takePendingUndo } from "../../../../candidateUndo";
 import { RevisitButton } from "../../../../revisitUI";
 import { placeNoteFromPost } from "../../../../instagram";
 import { ui } from "../../../../theme";
@@ -40,7 +40,7 @@ function Place() {
     notice,
   } = useTripParams();
   const router = useRouter();
-  const { trips, saveCandidate, place, confirmPlace, setPlaceNote, removeCandidate, setVisit } =
+  const { trips, saveCandidate, place, confirmPlace, setPlaceNote, removeCandidate, restoreCandidate, setVisit } =
     useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const info = tripPlaces(trip).find((p) => p.id === placeId);
@@ -65,6 +65,8 @@ function Place() {
   // A tapped search result waits here until the traveler presses 이 주소로 확인; leaving drops it.
   const [picked, setPicked] = useState<GoogleMatch>();
   const [listOpen, setListOpen] = useState(false);
+  // Arrived here because the previous place was taken out: 되돌리기 sits in the notice.
+  const [undo] = useState(() => (notice ? takePendingUndo() : undefined));
   useEffect(() => {
     if (info) {
       setManualName(info.name);
@@ -318,6 +320,19 @@ function Place() {
         <View accessibilityRole="alert" style={ps.notice}>
           <Ionicons name="checkmark-circle" size={20} color={ui.ink} />
           <Text style={{ flex: 1, fontSize: 16, lineHeight: 22, color: ui.ink }}>{notice}</Text>
+          {!!undo?.removed && (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={() => {
+                const r = restoreCandidate(undo.removed!);
+                if (r.ok) openPlace(undo.removed!.placeId);
+                else setMessage(r.message);
+              }}
+            >
+              <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink, textDecorationLine: "underline" }}>되돌리기</Text>
+            </Pressable>
+          )}
         </View>
       )}
       {!!info.image && <Photo uri={info.image} height={220} />}
@@ -330,8 +345,8 @@ function Place() {
         <ActivityBadge value={inferActivity(info.name, info.category)} />
         <Text style={{ fontSize: 16, color: ui.muted, flexShrink: 1 }}>{meta}</Text>
       </View>
-      {(
-        <View style={{ flexDirection: "row", gap: 10, marginBottom: 20 }}>
+      {(confirmed || !!hereEntry || !saved || menu.length > 1) && (
+        <View style={{ flexDirection: "row", gap: 10, marginBottom: menu.length === 1 ? 10 : 20 }}>
           {confirmed && <Pressable accessibilityRole="button" accessibilityLabel={`${placeText(info.name)} 길찾기`} onPress={directions} style={[ps.big, { backgroundColor: ui.ink, borderColor: ui.ink }]}>
             <Ionicons name="navigate" size={18} color="#fff" />
             <Text style={[ps.bigText, { color: "#fff" }]}>길찾기</Text>
@@ -358,10 +373,32 @@ function Place() {
               <Text style={ps.bigText}>일정에 추가</Text>
             </Pressable>
           )}
-          {!!menu.length && <Pressable accessibilityRole="button" accessibilityLabel="더 보기" onPress={() => setMenuOpen(true)} style={[ps.big, { flex: 0, width: 52, paddingHorizontal: 0 }]}>
+          {menu.length > 1 && <Pressable accessibilityRole="button" accessibilityLabel="더 보기" onPress={() => setMenuOpen(true)} style={[ps.big, { flex: 0, width: 52, paddingHorizontal: 0 }]}>
             <Ionicons name="ellipsis-horizontal" size={20} color={ui.ink} />
           </Pressable>}
         </View>
+      )}
+      {/* One action only: show it as it is, nothing to hide behind ···. */}
+      {menu.length === 1 &&
+        menu.map(([icon, label, go]) => {
+          const color = label === "가고 싶은 곳에서 빼기" ? ui.danger : ui.ink;
+          return (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              accessibilityLabel={label === "가고 싶은 곳에서 빼기" ? `${placeText(info.name)} 가고 싶은 곳에서 빼기` : label}
+              onPress={go}
+              style={[ps.big, { flex: 0, alignSelf: "flex-start", minHeight: 44, paddingHorizontal: 14, marginBottom: 20 }]}
+            >
+              <Ionicons name={icon} size={18} color={color} />
+              <Text style={[ps.bigText, { color }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      {!!removeMessage && (
+        <Text accessibilityRole="alert" style={{ color: ui.danger, fontSize: 16, lineHeight: 22, marginBottom: 16 }}>
+          {removeMessage}
+        </Text>
       )}
       {justSaved && <Action title="가고 싶은 곳 보기 →" tone="link" onPress={list} />}
       {imported && confirmed && !addressOpen && (
@@ -496,11 +533,6 @@ function Place() {
           style={{ color: ui.muted, marginTop: 12 }}
         >
           {message}
-        </Text>
-      )}
-      {!!removeMessage && (
-        <Text accessibilityRole="alert" style={{ color: ui.muted, fontSize: 16, marginTop: 12 }}>
-          {removeMessage}
         </Text>
       )}
       {imported && trip.days.some((d) => d.items.some((e) => (e.placeId || e.location?.placeId) === placeId && e.visitedOn)) && (
