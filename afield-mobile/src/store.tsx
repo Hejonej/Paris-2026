@@ -42,7 +42,7 @@ import { mergeTrips } from "./backup";
 import { setSegments, validSegmentList } from "./segments";
 import { setMoveMode, setSkip, type GroundMode } from "./overview";
 import { markNotDuplicate, markRevisit, mergePlaces, samePlace } from "./duplicates";
-import { mergePostCandidates, removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
+import { mergePostCandidates, undoPostMerge, removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
 import { markPostReviewed } from "./inspirationProgress";
 import type { TripSegment } from "./data";
 import { bindEntryLocation, setLegMode } from "./routing";
@@ -57,7 +57,7 @@ import React, {
 } from "react";
 import { addCandidate, addToPlan } from "./planning";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Trip, trips, makeDays, places, tripPlaces } from "./data";
+import { ExtractedCandidate, Trip, trips, makeDays, places, tripPlaces } from "./data";
 type Result = {
   ok: boolean;
   message: string;
@@ -169,6 +169,7 @@ type Store = {
   removeCandidate: (tripId: string, placeId: string) => Result & { removed?: RemovedCandidate };
   restoreCandidate: (removed: RemovedCandidate) => Result;
   mergePostCandidates: (tripId: string, postId: string, keepId: string, ids: string[]) => Result;
+  undoPostMerge: (tripId: string, postId: string, before: ExtractedCandidate[]) => Result;
   mergePlaces: (tripId: string, keepId: string, dropId: string) => Result;
   markNotDuplicate: (tripId: string, a: string, b: string) => Result;
   markRevisit: (tripId: string, placeId: string, when?: string) => Result & { id?: string };
@@ -748,6 +749,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     },
     mergePostCandidates: (id, postId, keepId, ids) => {
       const result = mergePostCandidates(current.current, id, postId, keepId, ids);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    undoPostMerge: (id, postId, before) => {
+      const result = undoPostMerge(current.current, id, postId, before);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
     },
