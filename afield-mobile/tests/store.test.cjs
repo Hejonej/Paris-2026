@@ -481,7 +481,7 @@ test("planning conditions and unapplied draft survive restart, then apply exactl
     rows: [
       {
         id: "row1",
-        date: "2026-11-14",
+        date: "2026-11-15", // mid-trip planning starts tomorrow
         time: "10:00",
         duration: 60,
         kind: "place",
@@ -510,7 +510,7 @@ test("planning conditions and unapplied draft survive restart, then apply exactl
   );
   assert.equal(restored.current.trips[0].days[0].items[0].must, true);
   assert.equal(
-    restored.current.trips[0].days[2].items.some((e) => e.placeId === id),
+    restored.current.trips[0].days[3].items.some((e) => e.placeId === id),
     true,
   );
   assert.equal(restored.current.applyDraft("paris", ["row1"]).ok, false);

@@ -1593,11 +1593,12 @@ test("native planning flows from a manual saved place to review, then explicit a
   assert.equal(proposal().props.accessibilityState.checked, true);
   await act(async () => tapText(view, "닫기"));
   await press("선택한 1곳과 고정 일정 적용");
-  assert.equal(h.navigation.at(-1).params.date, "2026-11-14");
+  // The harness clock is 11-14 inside the trip: planning starts tomorrow.
+  assert.equal(h.navigation.at(-1).params.date, "2026-11-15");
   assert.equal(h.navigation.at(-1).params.planApplied, "1");
   assert.equal(view.store.trips[0].days[0].items[0].must, true);
   assert.equal(
-    view.store.trips[0].days[2].items.some((e) => e.name === "Test Gallery"),
+    view.store.trips[0].days[3].items.some((e) => e.name === "Test Gallery"),
     true,
   );
   await act(async () => view.tree.unmount());
