@@ -175,7 +175,7 @@ export function defaultConditions(trip: Trip): PlanningConditions {
         d.items.some((e) => (e.placeId || e.location?.placeId) === p.id),
       ),
   );
-  return {
+  return upcomingRange(trip, {
     rangeStart: trip.start,
     rangeEnd: trip.end,
     pace: "balanced",
@@ -196,7 +196,7 @@ export function defaultConditions(trip: Trip): PlanningConditions {
     flights: [],
     fixed: [],
     notes: "",
-  };
+  });
 }
 // The plan endpoint reads up to 260 places; keep a little headroom.
 export const MAX_PLAN_PLACES = 250;
@@ -392,6 +392,24 @@ export const planningSnapshot = (trip: Trip) =>
     })),
   });
 const overlaps = (a: number, b: number, c: number, d: number) => a < d && c < b;
+// During the trip, AI planning starts from tomorrow by default (today is half gone);
+// a saved range that already lies ahead is kept. The traveler can still pick today.
+export function upcomingRange<C extends { rangeStart?: string; rangeEnd?: string }>(
+  trip: Pick<Trip, "start" | "end" | "days">,
+  c: C,
+): C {
+  const today = localToday();
+  if (!trip.start || today < trip.start || today > trip.end) return c;
+  const ahead = trip.days.map((d) => d.date).filter((d) => d > today).sort();
+  if (!ahead.length) return c;
+  const start = c.rangeStart || trip.start;
+  const end = c.rangeEnd || trip.end;
+  return {
+    ...c,
+    rangeStart: start > today ? start : ahead[0],
+    rangeEnd: end > today ? end : trip.end,
+  };
+}
 export function localToday() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

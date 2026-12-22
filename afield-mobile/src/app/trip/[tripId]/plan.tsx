@@ -39,6 +39,7 @@ import {
   defaultConditions,
   readyPlaces,
   planPlaces,
+  upcomingRange,
   planningSnapshot,
   planningModes,
   syncPlanningPlaces,
@@ -90,7 +91,7 @@ export default function Plan() {
   const trip = store.trips.find((t) => t.id === tripId);
   const [c, setC] = useState<PlanningConditions>(
     () =>
-      trip?.planning ||
+      (trip?.planning && upcomingRange(trip, trip.planning)) ||
       defaultConditions(
         trip || {
           id: "",
