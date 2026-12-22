@@ -4,6 +4,7 @@ import { useInbox } from "../../../../inboxStore";
 import { takePendingUndo } from "../../../../candidateUndo";
 import { findDuplicates } from "../../../../duplicates";
 import { recommendedTimes } from "../../../../recommended";
+import { listText } from "../../../../listExport";
 import { PostStatus, postState } from "../../../../postStatus";
 import type { RemovedCandidate } from "../../../../candidateEditing";
 import { multiCity, placeCity } from "../../../../tripCity";
@@ -16,7 +17,7 @@ import { TaskRow } from "../../../../taskRow";
 import { placeText } from "../../../../placeText";
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Text, Pressable, View, Image, FlatList, ScrollView } from "react-native";
+import { Text, Pressable, View, Image, FlatList, ScrollView, Share } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { inspirationProgress, nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
 import { H, P, Action, Label, Field, s } from "../../../../ui";
@@ -135,6 +136,40 @@ export default function Candidates() {
                     : confirmed(p) && !scheduled(p.id).length)),
           )
           .map((place) => ({ kind: "place", id: place.id, place }));
+  // The places on screen (this city, search and filters) as text to paste elsewhere.
+  const shownPlaces = rows.flatMap((r) => (r.kind === "place" ? [r.place] : []));
+  function exportText() {
+    const where = cityFilter === "all" ? trip?.name || "" : cityFilter ? cityName(cityFilter) : "도시 미정";
+    return listText(
+      `가고 싶은 곳 · ${where} ${shownPlaces.length}곳`,
+      shownPlaces.map((p) => ({
+        name: placeText(p.name),
+        kind: kindsOf(p).filter((k) => k !== "etc").map(chapterLabel)[0] || "분류 전",
+        city: cityFilter === "all" && cityTabs.length ? (cityOf(p) ? cityName(cityOf(p)) : "도시 미정") : "",
+        address: "address" in p ? p.address : undefined,
+        unconfirmed: !confirmed(p),
+        must: trip?.planning?.mustIds?.includes(p.id),
+        times: recommendedTimes(trip, p.id),
+        dates: scheduled(p.id).map((d) => dateLabel(d.date)),
+        note: "note" in p ? p.note : undefined,
+      })),
+    );
+  }
+  async function copyList() {
+    try {
+      await Clipboard.setStringAsync(exportText());
+      setUndo({ text: `${shownPlaces.length}곳을 복사했어요. 채팅이나 메모에 붙여 넣으세요.` });
+    } catch {
+      setUndo({ text: "복사하지 못했어요. ‘공유’를 눌러 보세요." });
+    }
+  }
+  async function shareList() {
+    try {
+      await Share.share({ message: exportText() });
+    } catch {
+      setUndo({ text: "공유 창을 열지 못했어요. ‘복사’를 눌러 보세요." });
+    }
+  }
   // "안 본 게시물": posts with nothing saved and not marked "장소 없음" (see reviewProgress).
   const unseen = reviewProgress(trip);
   const nextUnseen =
@@ -425,6 +460,28 @@ export default function Candidates() {
                   onPress={() => router.push({ pathname: "/trip/[tripId]/plan", params: { tripId } })}
                 />
               )}
+            </View>
+          )}
+          {shownPlaces.length > 0 && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}>
+              <Text style={{ flex: 1, fontSize: 16, color: ui.muted }}>{`목록 ${shownPlaces.length}곳`}</Text>
+              {(
+                [
+                  ["복사", "copy-outline", copyList],
+                  ["공유", "share-outline", shareList],
+                ] as const
+              ).map(([label, icon, run]) => (
+                <Pressable
+                  key={label}
+                  accessibilityRole="button"
+                  accessibilityLabel={`보이는 ${shownPlaces.length}곳 목록 ${label}`}
+                  onPress={() => void run()}
+                  style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 }}
+                >
+                  <Ionicons name={icon} size={18} color={ui.ink} />
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>{label}</Text>
+                </Pressable>
+              ))}
             </View>
           )}
           {!trip ? (
