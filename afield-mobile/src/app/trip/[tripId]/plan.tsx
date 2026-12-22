@@ -484,7 +484,7 @@ export default function Plan() {
       {tighter.length ? (
         <P>같은 후보로 처음부터 다시 짜요. 예약·숙소·항공편은 그대로예요.</P>
       ) : (
-        <P>이미 가장 촘촘한 조건이에요. 날짜를 늘리거나 후보를 줄이면 더 고르게 넣을 수 있어요.</P>
+        <P>이미 가장 촘촘한 조건이에요. 못 넣은 곳은 가고 싶은 곳에 그대로 있어요.</P>
       )}
       {tighter.map((o) => {
         const on = !tighterOff.includes(o.key);
