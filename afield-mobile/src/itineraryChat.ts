@@ -8,6 +8,7 @@ import { tripPlaces } from "./data";
 import { entryActivity, inferActivity } from "./activities";
 import { dayMeals, isMeal, withMeals, type Meal } from "./mealSlots";
 import { lockReason } from "./manualEditing";
+import { typedLine } from "./routing";
 import { reservedMinutes } from "./visitTiming";
 import { cut, finalReply, onlyProse, postChat, suggestionsOf, type ChatTurn } from "./planChat";
 
@@ -98,6 +99,7 @@ export function buildItineraryChatRequest(
         category: e.tag,
         placeId: e.placeId || e.location?.placeId,
         address: e.location?.query,
+        memo: typedLine(e) || undefined,
         kind: kindOf(trip, d.date, e),
         visited: e.visitedOn ? true : undefined,
         must: e.must ? true : undefined,
@@ -769,14 +771,17 @@ export function addQuickEntry(
     return { days: trip.days, error: "시간을 09:30처럼 적어 주세요." };
   if (!trip.days.some((d) => d.date === date))
     return { days: trip.days, error: "여행 날짜를 다시 골라 주세요." };
+  const note = (input.note || "").replace(/\s+/g, " ").trim().slice(0, 160);
   const entry: Entry = {
     id: `quick-${now.toString(36)}`,
     time: input.time,
     name,
     tag: inferActivity(name),
     ...(address
-      ? { location: { label: name, query: address, description: (input.note || "").trim().slice(0, 200) } }
-      : {}),
+      ? { location: { label: name, query: address, description: note } }
+      : note
+        ? { note }
+        : {}),
   };
   return {
     days: trip.days.map((d) =>

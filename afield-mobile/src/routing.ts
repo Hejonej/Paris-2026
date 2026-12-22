@@ -23,11 +23,17 @@ export function entryLocation(entry: Entry): EntryLocation | undefined {
 export function entryDescription(entry: Entry): string {
   const linked = entryLocation(entry);
   if (linked) return linked.description;
+  if (entry.note?.trim()) return entry.note.trim();
   if (entry.id === "original-1" || entry.id === "original-4")
     return "골목과 작은 상점을 따라 천천히 둘러보는 동네 산책";
   if (entry.id === "original-2")
     return "마음에 드는 책과 독립출판물을 찾아보는 시간";
   return "방문할 장소와 짧은 메모를 정해 보세요.";
+}
+/** The line the traveler typed when adding this stop from the + button (never an AI description). */
+export function typedLine(entry: Entry): string {
+  const line = entry.note || (entry.id.startsWith("quick-") && !entry.location?.placeId ? entry.location?.description : "");
+  return line?.trim() || "";
 }
 // The traveler's own memo on the saved place behind a schedule entry ("브런치는 주말만").
 // Matches by place id first; a hand-typed entry with the same name as a saved place also counts.
@@ -132,7 +138,8 @@ export function bindEntryLocation(
                 ? {
                     ...d,
                     items: d.items.map((e) =>
-                      e.id === entryId ? { ...e, location: next } : e,
+                      // The editor starts from the stop's own line, so it moves into the location.
+                      e.id === entryId ? { ...e, location: next, note: undefined } : e,
                     ),
                   }
                 : d,

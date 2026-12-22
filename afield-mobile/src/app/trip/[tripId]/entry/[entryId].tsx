@@ -40,7 +40,7 @@ export default function EntryPlace() {
   );
   const [label, setLabel] = useState(location?.label || "");
   const [query, setQuery] = useState(location?.query || "");
-  const [description, setDescription] = useState(location?.description || "");
+  const [description, setDescription] = useState(entry?.note || location?.description || "");
   const [placeId, setPlaceId] = useState(location?.placeId);
   const [error, setError] = useState("");
   if (!entry)

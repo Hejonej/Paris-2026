@@ -21,6 +21,7 @@ export function QuickAdd({
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [time, setTime] = useState(() => quickAddTime(day));
+  const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const cities = searchCities(trip, day.date);
   return (
@@ -62,6 +63,17 @@ export function QuickAdd({
           keyboardType="numbers-and-punctuation"
         />
       </View>
+      <Label>한 줄 설명 · 선택</Label>
+      <Field
+        accessibilityLabel="한 줄 설명"
+        value={note}
+        onChangeText={setNote}
+        maxLength={160}
+        placeholder="예: 물, 간식 사기 · 친구 추천"
+        multiline
+        submitBehavior="blurAndSubmit"
+        returnKeyType="done"
+      />
       {!!error && (
         <Text accessibilityRole="alert" style={{ fontSize: 16, color: ui.danger, marginBottom: 8 }}>
           {error}
@@ -71,7 +83,7 @@ export function QuickAdd({
         title={name.trim() ? `${name.trim()} 추가` : "추가"}
         disabled={!name.trim()}
         onPress={() => {
-          const r = addQuickEntry(trip, day.date, { name, time: time.trim(), address });
+          const r = addQuickEntry(trip, day.date, { name, time: time.trim(), address, note });
           if (r.error) return setError(r.error);
           const message = onSave(r.days);
           if (message) setError(message);

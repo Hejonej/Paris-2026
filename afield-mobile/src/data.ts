@@ -22,6 +22,8 @@ export type Entry = {
   tag?: ActivityTag;
   customTag?: string;
   location?: EntryLocation;
+  /** One-line description of a stop that has no address yet; with an address it lives in location.description. */
+  note?: string;
   /** Part of the day the traveler set by hand (e.g. dinner was really 저녁); wins over the clock. */
   part?: string;
   /** The meal slot (아침 · 점심 · 저녁) this stop fills. */
