@@ -3,13 +3,14 @@ import type { PlanRow, PlanDraft } from "./planner";
 import {
   dayBase,
   validateRows,
-  readyPlaces,
+  planPlaces,
   planningModes,
   minutes,
   clock,
   localToday,
 } from "./planner";
 import { entryLocation } from "./routing";
+import { byPriority } from "./recommended";
 import { inferActivity } from "./activities";
 import { bestRoute, assessRoute } from "./routeFacts";
 import type { RouteContext } from "./routeFacts";
@@ -82,13 +83,14 @@ export function fillRouteSlots(
     }
     return cost;
   };
-  const pool = readyPlaces(trip).filter(
+  const pool = planPlaces(trip).filter(
     (p) => c.selectedIds.includes(p.id) && !assigned.has(p.id),
   );
   const orderedIds = facts.geography?.groups.flatMap((g) => g.placeIds) || [];
+  const priority = byPriority(trip);
   pool.sort(
     (a, b) =>
-      Number(c.mustIds.includes(b.id)) - Number(c.mustIds.includes(a.id)) ||
+      priority(a.id, b.id) ||
       (orderedIds.indexOf(a.id) < 0 ? 999 : orderedIds.indexOf(a.id)) -
         (orderedIds.indexOf(b.id) < 0 ? 999 : orderedIds.indexOf(b.id)),
   );

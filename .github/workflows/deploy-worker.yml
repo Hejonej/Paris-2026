@@ -1,0 +1,51 @@
+# Deploys the Claude-only AI Worker (afield-claude-ai) from GitHub, so no Mac is needed.
+# Needs one repository secret: CLOUDFLARE_API_TOKEN (Cloudflare "Edit Cloudflare Workers" token).
+# Existing Worker variables and secrets are kept (--keep-vars); this never changes key values.
+# Runs when a commit message on a claude/* branch contains [deploy-worker], or by hand.
+name: Deploy afield-claude-ai Worker
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-worker]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check Cloudflare token
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret is missing. Add it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          mkdir -p /tmp/worker
+          cp afield-mobile/worker-proposals/afield-claude-ai.js /tmp/worker/index.js
+          printf 'name = "afield-claude-ai"\nmain = "index.js"\ncompatibility_date = "2026-12-06"\nkeep_vars = true\n' > /tmp/worker/wrangler.toml
+          cd /tmp/worker
+          npx --yes wrangler@4 deploy --keep-vars
+      - name: Check health
+        run: |
+          sleep 5
+          curl -s https://afield-claude-ai.luckyjungheywon.workers.dev/health | tee /tmp/health.json
+          grep -q '/read-post' /tmp/health.json
+      - name: Try reading a post
+        run: |
+          curl -s -X POST https://afield-claude-ai.luckyjungheywon.workers.dev/read-post \
+            -H 'Content-Type: application/json' \
+            -d '{"text":"멜버른 Queen Victoria Market 가면 T2 티 틴 세트 꼭 사기. 화요일 휴무 아니에요, 월·수 휴무! 트램은 컨택리스 카드로 그냥 타면 돼요","city":"Melbourne","platform":"instagram","images":[]}' \
+            | tee /tmp/read.json
+          echo
+          node -e 'const r=require("/tmp/read.json"); console.log("places",r.candidates.length,"products",r.products.length,"tips",r.tips.length); if(!r.candidates.length) process.exit(1)'

@@ -68,7 +68,7 @@ export function CitySearch({
           ? `국가 · ${country}`
           : "한글·영문으로 검색하고 도시를 선택해 주세요."}
       </Text>
-      <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 12 }}>
+      <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 12 }}>
         도시 데이터 · GeoNames (CC BY 4.0)
       </Text>
     </View>
@@ -280,7 +280,7 @@ export function TripDates({
             alignSelf: "flex-start",
           }}
         >
-          <Text style={{ fontSize: 14, color: ui.muted }}>
+          <Text style={{ fontSize: 16, color: ui.muted }}>
             날짜 미정으로 두기
           </Text>
         </Pressable>
@@ -304,8 +304,8 @@ const styles = StyleSheet.create({
     minHeight: 54,
   },
   main: { fontSize: 16, color: ui.ink, fontWeight: "600" },
-  small: { fontSize: 15, color: ui.muted, marginTop: 3 },
-  help: { fontSize: 15, lineHeight: 23, color: ui.muted, marginBottom: 10 },
+  small: { fontSize: 16, color: ui.muted, marginTop: 3 },
+  help: { fontSize: 16, lineHeight: 23, color: ui.muted, marginBottom: 10 },
   date: {
     flexDirection: "row",
     justifyContent: "space-between",

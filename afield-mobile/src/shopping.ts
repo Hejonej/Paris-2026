@@ -16,6 +16,8 @@ export type ShoppingItem = {
   // The shared post it came from, and which of its candidates it was.
   sourceItemId?: string;
   candidateId?: string;
+  // The saved place that sells it (a place name from the same post), so the place and the item link.
+  place?: string;
   sourceUrl: string;
   platform?: SourcePlatform;
   addedAt: string;
@@ -31,6 +33,7 @@ export type ShoppingInput = {
   note?: string;
   tripId?: string;
   sourceItemId?: string;
+  place?: string;
   photos?: string[];
 };
 export const MAX_SHOPPING_PHOTOS = 6;
@@ -70,8 +73,9 @@ export function addShopping(state: InboxState, input: ShoppingInput, now: string
     name,
     brand,
     where: one(input.where, 80),
-    note: text(input.note, 500),
+    note: text(input.note, 1000),
     tripId: input.tripId || undefined,
+    ...(one(input.place, 90) ? { place: one(input.place, 90) } : {}),
     sourceItemId: source?.id,
     sourceUrl: source?.post.url || "",
     platform: source?.post.platform,
@@ -110,7 +114,7 @@ export function candidatesToShopping(
       name: one(c.name, 90),
       brand: "",
       where: one(opts.where, 80),
-      note: text(note, 500),
+      note: text(note, 1000),
       tripId: opts.tripId || undefined,
       sourceItemId: itemId,
       candidateId: c.id,
@@ -146,7 +150,7 @@ export function updateShopping(state: InboxState, id: string, patch: Partial<Sho
     name,
     brand: patch.brand === undefined ? old.brand : one(patch.brand, 60),
     where: patch.where === undefined ? old.where : one(patch.where, 80),
-    note: patch.note === undefined ? old.note : text(patch.note, 500),
+    note: patch.note === undefined ? old.note : text(patch.note, 1000),
     tripId: patch.tripId === undefined ? old.tripId : patch.tripId || undefined,
     photos: patch.photos === undefined ? old.photos : photoList(patch.photos).length ? photoList(patch.photos) : undefined,
   };
@@ -215,6 +219,7 @@ export function validShopping(list: unknown): list is ShoppingItem[] {
         optStr(s.tripId) &&
         optStr(s.sourceItemId) &&
         optStr(s.candidateId) &&
+        optStr(s.place) &&
         optStr(s.platform) &&
         optStr(s.boughtAt) &&
         (s.photos === undefined || (Array.isArray(s.photos) && s.photos.every(str))),
@@ -275,4 +280,14 @@ export function addProducts(
       ? `쇼핑템 ${added}개를 담았어요.${skipped ? ` ${skipped}개는 이미 있어요.` : ""}`
       : "이미 쇼핑 리스트에 있는 것들이에요.",
   };
+}
+
+// Things to buy at one place: linked by the post reader (`place`) or typed as the shop (`where`).
+// Items of another trip stay out; items with no trip show everywhere that place is.
+export function placeShopping(list: ShoppingItem[], placeName: string, tripId?: string) {
+  const k = key(placeName);
+  if (k.length < 2) return [];
+  return list.filter(
+    (s) => (key(s.place || "") === k || key(s.where) === k) && (!s.tripId || !tripId || s.tripId === tripId),
+  );
 }

@@ -122,9 +122,24 @@ test("a shared post goes to the chapter city it talks about", () => {
   // Address beats the old first-city area.
   assert.equal(tc.placeCity(trip, { area: "Sydney", address: "Hosier Ln, Melbourne VIC 3000, Australia" }), "Melbourne");
   assert.equal(tc.placeCity(trip, { area: "Sydney" }), "Sydney");
+  // Suburb + state + postcode (no city name) and the memo also beat the old default area.
+  assert.equal(tc.placeCity(trip, { area: "Sydney", address: "238 Gertrude St, Fitzroy VIC 3065, Australia" }), "Melbourne");
+  assert.equal(tc.placeCity(trip, { area: "Sydney", address: "1 Macquarie St, Sydney NSW 2000" }), "Sydney");
+  assert.equal(tc.placeCity(trip, { area: "Sydney", address: "Yulara NT 0872" }), "Uluru");
+  assert.equal(tc.placeCity(trip, { area: "Sydney", note: "멜번에서 가장 기억에 남은 숨은 빈티지샵" }), "Melbourne");
+  assert.equal(tc.placeCity(trip, { area: "Sydney", address: "Queen Victoria Building, 455 George St, Sydney NSW 2000" }), "Sydney");
   assert.equal(tc.placeCity(trip, { area: "" }), "");
+  // A street named after another city: the state decides.
+  assert.equal(tc.placeCity(trip, { area: "Sydney", address: "400 Sydney Rd, Brunswick VIC 3056" }), "Melbourne");
+  // The traveler's own pick beats the memo and the default area, not an address that names a city.
+  assert.equal(tc.placeCity(trip, { area: "Sydney", city: "Shanghai", note: "멜번 친구 추천", address: "1 Unknown Lane" }), "Shanghai");
+  assert.equal(tc.placeCity(trip, { area: "Sydney", city: "Sydney", address: "Watson Pl, Melbourne VIC 3000" }), "Melbourne");
+  assert.equal(tc.placeCity(trip, { area: "Sydney", city: "Paris" }), "Sydney");
   const one = { city: "Paris", start: "2026-05-01", end: "2026-05-04" };
   assert.equal(tc.placeCity(one, { area: "" }), "Paris");
+  const seg = load("src/segments.ts");
+  assert.equal(seg.cityName("uluru"), "Uluru");
+  assert.equal(seg.cityName("melbourne"), "Melbourne");
 });
 
 test("places saved from a post in a multi-city chapter get that post's city", () => {

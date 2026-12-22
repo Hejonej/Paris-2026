@@ -23,16 +23,49 @@ export function entryLocation(entry: Entry): EntryLocation | undefined {
 export function entryDescription(entry: Entry): string {
   const linked = entryLocation(entry);
   if (linked) return linked.description;
+  if (entry.note?.trim()) return entry.note.trim();
   if (entry.id === "original-1" || entry.id === "original-4")
     return "골목과 작은 상점을 따라 천천히 둘러보는 동네 산책";
   if (entry.id === "original-2")
     return "마음에 드는 책과 독립출판물을 찾아보는 시간";
   return "방문할 장소와 짧은 메모를 정해 보세요.";
 }
+/** The line the traveler typed when adding this stop from the + button (never an AI description). */
+export function typedLine(entry: Entry): string {
+  const line = entry.note || (entry.id.startsWith("quick-") && !entry.location?.placeId ? entry.location?.description : "");
+  return line?.trim() || "";
+}
+// The traveler's own memo on the saved place behind a schedule entry ("브런치는 주말만").
+// Matches by place id first; a hand-typed entry with the same name as a saved place also counts.
+export function entryNote(entry: Entry, trip?: Trip): string {
+  const saved = trip?.importedPlaces || [];
+  if (!saved.length) return "";
+  const id = entry.placeId || entry.location?.placeId;
+  const key = (v?: string) =>
+    (v || "").toLowerCase().replace(/[\s·.,'’"()\-]/g, "");
+  const byId = id ? saved.find((p) => p.id === id) : undefined;
+  const place =
+    byId ||
+    (key(entry.name)
+      ? saved.find((p) => !!p.note?.trim() && key(p.name) === key(entry.name))
+      : undefined);
+  return place?.note?.trim() || "";
+}
 export function locationUrl(location: EntryLocation): string {
   return (
     "https://www.google.com/maps/search/?api=1&query=" +
     encodeURIComponent(location.query)
+  );
+}
+/** The place's own Google Maps page (rating, hours, photos): exact when its Google id is known. */
+export function placePageUrl(place: { name: string; query: string; googlePlaceId?: string }): string {
+  const text = place.query.toLocaleLowerCase().includes(place.name.toLocaleLowerCase())
+    ? place.query
+    : `${place.name}, ${place.query}`;
+  return (
+    "https://www.google.com/maps/search/?api=1&query=" +
+    encodeURIComponent(text) +
+    (place.googlePlaceId ? "&query_place_id=" + encodeURIComponent(place.googlePlaceId) : "")
   );
 }
 export function navigationUrl(
@@ -116,7 +149,8 @@ export function bindEntryLocation(
                 ? {
                     ...d,
                     items: d.items.map((e) =>
-                      e.id === entryId ? { ...e, location: next } : e,
+                      // The editor starts from the stop's own line, so it moves into the location.
+                      e.id === entryId ? { ...e, location: next, note: undefined } : e,
                     ),
                   }
                 : d,
@@ -165,4 +199,20 @@ export function setLegMode(
         : t,
     ),
   };
+}
+// A suggested stop's note names the stop it was timed from ("X에서 도보 3분…"). When that
+// stop is no longer before it on the day (deleted or moved), the note would mislead.
+const noteKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9가-힣]/g, "");
+export function currentRouteNote(note: string, earlierNames: string[]): string {
+  const m = note.match(/^(.+?)(?:에서 (?:도보|대중교통|차) |에서 대중교통으로 이동할|와 같은 주소에서)/);
+  if (!m) return note;
+  const from = noteKey(m[1].replace(/^(체크인|체크아웃|도착|출발)\s*·\s*/, ""));
+  if (!from) return note;
+  const still = earlierNames.some((n) => {
+    const k = noteKey(n);
+    return !!k && (k === from || k.includes(from) || from.includes(k));
+  });
+  return still
+    ? note
+    : "앞 일정이 바뀌어서, 처음 배치할 때 기준이던 출발지가 지금 일정에 없어요. 실제 이동 시간은 바로 앞 일정의 '다음 장소까지'에서 확인해 주세요.";
 }

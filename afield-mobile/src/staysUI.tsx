@@ -9,6 +9,7 @@ import { DateField } from "./tripFields";
 import { Action, Field, Label, P } from "./ui";
 import { addDays, nightKey, nightsBetween, tripOverview, type CityRow } from "./overview";
 import { searchCities } from "./segments";
+import { TimeFields } from "./timeField";
 import { ui } from "./theme";
 import type { Trip } from "./data";
 import type { PlanningConditions, Stay } from "./planner";
@@ -220,16 +221,12 @@ export function StaysByCity({
               <DateField label="체크인" value={draft.stay.checkIn} onChange={(v) => change("checkIn", v)} />
               <DateField label="체크아웃" value={draft.stay.checkOut} minimum={draft.stay.checkIn} onChange={(v) => change("checkOut", v)} />
             </View>
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Label>체크인 시각</Label>
-                <Field accessibilityLabel="체크인 시각" value={draft.stay.inTime} onChangeText={(v) => change("inTime", v)} maxLength={5} keyboardType="numbers-and-punctuation" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Label>체크아웃 시각</Label>
-                <Field accessibilityLabel="체크아웃 시각" value={draft.stay.outTime} onChangeText={(v) => change("outTime", v)} maxLength={5} keyboardType="numbers-and-punctuation" />
-              </View>
-            </View>
+            <TimeFields
+              items={[
+                { label: "체크인 시각", value: draft.stay.inTime, onChange: (v) => change("inTime", v), quick: ["14:00", "15:00", "16:00"] },
+                { label: "체크아웃 시각", value: draft.stay.outTime, onChange: (v) => change("outTime", v), quick: ["10:00", "11:00", "12:00"] },
+              ]}
+            />
             {(
               [
                 ["later", "도착일엔 관광 후 숙소로 가요", draft.stay.arrivalPreference === "later"],
@@ -252,7 +249,7 @@ export function StaysByCity({
                 style={styles.check}
               >
                 <Ionicons name={checked ? "checkbox" : "square-outline"} size={22} color={checked ? ui.blue : ui.muted} />
-                <Text style={{ fontSize: 15, color: ui.ink, flex: 1 }}>{label}</Text>
+                <Text style={{ fontSize: 16, color: ui.ink, flex: 1 }}>{label}</Text>
               </Pressable>
             ))}
             {!!error && (
@@ -270,7 +267,7 @@ export function StaysByCity({
 }
 
 const styles = StyleSheet.create({
-  summary: { fontSize: 14, color: ui.muted, lineHeight: 20 },
+  summary: { fontSize: 16, color: ui.muted, lineHeight: 22 },
   bar: { flexDirection: "row", gap: 2, height: 6, marginTop: 14, marginBottom: 8 },
   night: { flex: 1, borderRadius: 3, backgroundColor: ui.line },
   nightDone: { backgroundColor: ui.ink },
@@ -280,11 +277,11 @@ const styles = StyleSheet.create({
   thumb: { width: 52, height: 52, borderRadius: 8, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center" },
   thumbEmpty: { backgroundColor: ui.subtle },
   body: { flex: 1, minWidth: 0 },
-  meta: { fontSize: 13, fontWeight: "600", color: ui.muted },
+  meta: { fontSize: 16, fontWeight: "600", color: ui.muted },
   name: { fontSize: 16, fontWeight: "600", color: ui.ink, marginTop: 1 },
-  detail: { fontSize: 13, color: ui.muted, marginTop: 2, lineHeight: 19 },
-  link: { color: ui.blue, fontWeight: "600", fontSize: 13 },
-  quiet: { color: ui.muted, fontSize: 13, textDecorationLine: "underline", marginTop: 4 },
+  detail: { fontSize: 16, color: ui.muted, marginTop: 2, lineHeight: 22 },
+  link: { color: ui.blue, fontWeight: "600", fontSize: 16 },
+  quiet: { color: ui.muted, fontSize: 16, textDecorationLine: "underline", marginTop: 4 },
   check: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
   error: { color: ui.danger, marginVertical: 10 },
 });

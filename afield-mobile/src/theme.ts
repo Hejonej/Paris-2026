@@ -7,8 +7,12 @@ export const ui = {
   muted: "#595959",
   line: "#E5E5E5",
   subtle: "#F1F1F1",
-  blue: "#245BDB",
-  blueSoft: "#EEF3FF",
+  // Point colour (12-19 user pick: pale lemon butter, from their reference). "blue" keeps its old name
+  // for text/icons/dark fills, which are now ink; lemon is for fills only.
+  blue: "#161616",
+  blueSoft: "#FFFCEE",
+  lemon: "#FEF9DC",
+  lemonInk: "#6E5A00",
   warm: "#F3F3F3",
   successSoft: "#F1F1F1",
   danger: "#B42318",

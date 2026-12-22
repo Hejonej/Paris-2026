@@ -1,11 +1,15 @@
-import React from "react";
-import { cityLabel } from "../../../../segments";
+import React, { useState } from "react";
+import { whenLabel } from "../../../../timeOfDay";
+import { airportCity, cityLabel, cityName, citiesOn, tripSegments } from "../../../../segments";
+import { TaskRow } from "../../../../taskRow";
 import { TripOverview } from "../../../../overviewUI";
 import { nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
 import { useRouter } from "expo-router";
-import { Text, Pressable, View, Image, StyleSheet } from "react-native";
+import { Text, Pressable, View, Image, StyleSheet, Linking, ScrollView } from "react-native";
+import { entryLocation, navigationUrl } from "../../../../routing";
+import { planningModes } from "../../../../planner";
 import { Ionicons } from "@expo/vector-icons";
-import { Page, H, P, Action, s } from "../../../../ui";
+import { Page, H, P, Action } from "../../../../ui";
 import { cover, tripDates, tripState, dateLabel } from "../../../../data";
 import { imageSource } from "../../../../images";
 import { useTrips } from "../../../../store";
@@ -13,11 +17,18 @@ import { ui } from "../../../../theme";
 import { useTripParams } from "../../../../route";
 import { useInbox } from "../../../../inboxStore";
 import { shoppingCounts } from "../../../../shopping";
+import { tipList } from "../../../../postReading";
+import { prepTips } from "../../../../tips";
+import { TipList } from "../../../../tipsUI";
+import { Sheet } from "../../../../sheet";
 export default function Home() {
   const { tripId } = useTripParams();
   const router = useRouter();
   const { trips } = useTrips();
   const inbox = useInbox();
+  const { setVisit } = useTrips();
+  const [route, setRoute] = useState(false);
+  const [prepOpen, setPrepOpen] = useState(false);
   const trip = trips.find((t) => t.id === tripId);
   if (!trip) return <Page><H>여행을 찾을 수 없어요</H><Action title="여행 목록" onPress={() => router.replace("/chapters")} /></Page>;
   const state = tripState(trip);
@@ -30,75 +41,164 @@ export default function Home() {
   const plan = () => router.push({ pathname: "/trip/[tripId]/plan", params: { tripId } });
   const edit = () => router.push({ pathname: "/trip/[tripId]/edit", params: { tripId } });
   const needsPlan = !count && trip.candidates.length > 0;
-  const title = past ? "여행을 기록으로 남기기" : trip.planDraft ? "만들어진 AI 제안 검토" : count ? state === "여행 중" ? "오늘의 일정 확인" : "준비한 일정 확인" : needsPlan ? "모은 장소로 일정 만들기" : "가고 싶은 장소 모으기";
-  const primary = () => past ? go("journal") : trip.planDraft || needsPlan ? plan() : count ? go("itinerary") : go("candidates");
   const review = reviewProgress(trip);
   const nextPost = nextPostToReview(trip);
   const resumePosts = !past && !trip.planDraft && !!nextPost;
   const shop = shoppingCounts(inbox.state, trip.id);
   const openShopping = () => router.push({ pathname: "/inbox", params: { tab: "shopping", trip: trip.id } });
   const openNextPost = () => nextPost && router.push({ pathname: "/trip/[tripId]/inspiration/[postId]", params: { tripId, postId: nextPost.id, review: "1" } });
+  const travelling = state === "여행 중";
+  const dayNo = travelling ? Math.round((Date.parse(localDate) - Date.parse(trip.start)) / 86400000) + 1 : 0;
+  const hereCity = travelling ? citiesOn(trip, localDate).at(-1)?.city : "";
+  const status = [state, dayNo ? `${dayNo}일째` : "", hereCity ? cityName(hereCity) : cityLabel(trip)].filter(Boolean).join(" · ");
+  const needsAddress = (trip.importedPlaces || []).filter((p) => trip.candidates.includes(p.id) && p.matchStatus !== "confirmed").length;
+  const isToday = next?.date === localDate;
+  // 다음: today's first stop not yet done (or the first day's first stop before the trip).
+  const nextUp = next ? (isToday ? next.items.find((e) => !e.visitedOn) : next.items[0]) : undefined;
+  const after = next && nextUp ? next.items.slice(next.items.indexOf(nextUp) + 1).filter((e) => !e.visitedOn) : [];
+  const nextLocation = nextUp ? entryLocation(nextUp) : undefined;
+  const cities = tripSegments(trip);
+  const hereIndex = travelling ? cities.map((c) => c.start <= localDate && localDate <= c.end).lastIndexOf(true) : -1;
+  const nextFlight = (trip.planning?.flights || [])
+    .filter((f) => !f.pending && (f.departDate || f.date) >= localDate)
+    .sort((x, y) => `${x.departDate || x.date} ${x.departTime || x.time || ""}`.localeCompare(`${y.departDate || y.date} ${y.departTime || y.time || ""}`))[0];
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  const todos: React.ReactNode[] = [];
+  if (past) todos.push(<TaskRow key="journal" icon="book-outline" text="여행을 기록으로 남기기" action="기록" onPress={() => go("journal")} />);
+  if (!past && trip.planDraft) todos.push(<TaskRow key="draft" icon="sparkles-outline" text="만들어진 AI 제안" action="검토하기" onPress={plan} />);
+  if (resumePosts && nextPost) todos.push(<TaskRow key="posts" icon="albums-outline" text={`안 본 게시물 ${review.left.length}`} action="이어서 보기" label={`안 본 게시물 ${review.left.length}개 이어서 보기`} onPress={openNextPost} />);
+  if (!past && needsAddress) todos.push(<TaskRow key="addr" icon="location-outline" text={`주소 확인 필요 ${needsAddress}`} action="확인하기" onPress={() => go("candidates")} />);
+  if (!past && needsPlan && !trip.planDraft) todos.push(<TaskRow key="plan" icon="sparkles-outline" text={`모은 장소 ${trip.candidates.length}곳으로 일정 만들기`} action="AI 계획" onPress={plan} />);
+  const prep = !past ? prepTips(tipList(inbox.state), trip) : [];
+  if (prep.length) todos.push(<TaskRow key="prep" icon="bulb-outline" text={`출발 전 챙길 것 ${prep.length}`} action="보기" onPress={() => setPrepOpen(true)} />);
+  if (!trip.candidates.length) todos.push(<TaskRow key="ig" icon="logo-instagram" text="가고 싶은 장소 모으기" action="가져오기" onPress={() => router.push({ pathname: "/trip/[tripId]/instagram", params: { tripId } })} />);
+  const shortcut = (icon: React.ComponentProps<typeof Ionicons>["name"], label: string, detail: string, onPress: () => void, a11y?: string) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={a11y || label} onPress={onPress} style={styles.shortcut}>
+      <View style={styles.shortcutIcon}><Ionicons name={icon} size={20} color={ui.blue} /></View>
+      <Text style={styles.shortcutLabel} numberOfLines={1}>{label}</Text>
+      <Text style={styles.shortcutDetail} numberOfLines={1}>{detail}</Text>
+    </Pressable>
+  );
   return <Page>
-    <View style={styles.identity}>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={styles.kicker}>{cityLabel(trip)} · {state}</Text>
-        <H>{trip.name}</H>
-        <Text style={styles.meta}>{tripDates(trip)}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="여행 정보 수정" onPress={edit} style={styles.edit}><Text style={styles.textLink}>정보 수정 · 대표 사진 변경</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="여행 정보 수정 · 대표 사진 변경" onPress={edit} style={styles.hero}>
+      <Image source={imageSource(trip.coverUri || cover(trip.city))} style={StyleSheet.absoluteFill} />
+      <View style={styles.heroShade} />
+      <View style={styles.heroEdit}><Ionicons name="pencil" size={16} color="#fff" /></View>
+      <View style={styles.heroText}>
+        <Text style={styles.heroStatus}>{status}</Text>
+        <Text style={styles.heroName} numberOfLines={2}>{trip.name}</Text>
+        <Text style={styles.heroDates}>{tripDates(trip)}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="대표 사진 변경" onPress={edit}>
-        <Image source={imageSource(trip.coverUri || cover(trip.city))} style={styles.cover} />
+    </Pressable>
+    {!past && (travelling && cities.length > 1 ? <View style={styles.section}>
+      <Text style={styles.sectionTitle}>경로</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 4 }}>
+        {cities.map((c, i) => {
+          const here = i === hereIndex;
+          const done = hereIndex >= 0 && i < hereIndex;
+          return <View key={c.id} style={styles.stop}>
+            <View style={styles.stopRail}>
+              <View style={[styles.stopLine, i === 0 && { opacity: 0 }]} />
+              <View style={[styles.stopDot, done && styles.stopDone, here && styles.stopHere]}>
+                {here && <Ionicons name="location" size={14} color={ui.ink} />}
+              </View>
+              <View style={[styles.stopLine, i === cities.length - 1 && { opacity: 0 }]} />
+            </View>
+            <Text style={[styles.stopCity, here && { color: ui.blue }, done && { color: ui.muted }]} numberOfLines={1}>{cityName(c.city)}</Text>
+            <Text style={styles.stopDates}>{`${md(c.start)}–${md(c.end)}`}</Text>
+          </View>;
+        })}
+      </ScrollView>
+      {!!nextFlight && <Text style={[styles.body, { marginTop: 12 }]}>{`다음 이동 · ${md(nextFlight.departDate || nextFlight.date)}${nextFlight.departTime || nextFlight.time ? ` ${nextFlight.departTime || nextFlight.time}` : ""}${nextFlight.toAirport && airportCity(nextFlight.toAirport) ? ` ${cityName(airportCity(nextFlight.toAirport)?.city || "")}행` : ""}${nextFlight.number ? ` ${nextFlight.number}` : ""}`}</Text>}
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: route }} onPress={() => setRoute(!route)} style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <Text style={styles.link}>{route ? "접기" : "전체 경로 · 숙소·항공 보기"}</Text>
+        <Ionicons name={route ? "chevron-up" : "chevron-down"} size={16} color={ui.blue} />
       </Pressable>
-    </View>
-    <View style={styles.stats}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`일정 ${count}개 열기`} onPress={() => go("itinerary")} style={styles.stat}><Text style={styles.number}>{count}</Text><Text style={styles.meta}>일정</Text></Pressable>
-      <View style={styles.divider} />
-      <Pressable accessibilityRole="button" accessibilityLabel={`가고 싶은 곳 ${trip.candidates.length}곳 열기`} onPress={() => go("candidates")} style={styles.stat}><Text style={styles.number}>{trip.candidates.length}</Text><Text style={styles.meta}>가고 싶은 곳</Text></Pressable>
-    </View>
-    {!past && <TripOverview trip={trip} />}
-    {resumePosts && nextPost ? <View style={styles.resume}>
-      <Text style={styles.kicker}>지금 할 일 · 가져온 게시물</Text>
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 6, marginBottom: 4 }}>
-        <Text style={styles.bigNumber}>{review.left.length}</Text>
-        <Text style={styles.bigUnit}>{`개 안 봤어요`}</Text>
+      {route && <TripOverview trip={trip} />}
+    </View> : <TripOverview trip={trip} />)}
+    {!!next && !past && <View style={styles.band}>
+      <Text style={styles.sectionTitle}>{isToday ? "오늘" : dateLabel(next.date)}</Text>
+      {nextUp ? <>
+        <Text style={styles.nextLabel}>{`다음 · ${whenLabel(trip, next.date, nextUp)}`}</Text>
+        <Text style={styles.nextName} numberOfLines={2}>{nextUp.name}</Text>
+        <View style={styles.nextButtons}>
+          {!!nextLocation && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 길찾기`} onPress={() => Linking.openURL(navigationUrl(nextLocation, planningModes(trip.planning)[0])).catch(() => undefined)} style={[styles.bigButton, styles.bigPrimary]}>
+            <Ionicons name="navigate" size={20} color="#fff" /><Text style={[styles.bigText, { color: "#fff" }]}>길찾기</Text>
+          </Pressable>}
+          {isToday && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 완료`} onPress={() => setVisit(trip.id, next.date, nextUp.id, true)} style={[styles.bigButton, { backgroundColor: ui.lemon, borderColor: ui.ink }]}>
+            <Ionicons name="checkmark" size={20} color={ui.ink} /><Text style={styles.bigText}>완료</Text>
+          </Pressable>}
+        </View>
+        {after.slice(0, 3).map((item) => <View key={item.id} style={styles.afterRow}><Text style={styles.time}>{whenLabel(trip, next.date, item)}</Text><Text style={styles.itemName} numberOfLines={1}>{item.name}</Text></View>)}
+      </> : <Text style={styles.body}>{next.items.length ? "오늘 일정을 다 마쳤어요." : "아직 일정이 없어요."}</Text>}
+      <Pressable accessibilityRole="button" accessibilityLabel="일정 탭 열기" onPress={() => go("itinerary")} style={styles.outline}>
+        <Text style={styles.outlineText}>{isToday ? `오늘 일정 전체 · ${next.items.length}곳` : `일정 보기 · ${next.items.length}곳`}</Text>
+        <Ionicons name="chevron-forward" size={18} color={ui.ink} />
+      </Pressable>
+    </View>}
+    {todos.length > 0 && <View style={styles.section}><Text style={styles.sectionTitle}>할 일</Text>{todos}</View>}
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>바로가기</Text>
+      <View style={styles.shortcuts}>
+        {!past && shortcut("sparkles-outline", "AI 계획", "조건·다시 짜기", plan, "여행 조건 입력하고 AI로 계획")}
+        {shortcut("bookmarks-outline", "저장한 곳", `${trip.candidates.length}곳`, () => router.push({ pathname: "/places", params: { trip: trip.id } }), "저장한 곳 모아보기")}
+        {shortcut("bag-handle-outline", "쇼핑", shop.total ? `살 것 ${shop.left}` : "추가하기", openShopping, `쇼핑 리스트 열기, 살 것 ${shop.left}개, 구매완료 ${shop.bought}개`)}
       </View>
-      <Text style={styles.meta}>{`${review.total}개 중 ${review.seen}개 봤어요 · 가고 싶은 곳 ${trip.candidates.length}곳`}</Text>
-      <View style={[styles.track, { marginTop: 12 }]}><View style={[styles.fill, { width: `${Math.max(2, Math.round((review.seen / Math.max(1, review.total)) * 100))}%` }]} /></View>
-      <Action title={`이어서 보기 · ${(trip.inspirations || []).findIndex((p) => p.id === nextPost.id) + 1}번째 게시물`} tone="primary" onPress={openNextPost} />
-      {needsPlan && <Action title="지금은 모은 장소로 일정 만들기" tone="link" onPress={plan} />}
-    </View> : <View style={styles.next}>
-      <Text style={styles.kicker}>지금 할 일</Text>
-      <Text style={styles.actionTitle}>{title}</Text>
-      <P>{past ? "방문한 장소와 사진, 짧은 메모를 모아보세요." : trip.planDraft ? "선택한 제안만 일정에 적용해요." : count && next ? `${dateLabel(next.date)} · ${next.items.length}개의 일정` : needsPlan ? "숙소와 이동 조건을 더하면 AI가 날짜와 시간을 제안해요." : "Instagram 저장 목록을 가져오거나 장소를 직접 저장하세요."}</P>
-      <Action title={past ? "기록 열기" : trip.planDraft ? "AI 제안 이어서 검토" : needsPlan ? "여행 조건 입력하고 AI로 계획" : count ? "일정 펼치기" : "가고 싶은 곳 보기"} tone="primary" onPress={primary} />
-    </View>}
-    {!!next && !past && <View style={styles.section}>
-      <View style={styles.sectionHeading}><Text style={s.title}>{dateLabel(next.date)}</Text><Pressable accessibilityRole="button" onPress={() => go("itinerary")} style={styles.edit}><Text style={styles.textLink}>전체 일정 ↗</Text></Pressable></View>
-      {!next.items.length && <P>이 날짜에는 아직 일정이 없어요. AI 계획이나 장소 추가로 채울 수 있어요.</P>}
-      {next.items.slice(0,3).map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${item.time} ${item.name} 일정 열기`} onPress={() => go("itinerary")} style={styles.scheduleRow}><Text style={styles.time}>{item.time}</Text><View style={styles.dot} /><Text style={styles.itemName} numberOfLines={2}>{item.name}</Text><Ionicons name="chevron-forward" size={16} color={ui.muted} /></Pressable>)}
-    </View>}
-    {!past && !needsPlan && !trip.planDraft && <Pressable accessibilityRole="button" accessibilityLabel="여행 조건 입력하고 AI로 계획" onPress={plan} style={styles.utility}>
-      <Ionicons name="options-outline" size={22} color={ui.ink} /><View style={{ flex: 1 }}><Text style={styles.utilityTitle}>여행 조건 · AI 계획</Text><Text style={styles.meta}>숙소, 항공편, 식사와 이동 방식</Text></View><Ionicons name="arrow-forward" size={20} color={ui.ink} />
-    </Pressable>}
-    <Pressable accessibilityRole="button" accessibilityLabel={`쇼핑 리스트 열기, 살 것 ${shop.left}개, 구매완료 ${shop.bought}개`} onPress={openShopping} style={styles.importRow}><Ionicons name="bag-handle-outline" size={20} color={ui.ink} /><Text style={[styles.utilityTitle, { flex: 1 }]}>쇼핑 리스트</Text><Text style={styles.meta}>{shop.total ? `살 것 ${shop.left} · 구매완료 ${shop.bought}` : "쇼핑템 추가"}</Text><Ionicons name="chevron-forward" size={18} color={ui.muted} /></Pressable>
-    {!trip.candidates.length && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/trip/[tripId]/instagram", params: { tripId } })} style={styles.importRow}><Ionicons name="logo-instagram" size={20} color={ui.ink} /><Text style={styles.utilityTitle}>Instagram 저장 목록에서 가져오기</Text><Ionicons name="add" size={20} color={ui.muted} /></Pressable>}
+    </View>
+    <Sheet visible={prepOpen} title="출발 전 챙길 것" onClose={() => setPrepOpen(false)}>
+      <TipList tips={prep} />
+    </Sheet>
   </Page>;
 }
 const styles = StyleSheet.create({
-  identity: { flexDirection: "row", gap: 20, paddingBottom: 20, alignItems: "flex-start" },
-  kicker: { color: ui.muted, fontSize: 13, fontWeight: "600", marginBottom: 10 },
-  meta: { color: ui.muted, fontSize: 14, lineHeight: 21 },
-  cover: { width: 96, height: 124, borderRadius: 8, resizeMode: "cover", backgroundColor: ui.line },
-  edit: { minHeight: 44, justifyContent: "center" }, textLink: { color: ui.blue, fontSize: 14, fontWeight: "600" },
-  stats: { flexDirection: "row", alignItems: "center", paddingVertical: 16, borderTopWidth: 1, borderBottomWidth: 1, borderColor: ui.line },
-  stat: { flex: 1, minHeight: 44, flexDirection: "row", gap: 10, alignItems: "center" }, number: { fontSize: 24, fontWeight: "600", color: ui.ink, fontVariant: ["tabular-nums"] }, divider: { height: 24, width: 1, backgroundColor: ui.line, marginRight: 20 },
-  resume: { marginVertical: 20, padding: 18, borderRadius: 14, backgroundColor: ui.surface, borderWidth: 1, borderColor: ui.line },
-  bigNumber: { fontSize: 40, lineHeight: 44, fontWeight: "700", color: ui.ink, letterSpacing: -1, fontVariant: ["tabular-nums"] },
-  bigUnit: { fontSize: 17, lineHeight: 30, fontWeight: "600", color: ui.ink },
-  next: { paddingVertical: 24, borderBottomWidth: 1, borderColor: ui.line }, actionTitle: { fontSize: 24, lineHeight: 32, fontWeight: "700", color: ui.ink, marginBottom: 8, letterSpacing: -0.6 },
-  track: { height: 4, borderRadius: 2, backgroundColor: ui.line, marginBottom: 14, overflow: "hidden" }, fill: { height: 4, backgroundColor: ui.ink },
-  section: { paddingTop: 24 }, sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  scheduleRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, minHeight: 56, borderBottomWidth: 1, borderColor: ui.line }, time: { width: 44, fontSize: 13, fontWeight: "600", color: ui.ink, fontVariant: ["tabular-nums"] }, dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: ui.ink }, itemName: { flex: 1, fontSize: 16, lineHeight: 23, color: ui.ink },
-  utility: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16, marginTop: 24, backgroundColor: ui.subtle, borderRadius: 10 }, utilityTitle: { fontSize: 15, lineHeight: 23, fontWeight: "600", color: ui.ink },
-  importRow: { flexDirection: "row", gap: 10, alignItems: "center", flexWrap: "wrap", minHeight: 56, marginTop: 12 },
+  hero: { marginHorizontal: -20, marginTop: -20, height: 220, justifyContent: "flex-end", backgroundColor: ui.ink, overflow: "hidden" },
+  heroShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.38)" },
+  heroEdit: { position: "absolute", top: 16, right: 16, width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" },
+  heroText: { padding: 20 },
+  heroStatus: { color: "#fff", fontSize: 16, fontWeight: "700", opacity: 0.95, marginBottom: 4 },
+  heroName: { color: "#fff", fontSize: 30, lineHeight: 38, fontWeight: "800", letterSpacing: -0.6 },
+  heroDates: { color: "#fff", fontSize: 16, opacity: 0.9, marginTop: 2 },
+  band: { marginHorizontal: -20, marginTop: 28, paddingHorizontal: 20, paddingTop: 24, borderTopWidth: 1, paddingBottom: 20, backgroundColor: ui.surface, borderBottomWidth: 1, borderColor: ui.line },
+  section: { paddingTop: 28 },
+  sectionTitle: { fontSize: 22, lineHeight: 30, fontWeight: "800", color: ui.ink, marginBottom: 10, letterSpacing: -0.4 },
+  nextLabel: { fontSize: 16, fontWeight: "700", color: ui.lemonInk },
+  nextName: { fontSize: 26, lineHeight: 34, fontWeight: "800", color: ui.ink, marginTop: 4, letterSpacing: -0.5 },
+  nextButtons: { flexDirection: "row", gap: 10, marginTop: 16, marginBottom: 12 },
+  bigButton: { flex: 1, minHeight: 52, borderRadius: 12, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: ui.line, backgroundColor: ui.bg },
+  bigPrimary: { backgroundColor: ui.blue, borderColor: ui.blue },
+  bigText: { fontSize: 17, fontWeight: "700", color: ui.ink },
+  afterRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 40 },
+  time: { width: 48, fontSize: 16, fontWeight: "600", color: ui.muted },
+  itemName: { flex: 1, fontSize: 17, lineHeight: 24, color: ui.ink },
+  body: { fontSize: 17, lineHeight: 26, color: ui.ink, marginBottom: 4 },
+  outline: { marginTop: 12, minHeight: 50, borderRadius: 12, borderWidth: 1, borderColor: ui.line, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  outlineText: { fontSize: 17, fontWeight: "700", color: ui.ink },
+  stop: { width: 96, alignItems: "center" },
+  stopRail: { flexDirection: "row", alignItems: "center", alignSelf: "stretch", height: 28 },
+  stopLine: { flex: 1, height: 2, backgroundColor: ui.line },
+  stopDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: ui.ink, backgroundColor: ui.bg },
+  stopDone: { backgroundColor: ui.muted, borderColor: ui.muted },
+  stopHere: { width: 28, height: 28, borderRadius: 14, borderWidth: 1.5, borderColor: ui.ink, backgroundColor: ui.lemon, alignItems: "center", justifyContent: "center" },
+  stopCity: { fontSize: 17, fontWeight: "700", color: ui.ink, marginTop: 6 },
+  stopDates: { fontSize: 16, color: ui.muted },
+  strip: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 10 },
+  stripCity: { fontSize: 18, fontWeight: "600", color: ui.ink },
+  stripHere: { fontWeight: "800", color: ui.blue, textDecorationLine: "underline" },
+  link: { fontSize: 16, fontWeight: "700", color: ui.blue },
+  shortcuts: { flexDirection: "row", gap: 10 },
+  shortcut: {
+    flex: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: ui.surface,
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  shortcutIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: ui.lemon, alignItems: "center", justifyContent: "center", marginBottom: 12 },
+  shortcutLabel: { fontSize: 16, fontWeight: "700", color: ui.ink },
+  shortcutDetail: { fontSize: 16, color: ui.muted, marginTop: 2 },
 });

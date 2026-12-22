@@ -1,7 +1,11 @@
+import { recommendedTimes } from "../../../recommended";
+import { Tick } from "../../../tick";
 import { Ionicons } from "@expo/vector-icons";
+import { rowWhen } from "../../../timeOfDay";
 import { collectPendingTransfers } from "../../../routeChecks";
 import { planningRoutes } from "../../../liveRoutes";
 import { placeText } from "../../../placeText";
+import { entryNote } from "../../../routing";
 import { Sheet } from "../../../sheet";
 import { AirportField } from "../../../airportField";
 import { FlightImport } from "../../../flightImportUI";
@@ -10,13 +14,16 @@ import { KIND_LABEL } from "../../../flightImportUI";
 import { FlightTicket } from "../../../flightTicket";
 import type { Flight } from "../../../planner";
 import { SegmentEditor, segmentText } from "../../../segmentUI";
-import { cityLabel, proposeSegments, sameSegments, searchCities, tripSegments } from "../../../segments";
+import { cityLabel, cityName, proposeSegments, sameSegments, searchCities, tripCities, tripSegments } from "../../../segments";
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 import type { TripSegment } from "../../../data";
 import { PlaceSearch } from "../../../placeSearch";
 import { toggleSkip } from "../../../overview";
-import { segmentRanges, segmentSelection } from "../../../segmentPick";
-import { placeCity } from "../../../tripCity";
+import { inPlanCities, planCities, segmentRanges, segmentSelection, selectionForCities } from "../../../segmentPick";
+import { multiCity, placeCity } from "../../../tripCity";
 import { StaysByCity } from "../../../staysUI";
+import { PlanChat } from "../../../planChatUI";
+import { visibleAnchors } from "../../../planChat";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   View,
@@ -24,55 +31,45 @@ import {
   Pressable,
   ActivityIndicator,
   Linking,
+  ScrollView,
 } from "react-native";
 import { useRouter, useNavigation } from "expo-router";
 import { Page, H, P, Label, Field, Action, s } from "../../../ui";
 import { DateField } from "../../../tripFields";
+import { MinutesField, TimeFields } from "../../../timeField";
 import { useTripParams } from "../../../route";
 import { useTrips } from "../../../store";
 import {
   defaultConditions,
   readyPlaces,
+  planPlaces,
+  upcomingRange,
+  PACE_VISITS,
+  localToday,
   planningSnapshot,
   planningModes,
   syncPlanningPlaces,
+  CHECK_TIME,
+  tidyClock,
   validateRows,
   MAX_PLAN_PLACES,
 } from "../../../planner";
-import type { PlanRow, PlanningConditions } from "../../../planner";
+import type { PlanRow, PlanningConditions, PlanningPart } from "../../../planner";
 import { generatePlan } from "../../../aiPlanner";
 import { dateLabel } from "../../../data";
 import { ui } from "../../../theme";
-function TimeInput({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (s: string) => void;
-}) {
-  return (
-    <View style={{ flex: 1 }}>
-      <Label>{label}</Label>
-      <Field
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={onChange}
-        maxLength={5}
-        placeholder="09:00"
-        keyboardType="numbers-and-punctuation"
-      />
-    </View>
-  );
-}
 export default function Plan() {
   const { tripId, setup, focus: focusParam, date: focusDate } = useTripParams();
   // Opened from "여행 한눈에": show only that part (stays, flights or city segments).
-  const focus = ["stays", "flights", "segments"].includes(focusParam) ? focusParam : "";
+  const focus = ["stays", "flights", "segments", "fixed"].includes(focusParam) ? focusParam : "";
+  // Decided 12-19: outside first-time setup and single-part edits, AI 계획 is one screen —
+  // 장소, 속도 and each setting as a row showing its current value; tap a row to change it.
+  const oneScreen = !focus && !setup;
   const [segmentProposal, setSegmentProposal] = useState<TripSegment[]>([]);
   // City segments picked on the AI plan step (several at once, e.g. both Sydney stays).
   const [segPick, setSegPick] = useState<string[]>([]);
+  // The city whose places are listed; undefined = the first city of this plan.
+  const [placeTab, setPlaceTab] = useState<string>();
   const [editingFlights, setEditingFlights] = useState<string[]>([]);
   const [flightNote, setFlightNote] = useState<{ id: string; text: string }>();
   const navigation = useNavigation();
@@ -81,7 +78,7 @@ export default function Plan() {
   const trip = store.trips.find((t) => t.id === tripId);
   const [c, setC] = useState<PlanningConditions>(
     () =>
-      trip?.planning ||
+      (trip?.planning && upcomingRange(trip, trip.planning)) ||
       defaultConditions(
         trip || {
           id: "",
@@ -95,7 +92,35 @@ export default function Plan() {
       ),
   );
   const [section, setSection] = useState("stays");
-  const [step, setStep] = useState<0 | 1 | 2>(focus ? 0 : trip?.planning?.wizardStep || 0);
+  // The one setting row that is open (one at a time).
+  const [open, setOpen] = useState("");
+  const row = (key: string, label: string, value: string, a11y?: string) => (
+    <Pressable
+      key={key}
+      accessibilityRole="button"
+      accessibilityLabel={a11y || `${label} ${value}, 바꾸기`}
+      accessibilityState={{ expanded: open === key }}
+      onPress={() => setOpen(open === key ? "" : key)}
+      style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, borderBottomWidth: open === key ? 0 : 1, borderColor: ui.line }}
+    >
+      <Text style={{ fontSize: 17, fontWeight: "600", color: ui.ink }}>{label}</Text>
+      <Text style={{ flex: 1, textAlign: "right", fontSize: 16, color: ui.muted }} numberOfLines={1}>{value}</Text>
+      <Ionicons name={open === key ? "chevron-up" : "chevron-forward"} size={18} color={ui.muted} />
+    </Pressable>
+  );
+  const [step, setStep] = useState<0 | 1 | 2>(
+    focus
+      ? 0
+      : oneScreen
+        ? 2
+      : setup
+        ? trip?.planning?.wizardStep || 0
+        : // Stays/flights already entered (여행 준비): start at 꼭 갈 곳; 이전 단계 still reaches them.
+          (Math.max(trip?.planning?.wizardStep || 0, trip?.planning?.stays?.length ? 1 : 0) as 0 | 1 | 2),
+  );
+  // Where this visit began: '뒤로' never walks into a step the traveler skipped past (12-19 bug:
+  // back from 하루 리듬 opened an unseen '가고 싶은 곳을 모아보세요').
+  const [firstStep] = useState(step);
   const [review, setReview] = useState(!focus && !!trip?.planDraft);
   const [selected, setSelected] = useState<Set<string>>(
     new Set(trip?.planDraft?.rows.map((r) => r.id) || []),
@@ -103,7 +128,7 @@ export default function Plan() {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerLeft:
-        step > 0 || review
+        step > firstStep || review
           ? () => (
               <Pressable
                 accessibilityRole="button"
@@ -134,6 +159,7 @@ export default function Plan() {
     return () => navigation.setOptions({ headerLeft: undefined });
   }, [step, review, navigation]);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [feedbackKey, setFeedbackKey] = useState(0);
   const [error, setError] = useState("");
   const [reasonRow, setReasonRow] = useState<PlanRow | null>(null);
@@ -154,9 +180,24 @@ export default function Plan() {
   useEffect(() => {
     if (store.ready && trip) {
       setC(syncPlanningPlaces(trip, trip.planning || defaultConditions(trip)));
-      setStep(focus ? 0 : trip.planning?.wizardStep || 0);
+      setStep(focus ? 0 : oneScreen ? 2 : trip.planning?.wizardStep || 0);
     }
   }, [store.ready, tripId]);
+  // 숙소·항공편·예약 are edited on their own screens on top of this one. Take in what was saved
+  // there; otherwise this screen shows the old count and its next save wipes the new entries.
+  useEffect(() => {
+    const saved = trip?.planning;
+    if (!oneScreen || !store.ready || !trip || !saved) return;
+    setC((previous) =>
+      syncPlanningPlaces(trip, {
+        ...previous,
+        stays: saved.stays,
+        flights: saved.flights,
+        fixed: saved.fixed,
+        skips: saved.skips,
+      }),
+    );
+  }, [trip?.planning]);
   const readyKey = trip
     ? readyPlaces(trip)
         .map((p) => p.id)
@@ -184,10 +225,75 @@ export default function Plan() {
       d.items.map((e) => e.placeId || e.location?.placeId),
     ),
   );
-  const eligible = readyPlaces(trip).filter((p) => !used.has(p.id));
+  // Most recommended first: also what survives when more places are saved than one plan can take.
+  const eligible = planPlaces(trip)
+    .filter((p) => !used.has(p.id))
+    .sort((a, b) => recommendedTimes(trip, b.id) - recommendedTimes(trip, a.id));
+  // Only places in the cities of this plan's period go in (asked 12-22: a Melbourne plan shows
+  // Melbourne places). Places whose city is unknown stay choosable under 도시 미정.
+  const cityOf = (p: { id: string }) => placeCity(trip, p as Parameters<typeof placeCity>[1]);
+  const citiesFor = (range: Pick<PlanningConditions, "rangeStart" | "rangeEnd">, segs: string[] = []) => {
+    // Days already gone are never planned, so their cities are not offered either.
+    const from = range.rangeStart || trip.start;
+    const today = localToday();
+    return planCities(trip, { ...range, rangeStart: from < today && today <= (range.rangeEnd || trip.end) ? today : from }, segs);
+  };
+  const cities = citiesFor(c, segPick);
+  const offered = eligible.filter((p) => inPlanCities(trip, p, cities));
   const active = c.selectedIds.filter((id) =>
-    eligible.some((p) => p.id === id),
+    offered.some((p) => p.id === id),
   );
+  const cityTabs = multiCity(trip)
+    ? [
+        ...[...cities, ...tripCities(trip).map((x) => x.city).filter((x) => !cities.includes(x))]
+          .map((city) => ({ city, inPlan: cities.includes(city), places: eligible.filter((p) => cityOf(p) === city) }))
+          .filter((x) => x.inPlan || x.places.length),
+        ...(eligible.some((p) => !cityOf(p)) ? [{ city: "", inPlan: true, places: eligible.filter((p) => !cityOf(p)) }] : []),
+      ]
+    : [];
+  const tab =
+    cityTabs.find((x) => x.city === placeTab) ||
+    cityTabs.find((x) => x.inPlan && x.places.length) ||
+    cityTabs[0];
+  const listed = tab ? tab.places : eligible;
+  const listedOn = listed.filter((p) => c.selectedIds.includes(p.id));
+  const allOn = !!listed.length && listedOn.length === listed.length;
+  function toggleListed() {
+    const ids = listed.map((p) => p.id);
+    setC((prev) => ({
+      ...prev,
+      selectedIds: allOn
+        ? prev.selectedIds.filter((id) => !ids.includes(id))
+        : [...new Set([...prev.selectedIds.filter((id) => !used.has(id)), ...ids])].slice(0, MAX_PLAN_PLACES),
+      mustIds: prev.mustIds.filter((id) => !used.has(id) && !(allOn && ids.includes(id))),
+      knownPlaceIds: eligible.map((p) => p.id),
+    }));
+  }
+  function pickSegments(ids: string[]) {
+    setSegPick(ids);
+    setPlaceTab(undefined);
+    setC((prev) => {
+      const sel = segmentSelection(trip!, eligible, ids, prev.mustIds, MAX_PLAN_PLACES);
+      if (!sel) return changeRange(prev, { rangeStart: undefined, rangeEnd: undefined });
+      const { cities: _c, total: _t, ...rest } = sel;
+      return { ...prev, ...rest };
+    });
+    setError("");
+  }
+  function changeRange(prev: PlanningConditions, range: Pick<PlanningConditions, "rangeStart" | "rangeEnd">) {
+    const next = { ...prev, ...range };
+    return {
+      ...next,
+      selectedIds: selectionForCities(trip!, eligible, prev.selectedIds, citiesFor(prev, segPick), citiesFor(next), MAX_PLAN_PLACES),
+    };
+  }
+  // Dates typed by hand replace the picked city segments.
+  function setRange(range: Pick<PlanningConditions, "rangeStart" | "rangeEnd">) {
+    setC((prev) => changeRange(prev, range));
+    setSegPick([]);
+    setPlaceTab(undefined);
+    setError("");
+  }
   function update<K extends keyof PlanningConditions>(
     key: K,
     value: PlanningConditions[K],
@@ -195,11 +301,36 @@ export default function Plan() {
     setC((prev) => ({ ...prev, [key]: value }));
     setError("");
   }
+  // A screen showing one part saves that part alone, so nothing else can block it.
+  const saveEntered = (part: PlanningPart, next: PlanningConditions) =>
+    focus
+      ? store.savePlanningPart(tripId, part, next[part])
+      : store.savePlanning(tripId, next);
+  // These screens have their save button at the bottom: the reason has to show right there.
+  const errorAtButton = !!focus || (!!setup && step === 0);
+  const errorBox = !!error && (
+    <Text
+      accessibilityRole="alert"
+      style={{
+        fontSize: 16,
+        lineHeight: 23,
+        color: ui.danger,
+        backgroundColor: ui.dangerSoft,
+        padding: 14,
+        borderRadius: 12,
+        marginBottom: 16,
+      }}
+    >
+      {error}
+    </Text>
+  );
   async function generate() {
     if (running.current) return;
     setFeedbackKey((v) => v + 1);
     setShowFailureNotes(false);
-    const result = store.savePlanning(tripId, c);
+    // What is planned is what the screen shows: ticks in cities outside this period stay out.
+    const planning = { ...c, selectedIds: active, mustIds: c.mustIds.filter((id) => active.includes(id)) };
+    const result = store.savePlanning(tripId, planning);
     if (!result.ok) {
       setError(result.message);
       return;
@@ -209,16 +340,17 @@ export default function Plan() {
     setError("");
     controller.current = new AbortController();
     try {
-      const workingTrip = { ...trip!, planning: c, planDraft: undefined };
+      const workingTrip = { ...trip!, planning, planDraft: undefined };
       const routes = await planningRoutes(
         workingTrip,
         controller.current.signal,
       );
       const proposal = await generatePlan(
-        { ...trip!, planning: c, planDraft: undefined },
+        { ...trip!, planning, planDraft: undefined },
         controller.current.signal,
         fetch,
         routes,
+        setProgress,
       );
       const saved = store.saveDraft(tripId, proposal);
       if (!saved.ok) setError(saved.message);
@@ -235,13 +367,16 @@ export default function Plan() {
     } finally {
       running.current = false;
       setBusy(false);
+      setProgress(null);
       setFeedbackKey((v) => v + 1);
     }
   }
   const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const panel = (key: string, title: string, children: React.ReactNode) => {
     const required = key === "places" ? 1 : key === "rhythm" ? 2 : 0;
-    if (step !== required) return null;
+    if (oneScreen && key === "places") {
+      if (open !== "places") return null;
+    } else if (step !== required) return null;
     if (focus && key !== focus) return null;
     return (
       <View
@@ -278,6 +413,7 @@ export default function Plan() {
     const result = store.savePlanning(tripId, updated);
     if (!result.ok) {
       setError(result.message);
+      setFeedbackKey((v) => v + 1);
       return;
     }
     setC(updated);
@@ -289,7 +425,7 @@ export default function Plan() {
   if (review && draft) {
     const stale = planningSnapshot(trip) !== draft.baseSnapshot;
     const chosen = draft.rows.filter((r) => selected.has(r.id));
-    const anchors = draft.anchors.filter(
+    const anchors = visibleAnchors(draft).filter(
       (a) =>
         !chosen.some(
           (r) =>
@@ -304,13 +440,18 @@ export default function Plan() {
         ? collectPendingTransfers(
             trip,
             trip.planning,
-            chosen,
-            validateRows(trip, trip.planning, chosen, draft.routeContext).bases,
+            chosen.filter((r) => !r.edited),
+            validateRows(
+              trip,
+              trip.planning,
+              chosen.filter((r) => !r.edited),
+              draft.routeContext,
+            ).bases,
             draft.routeContext,
           )
         : [];
     const mustIds = trip.planning?.mustIds || [];
-    const missingMust = draft.unplaced.some((p) => mustIds.includes(p.id));
+    const missingMust = draft.unplaced.filter((p) => mustIds.includes(p.id)).length;
     const legacyRouting =
       draft.visitTiming !== "flexible" ||
       (!!draft.routeContext && draft.routeContext.policyVersion !== 3);
@@ -324,13 +465,13 @@ export default function Plan() {
           marginBottom: 20,
         }}
       >
-        <Text style={{ fontSize: 14, lineHeight: 22, color: ui.ink }}>
+        <Text style={{ fontSize: 16, lineHeight: 22, color: ui.ink }}>
           {cityLabel(trip)} · {trip.planning?.rangeStart || trip.start} —{" "}
           {trip.planning?.rangeEnd || trip.end}
         </Text>
         <Text
           style={{
-            fontSize: 13,
+            fontSize: 16,
             lineHeight: 22,
             color: ui.muted,
             marginTop: 4,
@@ -341,11 +482,11 @@ export default function Plan() {
           {trip.planning?.flights.filter((f) => !f.pending).length || 0} · 예약{" "}
           {trip.planning?.fixed.length || 0}
         </Text>
-        <Text style={{ fontSize: 13, lineHeight: 22, color: ui.muted }}>
+        <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
           기존 일정 {trip.days.reduce((n, d) => n + d.items.length, 0)}개 유지 ·
           선택한 제안만 적용
         </Text>
-        <Text style={{ fontSize: 13, lineHeight: 22, color: ui.muted }}>
+        <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
           {draft?.routeContext
             ? "확인된 이동 시간 + 여행 조건을 참고한 초안"
             : "시간·주소를 참고한 이전 초안 · 새 제안은 Google 이동 시간을 조회해요"}
@@ -353,8 +494,8 @@ export default function Plan() {
         {draft.routeContext?.geography && (
           <Text
             style={{
-              fontSize: 14,
-              lineHeight: 21,
+              fontSize: 16,
+              lineHeight: 22,
               color: ui.ink,
               marginTop: 8,
             }}
@@ -365,8 +506,8 @@ export default function Plan() {
         {legacyRouting && (
           <Text
             style={{
-              fontSize: 14,
-              lineHeight: 21,
+              fontSize: 16,
+              lineHeight: 22,
               color: ui.blue,
               marginTop: 10,
             }}
@@ -379,8 +520,8 @@ export default function Plan() {
           <Text
             key={i}
             style={{
-              fontSize: 14,
-              lineHeight: 21,
+              fontSize: 16,
+              lineHeight: 22,
               color: ui.blue,
               marginTop: 10,
             }}
@@ -431,7 +572,7 @@ export default function Plan() {
                 </Text>
                 <Text
                   style={{
-                    fontSize: 14,
+                    fontSize: 16,
                     lineHeight: 22,
                     color: ui.muted,
                     marginTop: 8,
@@ -486,19 +627,23 @@ export default function Plan() {
           일정만 추가합니다.
         </P>
         {context}
-        {missingMust && (
-          <Text
-            accessibilityRole="alert"
-            style={{
-              fontSize: 14,
-              lineHeight: 22,
-              color: ui.danger,
-              marginBottom: 16,
-            }}
-          >
-            꼭 가기로 선택한 장소가 일부 빠졌어요. 조건을 확인해 다시 제안받아야
-            적용할 수 있어요.
-          </Text>
+        <PlanChat
+          trip={trip}
+          draft={draft}
+          selected={[...selected]}
+          onChange={(next, picked) => {
+            const r = store.saveDraft(tripId, next);
+            if (!r.ok) return false;
+            setSelected(new Set(picked));
+            return true;
+          }}
+        />
+        {missingMust > 0 && (
+          <P>
+            꼭 가기 장소 중 {missingMust}곳은 이번 일정에 빈자리가 없어 빠졌어요. 이유는 아래
+            "이번에 넣지 못한 장소"에 있어요. 지금 제안은 그대로 적용할 수 있고, 적용한 뒤
+            다시 제안받으면 남은 곳만 빈 시간에 넣어 볼게요.
+          </P>
         )}
         {stale && (
           <P>
@@ -549,27 +694,53 @@ export default function Plan() {
                           borderColor: ui.line,
                         }}
                       >
+                        <View style={{ flexDirection: "row", gap: 12 }}>
+                          <Tick on={selected.has(row.id)} />
+                          <Text
+                            style={{
+                              flex: 1,
+                              fontSize: 18,
+                              lineHeight: 26,
+                              fontWeight: "600",
+                              color: ui.ink,
+                            }}
+                          >
+                            {rowWhen(row)} · {placeText(row.name)}
+                          </Text>
+                        </View>
                         <Text
                           style={{
-                            fontSize: 18,
-                            fontWeight: "600",
-                            color: ui.ink,
-                          }}
-                        >
-                          {selected.has(row.id) ? "☑" : "□"} {row.time} ·{" "}
-                          {placeText(row.name)}
-                        </Text>
-                        <Text
-                          style={{
-                            fontSize: 15,
+                            fontSize: 16,
                             lineHeight: 23,
                             color: ui.muted,
                             marginTop: 6,
                           }}
                         >
                           {mustIds.includes(row.placeId!) ? "꼭 가기 · " : ""}
+                          {recommendedTimes(trip, row.placeId) ? `추천 ${recommendedTimes(trip, row.placeId)}번 · ` : ""}
+                          {row.edited ? "대화로 바꿈 · " : ""}
                           {row.reason}
                         </Text>
+                        {!!entryNote(
+                          { id: row.id, name: row.name, time: row.time, placeId: row.placeId },
+                          trip,
+                        ) && (
+                          <Text
+                            style={{
+                              fontSize: 16,
+                              lineHeight: 22,
+                              color: ui.ink,
+                              marginTop: 4,
+                            }}
+                            numberOfLines={3}
+                          >
+                            내 메모 ·{" "}
+                            {entryNote(
+                              { id: row.id, name: row.name, time: row.time, placeId: row.placeId },
+                              trip,
+                            )}
+                          </Text>
+                        )}
                       </Pressable>
                       <Pressable
                         style={{
@@ -581,7 +752,7 @@ export default function Plan() {
                         accessibilityRole="button"
                         accessibilityLabel={`${placeText(row.name)} 제안 이유 자세히`}
                       >
-                        <Text style={{ fontSize: 13, color: ui.blue }}>
+                        <Text style={{ fontSize: 16, color: ui.blue }}>
                           제안 이유 자세히
                         </Text>
                       </Pressable>
@@ -589,12 +760,12 @@ export default function Plan() {
                   ) : (
                     <View key={row.id} style={{ paddingVertical: 10 }}>
                       <Text style={{ fontSize: 16, color: ui.accent }}>
-                        {row.time} · {placeText(row.name)}
+                        {rowWhen(row)} · {placeText(row.name)}
                       </Text>
                       <Text
                         style={{
-                          fontSize: 14,
-                          lineHeight: 21,
+                          fontSize: 16,
+                          lineHeight: 22,
                           color: ui.muted,
                         }}
                       >
@@ -605,6 +776,38 @@ export default function Plan() {
                 )}
             </View>
           ))}
+        {!!draft.recommendations?.length && (
+          <View style={{ marginVertical: 12 }}>
+            <Text style={s.title}>AI가 추천한 새 장소</Text>
+            <P>
+              조건에 맞는데 저장한 곳에 없어서 추천만 했어요. 일정에는 아직 안
+              넣었어요. 지도에서 보고 마음에 들면 가고 싶은 곳에 저장해 주세요.
+            </P>
+            {draft.recommendations.map((r) => (
+              <Pressable
+                key={r.name}
+                accessibilityRole="link"
+                accessibilityLabel={`${r.name} 지도에서 보기`}
+                onPress={() =>
+                  Linking.openURL(
+                    "https://www.google.com/maps/search/?api=1&query=" +
+                      encodeURIComponent([r.name, r.area].filter(Boolean).join(", ")),
+                  ).catch(() => setError("지도를 열지 못했어요."))
+                }
+                style={{ paddingVertical: 14, borderBottomWidth: 1, borderColor: ui.line }}
+              >
+                <Text style={{ fontSize: 16, lineHeight: 24, fontWeight: "600", color: ui.ink }}>
+                  {r.name}
+                  {r.date ? ` · ${dateLabel(r.date)}` : ""}
+                </Text>
+                <Text style={{ fontSize: 14, lineHeight: 22, color: ui.muted, marginTop: 4 }}>
+                  {[r.area, r.reason].filter(Boolean).join(" · ")}
+                </Text>
+                <Text style={{ fontSize: 14, color: ui.blue, marginTop: 4 }}>지도에서 보기 ↗</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         {!!draft.unplaced.length && (
           <View style={{ marginVertical: 12 }}>
             <Text style={s.title}>이번에 넣지 못한 장소</Text>
@@ -629,7 +832,7 @@ export default function Plan() {
                 </Text>
                 <Text
                   style={{
-                    fontSize: 14,
+                    fontSize: 16,
                     lineHeight: 22,
                     color: ui.muted,
                     marginTop: 6,
@@ -643,6 +846,11 @@ export default function Plan() {
             ))}
           </View>
         )}
+        {[...new Set(draft.issues.filter((i) => i.endsWith(CHECK_TIME)))].map((notice) => (
+          <Text key={notice} style={{ fontSize: 16, lineHeight: 23, color: ui.ink, backgroundColor: ui.lemon, padding: 14, borderRadius: 12, marginBottom: 12 }}>
+            {notice}
+          </Text>
+        ))}
         <P>영업시간·날씨와 여행 날짜의 교통 시간표는 확인이 필요해요.</P>
         <Action
           title={
@@ -701,7 +909,7 @@ export default function Plan() {
             </P>
             {chosenPending.map((leg, i) => (
               <View key={i} style={{ paddingVertical: 8 }}>
-                <Text style={{ fontSize: 14, lineHeight: 21, color: ui.ink }}>
+                <Text style={{ fontSize: 16, lineHeight: 22, color: ui.ink }}>
                   {placeText(leg.fromName)} → {placeText(leg.toName)}
                 </Text>
                 <Action
@@ -731,11 +939,9 @@ export default function Plan() {
                 alignItems: "center",
               }}
             >
-              <Text style={{ fontSize: 20, color: ui.blue }}>
-                {pendingConsent ? "☑" : "☐"}
-              </Text>
+              <Tick on={pendingConsent} />
               <Text
-                style={{ flex: 1, fontSize: 14, lineHeight: 21, color: ui.ink }}
+                style={{ flex: 1, fontSize: 16, lineHeight: 22, color: ui.ink }}
               >
                 이동 시간이 미확인임을 확인했고 임시 일정으로 추가할게요.
               </Text>
@@ -751,7 +957,6 @@ export default function Plan() {
           disabled={
             stale ||
             !chosen.length ||
-            missingMust ||
             (!!chosenPending.length && !pendingConsent)
           }
           onPress={() => {
@@ -784,8 +989,10 @@ export default function Plan() {
       {focus ? (
         <>
           <Label>{cityLabel(trip)}</Label>
-          <H>{{ stays: "숙소", flights: "항공편", segments: "도시 구간" }[focus]}</H>
+          <H>{{ stays: "숙소", flights: "항공편", segments: "도시 구간", fixed: "예약" }[focus]}</H>
         </>
+      ) : oneScreen ? (
+        <H>AI로 일정 짜기</H>
       ) : (<>
       <Label>
         {step + 1} / 3 ·{" "}
@@ -824,11 +1031,11 @@ export default function Plan() {
             }}
           >
             <Text style={s.title}>
-              주소 확인 {eligible.length}곳 · 이번 계획에 {active.length}곳
+              주소 확인 {offered.length}곳 · 이번 계획에 {active.length}곳
             </Text>
             <P>
-              {eligible.length - active.length > 0
-                ? `저장한 곳 중 ${eligible.length - active.length}곳은 아직 선택되지 않았어요.`
+              {offered.length - active.length > 0
+                ? `저장한 곳 중 ${offered.length - active.length}곳은 아직 선택되지 않았어요.`
                 : "선택한 장소를 바탕으로 날짜와 시간을 제안해요. Google에서 실제 거리와 이동 시간을 조회해 반영해요."}
             </P>
             {!!eligible.length && (
@@ -838,7 +1045,7 @@ export default function Plan() {
                 onPress={() => {
                   setC((prev) => ({
                     ...prev,
-                    selectedIds: eligible.slice(0, MAX_PLAN_PLACES).map((p) => p.id),
+                    selectedIds: offered.slice(0, MAX_PLAN_PLACES).map((p) => p.id),
                     knownPlaceIds: eligible.map((p) => p.id),
                   }));
                   setSection("places");
@@ -848,21 +1055,8 @@ export default function Plan() {
           </View>
         </>
       )}
-      {!!error && (
-        <Text
-          accessibilityRole="alert"
-          style={{
-            color: ui.danger,
-            backgroundColor: ui.dangerSoft,
-            padding: 14,
-            borderRadius: 12,
-            marginBottom: 16,
-          }}
-        >
-          {error}
-        </Text>
-      )}
-      {step === 2 && (
+      {!errorAtButton && errorBox}
+      {step === 2 && !oneScreen && (
         <P>
           일반 장소는 방문 순서와 도착 시각만 제안해요. 머무는 시간은 자유롭게
           조절하고, 예약·항공편처럼 시간이 정해진 일정만 보호해요.
@@ -882,6 +1076,11 @@ export default function Plan() {
             Google에서 이동 시간을 조회하고 {active.length}곳의 방문 날짜와
             시간을 정하고 있어요. 기존 일정은 그대로 유지해요.
           </P>
+          {progress && progress.total > 1 && (
+            <P>
+              장소가 많아 며칠씩 나눠 짜고 있어요 ({Math.min(progress.done + 1, progress.total)}/{progress.total} 구간). 구간마다 30초 정도 걸릴 수 있어요.
+            </P>
+          )}
           <Action
             title="제안 생성 취소"
             tone="link"
@@ -904,20 +1103,88 @@ export default function Plan() {
         pointerEvents={busy ? "none" : "auto"}
         style={{ opacity: busy ? 0.6 : 1 }}
       >
+        {oneScreen && (
+          <>
+            {row(
+              "places",
+              "장소",
+              `${cityTabs.length && cities.length === 1 ? `${cityName(cities[0])} ` : ""}${active.length}곳${c.mustIds.length ? ` · 꼭 갈 곳 ${c.mustIds.filter((id) => active.includes(id)).length}` : ""}`,
+              `장소 ${active.length}곳 고르기`,
+            )}
+          </>
+        )}
         {panel(
           "places",
           `새로 넣을 장소 ${active.length}곳`,
           <>
-            <P>
-              한 번에 최대 {MAX_PLAN_PLACES}곳을 제안받을 수 있어요. 위치가 확인된 저장 장소
-              중에서 골라 주세요. 이미 일정에 들어간 곳은 유지합니다. ‘꼭
-              가기’로 표시한 장소가 빠지면 적용을 막아요.
-            </P>
-            {eligible.map((place) => (
+            {cityTabs.length > 1 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} contentContainerStyle={{ gap: 16 }}>
+                {cityTabs.map((x) => {
+                  const on = x === tab;
+                  const label = `${x.city ? cityName(x.city) : "도시 미정"} ${x.places.length}`;
+                  return (
+                    <Pressable
+                      key={x.city || "none"}
+                      accessibilityRole="tab"
+                      accessibilityLabel={`${label}곳 보기${x.inPlan ? "" : ", 이번 기간에 없는 도시"}`}
+                      accessibilityState={{ selected: on }}
+                      onPress={() => setPlaceTab(x.city)}
+                      style={{ minHeight: 44, justifyContent: "center", borderBottomWidth: 2, borderColor: on ? ui.ink : "transparent" }}
+                    >
+                      <Text style={{ fontSize: 16, fontWeight: "600", color: on ? ui.ink : ui.muted }}>{label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+            {tab && !tab.inPlan ? (
+              <>
+                <P>{`이번 기간(${md(c.rangeStart || trip.start)}–${md(c.rangeEnd || trip.end)})에는 ${cityName(tab.city)} 일정이 없어서 넣지 않아요.`}</P>
+                {segmentRanges(trip)
+                  .filter((x) => x.seg.city.toLowerCase() === tab.city.toLowerCase() && x.end >= localToday())
+                  .map((x) => (
+                    <Action
+                      key={x.seg.id}
+                      title={`${cityName(tab.city)} ${md(x.start)}–${md(x.end)} 일정 짜기`}
+                      tone="secondary"
+                      onPress={() => pickSegments([x.seg.id])}
+                    />
+                  ))}
+              </>
+            ) : (
+              <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
+                <Text style={{ flex: 1, fontSize: 16, color: ui.muted }}>{`${listedOn.length}곳 선택 · ☆ 누르면 꼭 갈 곳`}</Text>
+                {!!listed.length && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={toggleListed}
+                    style={{ minHeight: 44, justifyContent: "center" }}
+                  >
+                    <Text style={{ fontSize: 16, fontWeight: "700", color: ui.blue }}>{allOn ? "모두 해제" : "모두 선택"}</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+            {tab?.city === "" && (
+              <P>주소로 도시를 알 수 없는 곳이에요. 체크하면 이번 일정에 함께 넣어요.</P>
+            )}
+            {!!tab && !tab.inPlan && tab.places.map((place) => (
+              <Pressable
+                key={place.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${place.name} 자세히`}
+                onPress={() => router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: place.id } })}
+                style={{ minHeight: 52, justifyContent: "center", borderBottomWidth: 1, borderColor: ui.line }}
+              >
+                <Text style={{ fontSize: 17, color: ui.muted }} numberOfLines={1}>{place.name}</Text>
+              </Pressable>
+            ))}
+            {(!tab || tab.inPlan) && listed.map((place) => (
               <View
                 key={place.id}
                 style={{
-                  paddingVertical: 12,
+                  flexDirection: "row",
+                  alignItems: "center",
                   borderBottomWidth: 1,
                   borderColor: ui.line,
                 }}
@@ -943,27 +1210,47 @@ export default function Plan() {
                         : prev.mustIds.filter((id) => !used.has(id)),
                     }));
                   }}
-                  style={{ minHeight: 44, justifyContent: "center" }}
+                  style={{ flex: 1, minHeight: 52, flexDirection: "row", alignItems: "center", gap: 10 }}
                 >
-                  <Text style={{ fontSize: 18, color: ui.ink }}>
-                    {c.selectedIds.includes(place.id) ? "☑" : "□"} {place.name}
+                  <Ionicons
+                    name={c.selectedIds.includes(place.id) ? "checkbox" : "square-outline"}
+                    size={24}
+                    color={c.selectedIds.includes(place.id) ? ui.blue : ui.muted}
+                  />
+                  <Text style={{ flex: 1, fontSize: 17, color: ui.ink }} numberOfLines={1}>
+                    {place.name}
                   </Text>
+                  {!!recommendedTimes(trip, place.id) && (
+                    <Text
+                      accessibilityLabel={`저장한 게시물 ${recommendedTimes(trip, place.id)}개가 추천`}
+                      style={{ fontSize: 16, fontWeight: "600", color: ui.muted }}
+                    >
+                      {`추천 ${recommendedTimes(trip, place.id)}번`}
+                    </Text>
+                  )}
                 </Pressable>
                 {c.selectedIds.includes(place.id) && (
-                  <>
-                    <Action
-                      title={`${c.mustIds.includes(place.id) ? "✓ 꼭 가기" : "꼭 가기로 표시"} · ${place.name}`}
-                      secondary
-                      onPress={() =>
-                        update(
-                          "mustIds",
-                          c.mustIds.includes(place.id)
-                            ? c.mustIds.filter((id) => id !== place.id)
-                            : [...c.mustIds, place.id],
-                        )
-                      }
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${c.mustIds.includes(place.id) ? "꼭 갈 곳 해제" : "꼭 갈 곳으로 표시"} · ${place.name}`}
+                    accessibilityState={{ selected: c.mustIds.includes(place.id) }}
+                    onPress={() =>
+                      update(
+                        "mustIds",
+                        c.mustIds.includes(place.id)
+                          ? c.mustIds.filter((id) => id !== place.id)
+                          : [...c.mustIds, place.id],
+                      )
+                    }
+                    hitSlop={6}
+                    style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+                  >
+                    <Ionicons
+                      name={c.mustIds.includes(place.id) ? "star" : "star-outline"}
+                      size={22}
+                      color={c.mustIds.includes(place.id) ? "#E8A400" : ui.muted}
                     />
-                  </>
+                  </Pressable>
                 )}
               </View>
             ))}
@@ -975,17 +1262,17 @@ export default function Plan() {
             )}
             <Action
               title="Instagram JSON에서 장소 가져오기"
-              secondary
+              tone="link"
               onPress={() => openPlaces(true)}
             />
             <Action
               title="가고 싶은 곳에서 위치 확인"
-              secondary
+              tone="link"
               onPress={() => openPlaces(false)}
             />
             <Action
               title="장소 직접 추가"
-              secondary
+              tone="link"
               onPress={() => setManual(!manual)}
             />
             {manual && (
@@ -1042,22 +1329,18 @@ export default function Plan() {
         )}
         {panel(
           "rhythm",
-          "하루의 속도와 식사",
+          oneScreen ? "" : "하루의 속도와 식사",
           <>
+            {row(
+              "period",
+              "기간",
+              `${md(c.rangeStart || trip.start)}–${md(c.rangeEnd || trip.end)}${segPick.length ? ` · ${[...new Set(segmentRanges(trip).filter((x) => segPick.includes(x.seg.id)).map((x) => cityName(x.seg.city)))].join("·")}` : ""}`,
+            )}
+            {open === "period" && (<>
             {tripSegments(trip).length > 1 && (() => {
               const segs = segmentRanges(trip);
-              const count = (city: string) => eligible.filter((p) => placeCity(trip, p as { area?: string; address?: string }) === city).length;
+              const count = (city: string) => eligible.filter((p) => cityOf(p) === city).length;
               const picked = segs.filter((x) => segPick.includes(x.seg.id));
-              const pick = (ids: string[]) => {
-                setSegPick(ids);
-                setC((prev) => {
-                  const sel = segmentSelection(trip, eligible as { id: string; area?: string; address?: string }[], ids, prev.mustIds, MAX_PLAN_PLACES);
-                  if (!sel) return { ...prev, rangeStart: undefined, rangeEnd: undefined };
-                  const { cities: _c, total: _t, ...rest } = sel;
-                  return { ...prev, ...rest };
-                });
-                setError("");
-              };
               const gap = picked.length > 1 && segs.some((x) => !segPick.includes(x.seg.id) && x.start > picked[0].start && x.start < picked[picked.length - 1].start);
               return (
                 <>
@@ -1072,11 +1355,11 @@ export default function Plan() {
                           accessibilityRole="button"
                           accessibilityState={{ selected: on }}
                           accessibilityLabel={`${seg.city} ${start}부터 ${end}까지, ${seg.city} 장소 ${n}곳. ${on ? "선택 해제" : "선택"}`}
-                          onPress={() => pick(on ? segPick.filter((id) => id !== seg.id) : [...segPick, seg.id])}
+                          onPress={() => pickSegments(on ? segPick.filter((id) => id !== seg.id) : [...segPick, seg.id])}
                           style={{ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: on ? ui.blue : ui.line, backgroundColor: on ? ui.blueSoft : ui.surface }}
                         >
-                          {on && <Text style={{ fontSize: 14, fontWeight: "700", color: ui.blue }}>✓</Text>}
-                          <Text style={{ fontSize: 14, fontWeight: "600", color: on ? ui.blue : ui.ink }}>
+                          {on && <Text style={{ fontSize: 16, fontWeight: "700", color: ui.blue }}>✓</Text>}
+                          <Text style={{ fontSize: 16, fontWeight: "600", color: on ? ui.blue : ui.ink }}>
                             {`${seg.city} ${Number(start.slice(5, 7))}/${Number(start.slice(8))}–${end.slice(5, 7) === start.slice(5, 7) ? Number(end.slice(8)) : `${Number(end.slice(5, 7))}/${Number(end.slice(8))}`}`}
                           </Text>
                         </Pressable>
@@ -1084,7 +1367,7 @@ export default function Plan() {
                     })}
                   </View>
                   {!!picked.length && (
-                    <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 12 }}>
+                    <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 12 }}>
                       {`${[...new Set(picked.map((x) => x.seg.city))].join("·")} 장소 ${active.length}곳으로 짜요. 고른 구간 날짜에 나눠 넣고, 하루에 넣는 수는 여행 속도를 따라요. 다 못 넣은 곳은 저장된 채로 남아요.`}
                       {gap ? " 사이의 다른 도시 날짜에는 넣지 않아요." : ""}
                     </Text>
@@ -1098,15 +1381,16 @@ export default function Plan() {
                 label="제안 시작일"
                 value={c.rangeStart || trip.start}
                 minimum={trip.start}
-                onChange={(v) => update("rangeStart", v)}
+                onChange={(v) => setRange({ rangeStart: v })}
               />
               <DateField
                 label="제안 종료일"
                 value={c.rangeEnd || trip.end}
                 minimum={c.rangeStart || trip.start}
-                onChange={(v) => update("rangeEnd", v)}
+                onChange={(v) => setRange({ rangeEnd: v })}
               />
             </View>
+            </>)}
             <Label>여행 속도</Label>
             <View
               style={{
@@ -1141,46 +1425,41 @@ export default function Plan() {
                     {c.pace === p.id ? "✓ " : ""}
                     {placeText(p.name)}
                   </Text>
+                  <Text style={{ fontSize: 13, color: c.pace === p.id ? ui.blue : ui.muted }}>
+                    하루 {PACE_VISITS[p.id]}곳+
+                  </Text>
                 </Pressable>
               ))}
             </View>
-            <View style={{ flexDirection: "row", gap: 12 }}>
-              <TimeInput
-                label="하루 시작"
-                value={c.start}
-                onChange={(v) => update("start", v)}
-              />
-              <TimeInput
-                label="하루 마무리"
-                value={c.end}
-                onChange={(v) => update("end", v)}
-              />
-            </View>
-            <View style={{ flexDirection: "row", gap: 12 }}>
-              <TimeInput
-                label="점심"
-                value={c.lunch}
-                onChange={(v) => update("lunch", v)}
-              />
-              <TimeInput
-                label="저녁"
-                value={c.dinner}
-                onChange={(v) => update("dinner", v)}
-              />
-              <TimeInput
-                label="휴식"
-                value={c.rest}
-                onChange={(v) => update("rest", v)}
-              />
-            </View>
-            <P>
-              식사·휴식은 희망 시각만 참고해요. 머무는 시간은 고정하지 않아요.
-            </P>
-            <Label>이동 방식 · 여러 개 선택 가능</Label>
-            <P>
-              선택한 수단 중 실제 조회 시간이 더 짧은 수단으로 구간을 계획해요.
-              미확인 시간은 더 빠르다고 가정하지 않아요.
-            </P>
+            {row("day", "하루 시간", `${c.start}–${c.end}`)}
+            {open === "day" && (
+            <TimeFields
+              items={[
+                { label: "하루 시작", value: c.start, onChange: (v) => update("start", v), quick: ["08:00", "09:00", "10:00", "11:00"] },
+                { label: "하루 마무리", value: c.end, onChange: (v) => update("end", v), quick: ["19:00", "20:00", "21:00", "22:00"] },
+              ]}
+            />
+            )}
+            {row("meals", "식사·휴식", `점심 ${c.lunch} · 저녁 ${c.dinner}`)}
+            {open === "meals" && (<>
+            <TimeFields
+              items={[
+                { label: "점심", value: c.lunch, onChange: (v) => update("lunch", v), quick: ["11:30", "12:00", "12:30", "13:00"] },
+                { label: "저녁", value: c.dinner, onChange: (v) => update("dinner", v), quick: ["17:30", "18:00", "18:30", "19:00"] },
+                { label: "휴식", value: c.rest, onChange: (v) => update("rest", v), quick: ["14:30", "15:00", "15:30", "16:00"] },
+              ]}
+            />
+            <P>대략 이 시간쯤 식사·휴식 자리를 비워 둬요.</P>
+            </>)}
+            {row(
+              "modes",
+              "이동",
+              planningModes(c)
+                .map((m) => ({ walking: "걷기", transit: "대중교통", driving: "차" })[m])
+                .join(" · "),
+            )}
+            {open === "modes" && (<>
+            <P>고른 것 중 더 빠른 방법으로 이동해요. 여러 개 골라도 돼요.</P>
             <View
               style={{
                 flexDirection: "row",
@@ -1245,18 +1524,58 @@ export default function Plan() {
                 );
               })}
             </View>
-            <Label>일정 사이에 비워둘 시간 · 분</Label>
-            <Field
-              accessibilityLabel="이동 여유 시간"
-              value={String(c.buffer)}
-              onChangeText={(v) => update("buffer", Number(v))}
-              keyboardType="number-pad"
-              maxLength={3}
+            </>)}
+            {row("buffer", "장소 사이 여유", `${c.buffer}분`)}
+            {open === "buffer" && (<>
+            <MinutesField
+              label="비워 둘 시간"
+              value={c.buffer}
+              onChange={(v) => update("buffer", v)}
+              quick={[0, 15, 30, 60]}
+              min={0}
+              max={180}
             />
-            <P>
-              장소를 옮기고 잠깐 쉬도록 비워두는 간격이에요. 실제 이동 시간은
-              경로 찾기에서 확인해 주세요.
-            </P>
+            <P>장소와 장소 사이에 이동 외로 더 비워 둘 시간이에요.</P>
+            </>)}
+            {row("notes", "추가 요청", c.notes.trim() ? c.notes.trim() : "없음")}
+            {open === "notes" && (
+              <Field
+                accessibilityLabel="AI에게 전할 여행 요청"
+                value={c.notes}
+                onChangeText={(v) => update("notes", v)}
+                multiline
+                style={{ minHeight: 100 }}
+                maxLength={1000}
+                placeholder="예: 많이 걷지 않기, 마지막 날 짐 보관, 브런치 꼭 넣기"
+              />
+            )}
+            {oneScreen && (
+              <>
+                <Text style={{ fontSize: 17, fontWeight: "700", color: ui.ink, marginTop: 24, marginBottom: 4 }}>정해진 일정</Text>
+                {(
+                  [
+                    ["stays", "숙소", `${c.stays.length}곳`],
+                    ["flights", "항공편", `${c.flights.length}개`],
+                    ["fixed", "예약", `${c.fixed.length}개`],
+                  ] as const
+                ).map(([key, label, value]) => (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${label} ${value} 고치기`}
+                    onPress={() => {
+                      store.savePlanning(tripId, c);
+                      router.push({ pathname: "/trip/[tripId]/plan", params: { tripId, focus: key } });
+                    }}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, borderBottomWidth: 1, borderColor: ui.line }}
+                  >
+                    <Text style={{ fontSize: 17, fontWeight: "600", color: ui.ink }}>{label}</Text>
+                    <Text style={{ flex: 1, textAlign: "right", fontSize: 16, color: ui.muted }}>{value}</Text>
+                    <Ionicons name="chevron-forward" size={18} color={ui.muted} />
+                  </Pressable>
+                ))}
+              </>
+            )}
           </>,
         )}
         {panel(
@@ -1273,7 +1592,7 @@ export default function Plan() {
             openFor={focus === "stays" ? focusDate : undefined}
             onSave={(stays) => {
               const next = { ...c, stays };
-              const r = store.savePlanning(tripId, next);
+              const r = saveEntered("stays", next);
               if (!r.ok) return r.message;
               setC(next);
               return "";
@@ -1304,7 +1623,7 @@ export default function Plan() {
                   uid,
                 );
                 const next = { ...c, flights: result.flights };
-                const saved = store.savePlanning(tripId, next);
+                const saved = saveEntered("flights", next);
                 if (!saved.ok) {
                   setError(saved.message);
                   return;
@@ -1395,10 +1714,10 @@ export default function Plan() {
                 const next = { ...c, flights };
                 setC(next);
                 setError("");
-                const r = store.savePlanning(tripId, next);
+                const r = saveEntered("flights", next);
                 setFlightNote({
                   id: flight.id,
-                  text: r.ok ? text : `${r.message} 화면 아래 ‘조건만 저장’으로 다시 저장해 주세요.`,
+                  text: r.ok ? text : `${r.message} 화면 아래 저장 버튼으로 다시 저장해 주세요.`,
                 });
               };
               const outsideTrip = (f: Flight) =>
@@ -1460,20 +1779,16 @@ export default function Plan() {
                     value={flight.departDate || flight.date}
                     onChange={(v) => change("departDate", v)}
                   />
-                  <TimeInput
-                    label={`항공편 ${index + 1} 출발 시각`}
-                    value={flight.departTime || flight.time}
-                    onChange={(v) => change("departTime", v)}
+                  <TimeFields step={1}
+                    items={[{ label: `항공편 ${index + 1} 출발 시각`, value: flight.departTime || flight.time, onChange: (v) => change("departTime", v) }]}
                   />
                   <DateField
                     label={`항공편 ${index + 1} 도착 날짜 · 도착지 현지 기준`}
                     value={flight.arriveDate || flight.date}
                     onChange={(v) => change("arriveDate", v)}
                   />
-                  <TimeInput
-                    label={`항공편 ${index + 1} 도착 시각`}
-                    value={flight.arriveTime || flight.time}
-                    onChange={(v) => change("arriveTime", v)}
+                  <TimeFields step={1}
+                    items={[{ label: `항공편 ${index + 1} 도착 시각`, value: flight.arriveTime || flight.time, onChange: (v) => change("arriveTime", v) }]}
                   />
                   {!flight.fromAirport &&
                     !flight.toAirport &&
@@ -1538,7 +1853,7 @@ export default function Plan() {
                     }}
                   />
                   {flightNote?.id === flight.id && (
-                    <Text accessibilityRole="alert" style={{ fontSize: 14, color: ui.ink, marginBottom: 8 }}>
+                    <Text accessibilityRole="alert" style={{ fontSize: 16, color: ui.ink, marginBottom: 8 }}>
                       {flightNote.text}
                     </Text>
                   )}
@@ -1614,17 +1929,16 @@ export default function Plan() {
                     value={event.date}
                     onChange={(v) => change("date", v)}
                   />
-                  <TimeInput
-                    label={`고정 일정 ${index + 1} 시각`}
-                    value={event.time}
-                    onChange={(v) => change("time", v)}
+                  <TimeFields
+                    items={[{ label: `고정 일정 ${index + 1} 시각`, value: event.time, onChange: (v) => change("time", v), quick: ["10:00", "12:00", "14:00", "19:00"] }]}
                   />
-                  <Label>예약으로 고정할 시간 · 분</Label>
-                  <Field
-                    accessibilityLabel={`고정 일정 ${index + 1} 예약 시간 구간`}
-                    value={String(event.duration)}
-                    keyboardType="number-pad"
-                    onChangeText={(v) => change("duration", Number(v))}
+                  <MinutesField
+                    label="걸리는 시간"
+                    value={event.duration}
+                    onChange={(v) => change("duration", v)}
+                    quick={[30, 60, 90, 120]}
+                    min={15}
+                    max={1080}
                   />
                   <Field
                     accessibilityLabel={`고정 일정 ${index + 1} 주소`}
@@ -1665,22 +1979,8 @@ export default function Plan() {
             />
           </>,
         )}
-        {step === 2 && (
-          <View style={{ marginTop: 18 }}>
-            <Label>여행 취향·짐 보관·추가 요청 · 선택</Label>
-            <Field
-              accessibilityLabel="AI에게 전할 여행 요청"
-              value={c.notes}
-              onChangeText={(v) => update("notes", v)}
-              multiline
-              style={{ minHeight: 100 }}
-              maxLength={1000}
-              placeholder="많이 걷지 않기, 마지막 날 짐 보관 장소 등"
-            />
-          </View>
-        )}
       </View>
-      {step === 2 && (
+      {step === 2 && !oneScreen && (
         <P>
           선택한 장소·주소·여행 조건·기존 일정만 AI에 보내요. 영업시간·날씨·실제
           이동은 별도 확인이 필요해요. 제안을 검토한 뒤 적용합니다.
@@ -1700,6 +2000,7 @@ export default function Plan() {
           {message}
         </Text>
       )}
+      {errorAtButton && errorBox}
       {focus === "stays" ? (
         <Action title="완료" tone="primary" onPress={() => router.back()} />
       ) : focus ? (
@@ -1707,7 +2008,12 @@ export default function Plan() {
           title="저장"
           tone="primary"
           onPress={() => {
-            const r = store.savePlanning(tripId, c);
+            const r =
+              focus === "fixed"
+                ? store.savePlanningPart(tripId, "fixed", c.fixed.map((f) => ({ ...f, time: tidyClock(f.time) })))
+                : focus === "flights"
+                  ? store.savePlanningPart(tripId, "flights", c.flights)
+                  : store.savePlanning(tripId, c);
             if (!r.ok) return setError(r.message);
             router.back();
           }}
@@ -1747,13 +2053,13 @@ export default function Plan() {
             />
           ) : (
             <Action
-              title="조건 저장하고 AI 제안받기"
+              title={oneScreen ? "AI로 일정 만들기" : "조건 저장하고 AI 제안받기"}
               tone="primary"
               disabled={!trip.days.length || !active.length}
               onPress={generate}
             />
           )}
-          {step > 0 && (
+          {step > 0 && !oneScreen && (
             <Action
               title="이전 단계"
               secondary
@@ -1764,7 +2070,7 @@ export default function Plan() {
               }}
             />
           )}
-          {!(setup && step === 0) && <Action
+          {!(setup && step === 0) && !oneScreen && <Action
             title="조건만 저장"
             secondary
             onPress={() => {

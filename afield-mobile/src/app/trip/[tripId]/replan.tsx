@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { partOfDay, rowWhen } from "../../../timeOfDay";
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
@@ -13,7 +14,7 @@ import { useTripParams } from "../../../route";
 import { useTrips } from "../../../store";
 import { dayVisits } from "../../../visits";
 import { RevisitList } from "../../../revisitUI";
-import { lockReason } from "../../../manualEditing";
+import { pickLock } from "../../../manualEditing";
 import { prepareReplan, type ReplanProposal } from "../../../replanning";
 import { planningRoutes } from "../../../liveRoutes";
 import { generatePlan } from "../../../aiPlanner";
@@ -29,7 +30,7 @@ export default function Replan() {
   const trip = store.trips.find((t) => t.id === tripId),
     day = trip?.days.find((d) => d.date === date);
   const remaining = trip && day ? dayVisits(trip, day).remaining : [];
-  const eligible = remaining.filter((e) => !lockReason(trip!, date, e));
+  const eligible = remaining.filter((e) => !pickLock(trip!, date, e));
   const [ids, setIds] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [proposal, setProposal] = useState<ReplanProposal | null>(null),
@@ -158,10 +159,10 @@ export default function Replan() {
                   {placeText(row.name)}
                 </Text>
                 <P>
-                  {dateLabel(proposal.sourceDate)} {original?.time} →{" "}
-                  {dateLabel(row.date)} {row.time}
+                  {dateLabel(proposal.sourceDate)} {original ? partOfDay(original.time) : ""} →{" "}
+                  {dateLabel(row.date)} {rowWhen(row)}
                 </P>
-                <Text style={{ fontSize: 14, lineHeight: 21, color: ui.muted }}>
+                <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
                   {row.reason}
                 </Text>
               </Pressable>
@@ -202,7 +203,7 @@ export default function Replan() {
               onPress={() => setConsent(!consent)}
               style={{ minHeight: 48, paddingVertical: 16 }}
             >
-              <Text style={{ fontSize: 15, lineHeight: 23, color: ui.blue }}>
+              <Text style={{ fontSize: 16, lineHeight: 23, color: ui.blue }}>
                 <Ionicons
                   name={consent ? "checkbox" : "square-outline"}
                   size={24}
@@ -296,7 +297,7 @@ export default function Replan() {
           {trip && day && <RevisitList trip={trip} entries={dayVisits(trip, day).done} />}
           {!remaining.length && <P>아직 체크하지 않은 장소가 없어요.</P>}
           {remaining.map((e) => {
-            const locked = lockReason(trip!, date, e);
+            const locked = pickLock(trip!, date, e);
             return (
               <Pressable
                 key={e.id}
@@ -355,10 +356,10 @@ export default function Replan() {
                       {placeText(e.name)}
                     </Text>
                     <Text
-                      style={{ fontSize: 13, color: ui.muted, marginTop: 5 }}
+                      style={{ fontSize: 16, color: ui.muted, marginTop: 5 }}
                     >
                       {locked ||
-                        `${e.time} · 날짜와 시간을 AI가 다시 제안해요.`}
+                        `${partOfDay(e.time)} · 날짜와 때를 AI가 다시 제안해요.`}
                     </Text>
                   </View>
                 </View>

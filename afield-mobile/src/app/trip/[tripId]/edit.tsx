@@ -64,7 +64,7 @@ export default function EditTrip() {
   }
   return (
       <Page>
-        <H>챕터 수정</H>
+        <H>여행 정보 수정</H>
         <P>날짜가 정해졌거나 여행 계획이 바뀌었나요?</P>
         <Label>대표 사진</Label>
         <Photo uri={coverUri || cover(city)} height={180} />
@@ -121,7 +121,7 @@ export default function EditTrip() {
           </Text>
           <Text
             style={{
-              fontSize: 14,
+              fontSize: 16,
               lineHeight: 22,
               color: ui.accent,
               marginTop: 6,
@@ -134,7 +134,7 @@ export default function EditTrip() {
             <Text
               accessibilityLiveRegion="polite"
               style={{
-                fontSize: 14,
+                fontSize: 16,
                 lineHeight: 22,
                 color: ui.ink,
                 marginTop: 10,

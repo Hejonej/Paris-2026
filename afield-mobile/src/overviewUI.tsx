@@ -6,18 +6,22 @@ import { useRouter } from "expo-router";
 import { GROUND_MODES, nightKey, tripOverview, type CityRow, type GroundMode, type MoveRow } from "./overview";
 import { Ionicons } from "@expo/vector-icons";
 import { useTrips } from "./store";
+import { cityName as displayCity } from "./segments";
 import { ui } from "./theme";
 import type { Trip } from "./data";
 
 const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 const range = (a: string, b: string) => (a.slice(0, 7) === b.slice(0, 7) ? `${md(a)}–${Number(b.slice(8, 10))}` : `${md(a)}–${md(b)}`);
 
-export function TripOverview({ trip }: { trip: Trip }) {
+// `today` (travelling): only the city the traveler is in and the next move show, the rest folds
+// behind "전체 경로 보기".
+export function TripOverview({ trip, today }: { trip: Trip; today?: string }) {
   const router = useRouter();
   const store = useTrips();
   const [error, setError] = useState("");
   // The move whose "how do I get there" choices are open.
   const [choosing, setChoosing] = useState("");
+  const [all, setAll] = useState(false);
   const { rows, gaps } = tripOverview(trip);
   if (!rows.length) return null;
   // `date`: the city whose stay to open right away (its first day).
@@ -28,7 +32,7 @@ export function TripOverview({ trip }: { trip: Trip }) {
     setError(r.ok ? "" : r.message);
   };
 
-  const cityName = (c: string) => (/^[a-z]/.test(c) ? c.charAt(0).toUpperCase() + c.slice(1) : c);
+  const cityName = displayCity;
   // The first empty slot, top to bottom: the 빈칸 badge walks through them one by one.
   const firstGap = rows.find((r) => (r.kind === "move" ? !r.flight && !r.skipped : r.missingNights.length > 0));
   const fillNext = () => {
@@ -168,10 +172,16 @@ export function TripOverview({ trip }: { trip: Trip }) {
     );
   };
 
+  // Travelling: the city row of today (the later one on a travel day) and the first move after it.
+  const here = today
+    ? [...rows].reverse().find((r) => r.kind === "city" && r.segment.start <= today && today <= r.segment.end)
+    : undefined;
+  const nextMove = here ? rows.slice(rows.indexOf(here) + 1).find((r) => r.kind === "move") : undefined;
+  const shown = all || !here ? rows : [here, ...(nextMove ? [nextMove] : [])];
   return (
     <View style={styles.wrap}>
       <View style={styles.head}>
-        <Text style={styles.title}>여행 한눈에</Text>
+        <Text style={styles.title}>{here ? "경로" : "여행 한눈에"}</Text>
         {gaps ? (
           <Pressable accessibilityRole="button" accessibilityLabel={`빈칸 ${gaps}개 차례로 채우기`} onPress={fillNext} hitSlop={8}>
             <Text style={styles.badge}>{`빈칸 ${gaps}개 · 채우기 ›`}</Text>
@@ -182,8 +192,19 @@ export function TripOverview({ trip }: { trip: Trip }) {
       </View>
       <View style={styles.line}>
         <View style={styles.rail} />
-        {rows.map((r) => (r.kind === "move" ? move(r) : city(r)))}
+        {shown.map((r) => (r.kind === "move" ? move(r) : city(r)))}
       </View>
+      {shown.length < rows.length || all ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: all }}
+          onPress={() => setAll(!all)}
+          style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 }}
+        >
+          <Text style={styles.link}>{all ? "접기" : `전체 경로 보기 · 도시 ${rows.filter((r) => r.kind === "city").length}곳`}</Text>
+          <Ionicons name={all ? "chevron-up" : "chevron-down"} size={14} color={ui.blue} />
+        </Pressable>
+      ) : null}
       {!!error && (
         <Text accessibilityRole="alert" style={{ color: ui.danger, marginTop: 8 }}>
           {error}
@@ -197,33 +218,33 @@ const styles = StyleSheet.create({
   wrap: { paddingTop: 20, paddingBottom: 8, borderBottomWidth: 1, borderColor: ui.line },
   head: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
   title: { fontSize: 17, fontWeight: "700", color: ui.ink },
-  badge: { fontSize: 13, fontWeight: "600", color: ui.danger, backgroundColor: ui.dangerSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, overflow: "hidden" },
-  done: { fontSize: 13, fontWeight: "600", color: ui.muted },
+  badge: { fontSize: 16, fontWeight: "600", color: ui.danger, backgroundColor: ui.dangerSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, overflow: "hidden" },
+  done: { fontSize: 16, fontWeight: "600", color: ui.muted },
   line: { paddingLeft: 22, position: "relative" },
   rail: { position: "absolute", left: 6, top: 10, bottom: 10, width: 2, backgroundColor: ui.line },
   move: { minHeight: 36, justifyContent: "center", paddingVertical: 6 },
-  moveText: { fontSize: 14, lineHeight: 20, color: ui.ink },
+  moveText: { fontSize: 16, lineHeight: 22, color: ui.ink },
   city: { paddingVertical: 8 },
   dot: { position: "absolute", left: -21, top: 14, width: 10, height: 10, borderRadius: 5, backgroundColor: ui.ink },
   cityName: { fontSize: 16, fontWeight: "700", color: ui.ink, lineHeight: 24 },
-  cityMeta: { fontSize: 13, fontWeight: "400", color: ui.muted },
-  stay: { fontSize: 14, lineHeight: 22, color: ui.ink },
+  cityMeta: { fontSize: 16, fontWeight: "400", color: ui.muted },
+  stay: { fontSize: 16, lineHeight: 22, color: ui.ink },
   moveLine: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 36 },
   marker: { position: "absolute", left: -27, top: 7, width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   markerDone: { backgroundColor: ui.ink },
   markerOpen: { backgroundColor: ui.bg, borderWidth: 1.5, borderStyle: "dashed", borderColor: "#9A9A9A" },
   modeChip: { height: 30, justifyContent: "center", paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: ui.line, backgroundColor: ui.surface },
   modeChipOn: { backgroundColor: ui.ink, borderColor: ui.ink },
-  modeChipText: { fontSize: 13, fontWeight: "600", color: ui.ink },
+  modeChipText: { fontSize: 16, fontWeight: "600", color: ui.ink },
   chips: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 2 },
   chip: { height: 30, justifyContent: "center", paddingHorizontal: 12, borderRadius: 15, backgroundColor: ui.blueSoft },
-  chipText: { fontSize: 13, fontWeight: "700", color: ui.blue },
+  chipText: { fontSize: 16, fontWeight: "700", color: ui.blue },
   optOut: { height: 30, justifyContent: "center" },
-  optOutText: { fontSize: 13, color: ui.muted },
+  optOutText: { fontSize: 16, color: ui.muted },
   filled: { flexDirection: "row", alignItems: "center", minHeight: 36, gap: 8 },
-  filledText: { flex: 1, fontSize: 14, lineHeight: 20, color: ui.ink },
+  filledText: { flex: 1, fontSize: 16, lineHeight: 22, color: ui.ink },
   chevron: { fontSize: 18, color: ui.muted },
   muted: { color: ui.muted },
   link: { color: ui.blue, fontWeight: "600" },
-  quiet: { color: ui.muted, fontSize: 13, textDecorationLine: "underline" },
+  quiet: { color: ui.muted, fontSize: 16, textDecorationLine: "underline" },
 });

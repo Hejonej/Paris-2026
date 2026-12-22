@@ -260,15 +260,15 @@ test("restaurant replaces a meal slot only after explicit apply and source trips
   assert.equal(t.planDraft, d);
   assert.equal(planner.applyDraft(r.trips, "test", [d.rows[0].id]).ok, false);
 });
-test("missing MUST, stale snapshots and selecting unknown rows reject the entire apply", () => {
+test("a missing MUST no longer blocks applying the rest; stale snapshots and unknown rows still reject", () => {
   const t = trip();
   t.planning.mustIds = ["p2"];
   const d = ai.decodePlan(t, { suggestions: [suggestion("p1")] });
+  assert.ok(d.unplaced.some((p) => p.id === "p2"));
   t.planDraft = d;
   let r = planner.applyDraft([t], "test", [d.rows[0].id]);
-  assert.equal(r.ok, false);
-  assert.match(r.message, /꼭/);
-  assert.equal(r.trips[0], t);
+  assert.equal(r.ok, true);
+  assert.ok(r.trips[0].days.some((day) => day.items.some((e) => e.placeId === "p1")));
   t.planning.mustIds = [];
   r = planner.applyDraft([t], "test", [d.rows[0].id]);
   assert.match(r.message, /바뀌/);
@@ -318,7 +318,8 @@ test("regeneration preserves previously applied anchors without duplicating them
   ]);
   assert.equal(second.ok, true);
   for (const day of second.trips[0].days)
-    assert.equal(day.items.filter((e) => e.name === "점심").length, 1);
+    // Empty meal wishes are meal slots in the app now, never rows (so never duplicated either).
+    assert.equal(day.items.filter((e) => e.name === "점심").length, 0);
 });
 test("AI errors, malformed responses and cancellation do not mutate schedules", async () => {
   const t = trip(),
@@ -678,6 +679,8 @@ test("replanning moves only explicitly accepted originals with stable IDs and ke
       id: "missed-a",
       name: "Test Gallery",
       time: "10:00",
+      // 꼭 갈 곳 the traveler picks as missed can still be moved (it stays 꼭 갈 곳).
+      must: true,
       placeId: "p1",
       customTag: "나만의 태그",
       location: {
@@ -756,6 +759,7 @@ test("replanning moves only explicitly accepted originals with stable IDs and ke
   assert.equal(next.days[0].items.find((e) => e.id === "fixed").time, "18:00");
   const moved = next.days[1].items.find((e) => e.id === "missed-a");
   assert.equal(moved.customTag, "나만의 태그");
+  assert.equal(moved.must, true);
   assert.equal(moved.location.query, "Gallery Sydney");
   assert.equal(next.days.flatMap((d) => d.items).length, 4);
   assert.equal(next.importedPlaces.length, t.importedPlaces.length);
@@ -919,7 +923,9 @@ test("updated arrival timing never duplicates or moves an already accepted hotel
   ];
   const before = JSON.stringify(t.days);
   const base = planner.dayBase(t, c, t.start, facts);
-  assert.ok(base.hardIssues.some((x) => x.includes("기존 확정 시각")));
+  assert.equal(base.hardIssues.length, 0);
+  assert.ok(base.issues.some((x) => x.includes("15:00을 그대로 두었어요")));
+  assert.doesNotThrow(() => ai.buildPlanRequest(t, facts));
   assert.equal(
     base.anchors.some((a) => a.id === "in-hotel-" + t.start),
     false,
@@ -1002,4 +1008,84 @@ test("a transfer flight blocks preparation and landing but not the days after it
   assert.equal(planner.dayBase(t, t.planning, t.days[3].date).start, 9 * 60);
   t.planning.flights[0].arriveTime = "08:30";
   assert.equal(planner.dayBase(t, t.planning, t.days[3].date).start, 10 * 60 + 30);
+});
+
+test("many places are planned in date batches: each request stays small, no place is used twice, leftovers move on", async () => {
+  const t = trip();
+  const dates = Array.from({ length: 8 }, (_, i) => `2027-02-0${i + 1}`);
+  t.end = dates[dates.length - 1];
+  t.days = dates.map((date) => ({ date, items: [] }));
+  t.importedPlaces = Array.from({ length: 90 }, (_, i) => ({
+    ...t.importedPlaces[0],
+    id: `v${i}`,
+    name: `Venue ${i}`,
+    query: `${i} George Street, Sydney`,
+  }));
+  t.candidates = t.importedPlaces.map((p) => p.id);
+  t.planning = planner.defaultConditions(t);
+  t.planning.mustIds = ["v89"];
+  const sizes = [];
+  const progress = [];
+  const draft = await ai.generatePlan(
+    t,
+    undefined,
+    async (_url, init) => {
+      const body = JSON.parse(init.body);
+      sizes.push(body.places.length);
+      const days = body.dayConstraints.map((d) => d.date);
+      const ids = [...body.places.filter((p) => p.must), ...body.places.filter((p) => !p.must)].map((p) => p.id);
+      // Two visits per day; everything else is left for later batches.
+      const suggestions = days.flatMap((date, i) =>
+        ["10:00", "14:00"].map((time, j) => ids[i * 2 + j] && { type: "ADD", placeId: ids[i * 2 + j], date, time, reason: "test" }).filter(Boolean),
+      );
+      return { ok: true, json: async () => ({ suggestions }) };
+    },
+    undefined,
+    (p) => progress.push(p),
+  );
+  assert.ok(sizes.length >= 2, `expected batches, got ${sizes.length}`);
+  if (process.env.SHOW) console.log(sizes, draft.rows.length, progress);
+  // Each piece offers the AI about three times its day target to choose from, not a fixed set.
+  assert.ok(sizes.every((n) => n <= 100), `sizes ${sizes}`);
+  const placed = draft.rows.filter((r) => r.kind === "place" || r.placeId).map((r) => r.placeId);
+  assert.equal(new Set(placed).size, placed.length);
+  assert.ok(placed.length >= 8, `placed ${placed.length}`);
+  assert.ok(placed.includes("v89"), "must-go is in the first batch");
+  assert.equal(draft.unplaced.length, 90 - placed.length);
+  assert.ok(progress[0].total > 1 && progress.at(-1).done === progress.at(-1).total);
+  assert.match(draft.issues[0], /나눠/);
+});
+
+test("a checkout already in the schedule at another time does not block the Uluru to Melbourne day", () => {
+  const { t } = arrivalFixture();
+  const [d1, d2] = t.days.map((d) => d.date);
+  t.planning = {
+    ...t.planning,
+    rangeStart: d2,
+    rangeEnd: d2,
+    start: "08:00",
+    end: "23:00",
+    buffer: 0,
+    stays: [
+      { id: "camel", name: "the lost camel", query: "Yulara", checkIn: d1, checkOut: d2, inTime: "15:00", outTime: "10:00" },
+    ],
+    flights: [
+      { id: "jq665", kind: "transfer", date: d2, time: "09:10", departDate: d2, departTime: "09:10", arriveDate: d2, arriveTime: "13:25", fromAirport: "Ayers Rock AYQ", toAirport: "Melbourne MEL", query: "Ayers Rock AYQ", buffer: 120 },
+    ],
+  };
+  t.days[1].items = [
+    { id: "out", name: "체크아웃 · the lost camel", time: "06:10", anchorKey: `out-camel-${d2}`, tag: "stay", durationMinutes: 30 },
+  ];
+  const before = JSON.stringify(t.days);
+  const base = planner.dayBase(t, t.planning, d2);
+  assert.equal(base.hardIssues.length, 0, base.hardIssues.join());
+  assert.ok(base.issues.some((x) => x.includes("06:10을 그대로") && x.includes("06:40")), base.issues.join());
+  assert.equal(base.anchors.some((a) => a.id.startsWith("out-camel")), false);
+  assert.doesNotThrow(() => ai.buildPlanRequest(t));
+  // The day in the new city opens after landing, and nothing already there moves.
+  assert.equal(base.start, 15 * 60 + 25);
+  assert.equal(JSON.stringify(t.days), before);
+  // Deleting the old line brings the checkout back at the new time.
+  t.days[1].items = [];
+  assert.equal(planner.dayBase(t, t.planning, d2).anchors.find((a) => a.id.startsWith("out-camel")).time, "06:40");
 });

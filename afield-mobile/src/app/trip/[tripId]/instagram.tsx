@@ -1,3 +1,4 @@
+import { Tick } from "../../../tick";
 import { ImportGuide } from "../../../importGuide";
 import React, { useRef, useState } from "react";
 import {
@@ -227,12 +228,10 @@ export default function InstagramImport() {
               }
               style={{ flexDirection: "row", gap: 12, minHeight: 44 }}
             >
-              <Text style={{ fontSize: 20, color: ui.accent }}>
-                {selected.has(p.id) ? "☑" : "□"}
-              </Text>
+              <Tick on={selected.has(p.id)} />
               <View style={{ flex: 1 }}>
                 <Text style={s.title}>{p.name}</Text>
-                <Text style={{ fontSize: 13, color: ui.muted, marginTop: 6 }}>
+                <Text style={{ fontSize: 16, color: ui.muted, marginTop: 6 }}>
                   {duplicate
                     ? "이미 이 여행에 가져온 게시물"
                     : p.username
@@ -245,7 +244,7 @@ export default function InstagramImport() {
               <Text
                 numberOfLines={4}
                 style={{
-                  fontSize: 14,
+                  fontSize: 16,
                   lineHeight: 22,
                   color: ui.muted,
                   marginVertical: 8,

@@ -53,7 +53,7 @@ export function RouteTime({
   if (needsMap)
     return (
       <View style={{ gap: 4 }}>
-        <Text style={{ fontSize: 14, lineHeight: 21, color: ui.blue }}>
+        <Text style={{ fontSize: 16, lineHeight: 22, color: ui.blue }}>
           대중교통 소요시간 미확인
         </Text>
         <Pressable
@@ -69,7 +69,7 @@ export function RouteTime({
           }
           style={{ minHeight: 44, justifyContent: "center" }}
         >
-          <Text style={{ fontSize: 14, fontWeight: "600", color: ui.blue }}>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue }}>
             Google Maps에서 전철·버스 확인 ↗
           </Text>
         </Pressable>
@@ -84,7 +84,7 @@ export function RouteTime({
             {modeLabels[mode]} · {formatSeconds(fact.durationSeconds)} ·{" "}
             {(fact.distanceMeters / 1000).toFixed(2)}km
           </Text>
-          <Text style={{ fontSize: 13, lineHeight: 20, color: ui.muted }}>
+          <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
             Google Maps · 조회 시점 기준 ·{" "}
             {new Date(fact.retrievedAt).toLocaleTimeString("ko-KR", {
               hour: "2-digit",
@@ -99,7 +99,7 @@ export function RouteTime({
           onPress={() => setRetry((v) => v + 1)}
           style={{ minHeight: 44, justifyContent: "center" }}
         >
-          <Text style={{ fontSize: 14, color: ui.blue, fontWeight: "600" }}>
+          <Text style={{ fontSize: 16, color: ui.blue, fontWeight: "600" }}>
             {busy
               ? `${modeLabels[mode]} 시간 불러오는 중…`
               : `${modeLabels[mode]} 시간 다시 불러오기`}
@@ -109,7 +109,7 @@ export function RouteTime({
       {!!error && (
         <Text
           accessibilityRole="alert"
-          style={{ fontSize: 13, lineHeight: 20, color: ui.muted }}
+          style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}
         >
           {error}
         </Text>

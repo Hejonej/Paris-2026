@@ -3,11 +3,16 @@ import { View, Text, Pressable, Linking, Image, ScrollView, ActivityIndicator } 
 import { useRouter } from "expo-router";
 import { Action, Field } from "./ui";
 import { ui } from "./theme";
-import { useInbox } from "./inboxStore";
+import { useInbox, useOptionalInbox } from "./inboxStore";
 import { useTrips } from "./store";
 import { Chip } from "./inboxUI";
 import { platformLabel } from "./capture";
-import { shoppingList, sortShopping, MAX_SHOPPING_PHOTOS } from "./shopping";
+import { shoppingList, sortShopping, placeShopping, MAX_SHOPPING_PHOTOS } from "./shopping";
+import { Ionicons } from "@expo/vector-icons";
+import { tripPlaces } from "./data";
+import { groupShopping, shopKind, SHOP_KINDS } from "./shoppingGroups";
+import type { ShopKind } from "./shoppingGroups";
+import { localToday } from "./planner";
 import type { ShoppingItem, ShoppingInput, ProductDraft } from "./shopping";
 import { pickPhotos, uploadImages } from "./captureMedia";
 import { requestProductExtraction, MAX_PRODUCT_IMAGES } from "./productExtraction";
@@ -73,7 +78,7 @@ export function PhotoStrip({
           onPress={onAdd}
           style={{ width: size, height: size, borderRadius: 6, borderWidth: 1, borderColor: ui.line, borderStyle: "dashed", alignItems: "center", justifyContent: "center" }}
         >
-          <Text style={{ fontSize: 13, color: ui.muted }}>＋ 사진</Text>
+          <Text style={{ fontSize: 16, color: ui.muted }}>＋ 사진</Text>
         </Pressable>
       )}
     </ScrollView>
@@ -112,15 +117,15 @@ export function ProductReview({
             style={{ flexDirection: "row", gap: 10, paddingVertical: 8, alignItems: "flex-start" }}
           >
             <View style={{ width: 20, height: 20, marginTop: 1, borderRadius: 4, borderWidth: 1.5, borderColor: on ? ui.ink : ui.muted, backgroundColor: on ? ui.ink : "transparent", alignItems: "center", justifyContent: "center" }}>
-              {on && <Text style={{ color: ui.surface, fontSize: 13, fontWeight: "700" }}>✓</Text>}
+              {on && <Text style={{ color: ui.surface, fontSize: 16, fontWeight: "700" }}>✓</Text>}
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 15, color: ui.ink }}>
+              <Text style={{ fontSize: 16, color: ui.ink }}>
                 {d.name}
                 {d.brand ? <Text style={{ color: ui.muted }}>{`  ${d.brand}`}</Text> : null}
               </Text>
-              {!!d.where && <Text style={{ fontSize: 13, color: ui.muted, marginTop: 2 }}>{d.where}</Text>}
-              {!!d.note && <Text numberOfLines={3} style={{ fontSize: 13, color: ui.ink, marginTop: 2, lineHeight: 19 }}>{d.note}</Text>}
+              {!!d.where && <Text style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>{d.where}</Text>}
+              {!!d.note && <Text numberOfLines={3} style={{ fontSize: 16, color: ui.ink, marginTop: 2, lineHeight: 22 }}>{d.note}</Text>}
             </View>
             {!!photo && <Image source={{ uri: photo }} style={{ width: 44, height: 44, borderRadius: 6, backgroundColor: ui.line }} />}
           </Pressable>
@@ -155,27 +160,109 @@ export function BoughtBox({ item, onToggle }: { item: ShoppingItem; onToggle: ()
         justifyContent: "center",
       }}
     >
-      {on && <Text style={{ color: ui.surface, fontSize: 13, fontWeight: "700" }}>✓</Text>}
+      {on && <Text style={{ color: ui.surface, fontSize: 16, fontWeight: "700" }}>✓</Text>}
     </Pressable>
   );
 }
 
 // One dense row: ○ name · brand / where · trip · source / memo.
+// The saved place that sells this item, in its trip (or any trip when the item has none).
+function usePlaceLink(item: ShoppingItem) {
+  const router = useRouter();
+  const { trips } = useTrips();
+  const name = item.place || item.where;
+  if (!name) return null;
+  const k = name.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  if (k.length < 2) return null;
+  for (const t of trips.filter((t) => !t.deletedAt && (!item.tripId || t.id === item.tripId))) {
+    const p = tripPlaces(t).find((x) => x.name.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") === k);
+    if (p)
+      return {
+        name: p.name,
+        open: () => router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId: t.id, placeId: p.id } }),
+      };
+  }
+  return item.place ? { name: item.place, open: undefined } : null;
+}
+
+// 장소 화면 '여기서 살 것': items linked to this place; ticking here ticks the shopping list too.
+export function PlaceShopping({ placeName, tripId }: { placeName: string; tripId: string }) {
+  const maybe = useOptionalInbox();
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  if (!maybe) return null;
+  const inbox = maybe;
+  const items = placeShopping(shoppingList(inbox.state), placeName, tripId);
+  const { toBuy, bought } = sortShopping(items);
+  if (!items.length && !open)
+    return (
+      <Pressable accessibilityRole="button" onPress={() => setOpen(true)} style={{ minHeight: 44, justifyContent: "center" }}>
+        <Text style={{ fontSize: 16, fontWeight: "600", color: ui.muted }}>＋ 여기서 살 것 추가</Text>
+      </Pressable>
+    );
+  return (
+    <View>
+      {[...toBuy, ...bought].map((x) => (
+        <View key={x.id} style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 9 }}>
+          <View style={{ paddingTop: 1 }}>
+            <BoughtBox item={x} onToggle={() => inbox.setBought(x.id, !x.boughtAt)} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 17, color: x.boughtAt ? ui.muted : ui.ink, textDecorationLine: x.boughtAt ? "line-through" : "none" }}>
+              {[x.brand, x.name].filter(Boolean).join(" ")}
+            </Text>
+            {!!x.note && !x.boughtAt && (
+              <Text numberOfLines={2} style={{ fontSize: 15, color: ui.muted, marginTop: 2, lineHeight: 21 }}>{x.note}</Text>
+            )}
+          </View>
+        </View>
+      ))}
+      <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+        <View style={{ flex: 1 }}>
+          <Field
+            accessibilityLabel="여기서 살 것 추가"
+            placeholder="여기서 살 것 · 예: 티 틴 세트"
+            value={text}
+            onChangeText={setText}
+            maxLength={90}
+            style={{ marginBottom: 0, minHeight: 44 }}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          disabled={!text.trim()}
+          onPress={() => {
+            const r = inbox.addShopping({ name: text, where: placeName, place: placeName, tripId });
+            if (r.ok) setText("");
+          }}
+          style={{ minHeight: 44, paddingHorizontal: 16, justifyContent: "center", borderRadius: 10, backgroundColor: ui.ink, opacity: text.trim() ? 1 : 0.3 }}
+        >
+          <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>추가</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export function ShoppingRow({
   item,
   tripName,
   expanded,
   onToggle,
   onPress,
+  hidePlace,
 }: {
   item: ShoppingItem;
   tripName?: string;
+  hidePlace?: boolean;
   expanded?: boolean;
   onToggle: () => void;
   onPress?: () => void;
 }) {
   const done = !!item.boughtAt;
-  const meta = [item.where, tripName, item.sourceUrl ? platformLabel(item.platform) : ""].filter(Boolean).join(" · ");
+  const link = usePlaceLink(item);
+  const placeLink = hidePlace ? null : link;
+  const meta = [link ? "" : item.where, tripName, item.sourceUrl ? platformLabel(item.platform) : ""].filter(Boolean).join(" · ");
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 10 }}>
       <View style={{ paddingTop: 1 }}>
@@ -190,7 +277,7 @@ export function ShoppingRow({
       >
         <Text
           style={{
-            fontSize: 15,
+            fontSize: 16,
             color: done ? ui.muted : ui.ink,
             textDecorationLine: done ? "line-through" : "none",
           }}
@@ -198,9 +285,21 @@ export function ShoppingRow({
           {item.name}
           {item.brand ? <Text style={{ color: ui.muted }}>{`  ${item.brand}`}</Text> : null}
         </Text>
-        {!!meta && <Text style={{ fontSize: 13, color: ui.muted, marginTop: 2 }}>{meta}</Text>}
+        {!!placeLink && (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`${placeLink.name} 장소 보기`}
+            onPress={placeLink.open}
+            hitSlop={6}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", marginTop: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: ui.lemon }}
+          >
+            <Ionicons name="location-outline" size={15} color={ui.ink} />
+            <Text style={{ fontSize: 15, fontWeight: "600", color: ui.ink }}>{placeLink.name}</Text>
+          </Pressable>
+        )}
+        {!!meta && <Text style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>{meta}</Text>}
         {!!item.note && !expanded && (
-          <Text numberOfLines={2} style={{ fontSize: 13, color: done ? ui.muted : ui.ink, marginTop: 3, lineHeight: 19 }}>
+          <Text numberOfLines={2} style={{ fontSize: 16, color: done ? ui.muted : ui.ink, marginTop: 3, lineHeight: 22 }}>
             {item.note}
           </Text>
         )}
@@ -254,7 +353,7 @@ function ShoppingForm({
         onAdd={addPhotos}
         onRemove={(uri) => set({ photos: (v.photos || []).filter((p) => p !== uri) })}
       />
-      {!!photoError && <Text style={{ fontSize: 13, color: ui.danger, marginBottom: 6 }}>{photoError}</Text>}
+      {!!photoError && <Text style={{ fontSize: 16, color: ui.danger, marginBottom: 6 }}>{photoError}</Text>}
       <Field accessibilityLabel="상품 이름" placeholder="상품 이름 · 예: 핸드크림" value={v.name} onChangeText={(name) => set({ name })} maxLength={90} style={small} />
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1 }}>
@@ -264,7 +363,7 @@ function ShoppingForm({
           <Field accessibilityLabel="파는 곳" placeholder="파는 곳 · 매장, 도시" value={v.where} onChangeText={(where) => set({ where })} maxLength={80} style={small} />
         </View>
       </View>
-      <Field accessibilityLabel="메모" placeholder="메모 (가격, 색상, 선물용 등)" value={v.note} onChangeText={(note) => set({ note })} maxLength={500} multiline style={small} />
+      <Field accessibilityLabel="메모" placeholder="메모 (가격, 색상, 선물용 등)" value={v.note} onChangeText={(note) => set({ note })} maxLength={1000} multiline style={small} />
       {live.length > 0 && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 4 }}>
           <Chip label="여행 미정" selected={!v.tripId} onPress={() => set({ tripId: "" })} />
@@ -296,6 +395,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
   const [open, setOpen] = useState("");
   const [message, setMessage] = useState("");
   const [showBought, setShowBought] = useState(true);
+  const [kind, setKind] = useState<ShopKind | "">("");
   const [busy, setBusy] = useState("");
   const [scan, setScan] = useState<{ media: CaptureMedia[]; drafts: ProductDraft[] } | null>(null);
   const [prefill, setPrefill] = useState<string[]>([]);
@@ -325,19 +425,28 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
     }
   }
   const all = shoppingList(inbox.state);
-  const shown = all.filter((s) => (filter === "all" ? true : filter === "none" ? !s.tripId : s.tripId === filter));
+  const inTrip = all.filter((s) => (filter === "all" ? true : filter === "none" ? !s.tripId : s.tripId === filter));
+  const kinds = SHOP_KINDS.filter((k) => inTrip.some((s) => !s.boughtAt && shopKind(s) === k.id));
+  const shown = inTrip.filter((s) => !kind || shopKind(s) === kind);
   const { toBuy, bought } = sortShopping(shown);
+  const sections = groupShopping(
+    toBuy,
+    live,
+    localToday(),
+    live.flatMap((t) => tripPlaces(t).map((p) => p.name)),
+  );
   const tripName = (id?: string) => (id ? live.find((t) => t.id === id)?.name : undefined);
   const tripsWithItems = live.filter((t) => all.some((s) => s.tripId === t.id) || t.id === initialFilter);
   const defaultTrip = filter !== "all" && filter !== "none" ? filter : "";
 
-  const row = (s: ShoppingItem) => {
+  const row = (s: ShoppingItem, grouped = false) => {
     const expanded = open === s.id;
     return (
       <View key={s.id} style={{ borderBottomWidth: 1, borderBottomColor: ui.line }}>
         <ShoppingRow
           item={s}
           tripName={filter === "all" ? tripName(s.tripId) : undefined}
+          hidePlace={grouped}
           expanded={expanded}
           onToggle={() => setMessage(inbox.setBought(s.id, !s.boughtAt).message)}
           onPress={() => setOpen(expanded ? "" : s.id)}
@@ -360,7 +469,15 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
                 <Action
                   title="게시물 보기"
                   tone="link"
-                  onPress={() => router.push({ pathname: "/inbox/[itemId]", params: { itemId: s.sourceItemId! } })}
+                  onPress={() => {
+                    const from = inbox.state.items.find((i) => i.id === s.sourceItemId);
+                    if (from?.tripPost)
+                      router.push({
+                        pathname: "/trip/[tripId]/inspiration/[postId]",
+                        params: { tripId: from.tripPost.tripId, postId: from.post.id },
+                      });
+                    else router.push({ pathname: "/inbox/[itemId]", params: { itemId: s.sourceItemId! } });
+                  }}
                 />
               )}
               {!!s.sourceUrl && <Action title="원본 열기" tone="link" onPress={() => Linking.openURL(s.sourceUrl)} />}
@@ -381,7 +498,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
 
   return (
     <>
-      <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 8, lineHeight: 19 }}>
+      <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 8, lineHeight: 22 }}>
         SNS에서 본 쇼핑템을 사진과 함께 모아 두고, 산 건 동그라미를 눌러 구매완료로 체크하세요.
       </Text>
       {(tripsWithItems.length > 0 || all.some((s) => !s.tripId)) && all.length > 0 && (
@@ -435,7 +552,7 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
       {!!busy && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8 }}>
           <ActivityIndicator />
-          <Text style={{ fontSize: 13, color: ui.muted }}>{busy}</Text>
+          <Text style={{ fontSize: 16, color: ui.muted }}>{busy}</Text>
         </View>
       )}
       {scan && (
@@ -450,24 +567,52 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
         />
       )}
       {!!message && (
-        <Text accessibilityLiveRegion="polite" style={{ fontSize: 14, color: ui.ink, marginTop: 8 }}>
+        <Text accessibilityLiveRegion="polite" style={{ fontSize: 16, color: ui.ink, marginTop: 8 }}>
           {message}
         </Text>
       )}
       {!all.length && (
-        <Text style={{ fontSize: 14, color: ui.muted, marginTop: 10, lineHeight: 21 }}>
+        <Text style={{ fontSize: 16, color: ui.muted, marginTop: 10, lineHeight: 22 }}>
           아직 쇼핑템이 없어요. 직접 추가하거나, 쇼핑템 추천 스크린샷을 올리면 상품을 찾아 드려요. 받은 공유 게시물에서 ‘쇼핑템으로’를 눌러도 여기 모여요.
         </Text>
       )}
       {!!shown.length && (
-        <Text style={{ fontSize: 14, fontWeight: "700", color: ui.ink, marginTop: 14 }}>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink, marginTop: 14 }}>
           살 것 · {toBuy.length}
         </Text>
       )}
       {!!shown.length && !toBuy.length && (
-        <Text style={{ fontSize: 13, color: ui.muted, marginTop: 4 }}>다 샀어요!</Text>
+        <Text style={{ fontSize: 16, color: ui.muted, marginTop: 4 }}>다 샀어요!</Text>
       )}
-      {toBuy.map(row)}
+      {kinds.length > 1 && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+          <Chip label="모든 종류" selected={!kind} onPress={() => setKind("")} />
+          {kinds.map((k) => (
+            <Chip key={k.id} label={k.label} selected={kind === k.id} onPress={() => setKind(kind === k.id ? "" : k.id)} />
+          ))}
+        </View>
+      )}
+      {sections.map((sec) => (
+        <View key={sec.id} style={{ marginTop: 14 }}>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: sec.id === "today" ? ui.lemonInk : ui.muted }}>{sec.title}</Text>
+          {sec.places.map((p) => (
+            <View
+              key={p.name + (p.date || "")}
+              style={{ marginTop: 8, paddingHorizontal: 14, paddingTop: p.name ? 10 : 2, borderRadius: 14, backgroundColor: sec.id === "today" ? ui.lemon : ui.surface }}
+            >
+              {!!p.name && (
+                <Text style={{ fontSize: 17, fontWeight: "700", color: ui.ink }}>
+                  {p.name}
+                  {p.date && sec.id !== "today" ? (
+                    <Text style={{ fontSize: 15, fontWeight: "500", color: ui.muted }}>{`  ${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8, 10))}`}</Text>
+                  ) : null}
+                </Text>
+              )}
+              {p.items.map((x) => row(x, true))}
+            </View>
+          ))}
+        </View>
+      ))}
       {bought.length > 0 && (
         <>
           <Pressable
@@ -476,11 +621,11 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
             onPress={() => setShowBought(!showBought)}
             style={{ minHeight: 40, justifyContent: "center", marginTop: 12 }}
           >
-            <Text style={{ fontSize: 14, fontWeight: "700", color: ui.muted }}>
+            <Text style={{ fontSize: 16, fontWeight: "700", color: ui.muted }}>
               구매완료 · {bought.length} {showBought ? "▾" : "▸"}
             </Text>
           </Pressable>
-          {showBought && bought.map(row)}
+          {showBought && bought.map((x) => row(x))}
         </>
       )}
     </>

@@ -5,6 +5,7 @@ export function routeValue(value: string | string[] | undefined): string {
 export function useTripParams() {
   const params = useLocalSearchParams<{
     writeRecord?: string | string[];
+    tab?: string | string[];
     manualEdited?: string | string[];
     addToDay?: string | string[];
     returnTo?: string | string[];
@@ -22,6 +23,7 @@ export function useTripParams() {
     setup?: string | string[];
     focus?: string | string[];
     review?: string | string[];
+    notice?: string | string[];
   }>();
   // A tab opened from the tab bar does not receive the parent [tripId] segment as a local param,
   // so screens inside (tabs) would see an empty tripId ("여행을 찾을 수 없어요"). Fall back to the
@@ -29,6 +31,7 @@ export function useTripParams() {
   const global = useGlobalSearchParams<{ tripId?: string | string[] }>();
   return {
     writeRecord: routeValue(params.writeRecord),
+    tab: routeValue(params.tab),
     manualEdited: routeValue(params.manualEdited),
     addToDay: routeValue(params.addToDay),
     returnTo: routeValue(params.returnTo),
@@ -46,5 +49,6 @@ export function useTripParams() {
     setup: routeValue(params.setup),
     focus: routeValue(params.focus),
     review: routeValue(params.review),
+    notice: routeValue(params.notice),
   };
 }

@@ -6,8 +6,11 @@ const vm = require("node:vm");
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 global.IS_REACT_ACT_ENVIRONMENT = true;
-function moduleFor(path, storage) {
+// One copy of each file per top-level load, so files that import each other don't load forever.
+function moduleFor(path, storage, loaded = new Map()) {
+  if (loaded.has(path)) return loaded.get(path).exports;
   const module = { exports: {} };
+  loaded.set(path, module);
   const source = ts.transpileModule(fs.readFileSync(path, "utf8"), {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -18,44 +21,44 @@ function moduleFor(path, storage) {
   }).outputText;
   const resolver = (name) =>
     ["./routeChecks", "./routeFacts", "./visitTiming"].includes(name)
-      ? moduleFor("src/" + name.slice(2) + ".ts", storage)
+      ? moduleFor("src/" + name.slice(2) + ".ts", storage, loaded)
       : name === "@react-native-async-storage/async-storage"
         ? storage
         : name === "./placeText"
-          ? moduleFor("src/placeText.ts", storage)
+          ? moduleFor("src/placeText.ts", storage, loaded)
           : name === "./replanning"
-            ? moduleFor("src/replanning.ts", storage)
+            ? moduleFor("src/replanning.ts", storage, loaded)
             : name === "./duration"
-              ? moduleFor("src/duration.ts", storage)
+              ? moduleFor("src/duration.ts", storage, loaded)
               : name === "./visits"
-                ? moduleFor("src/visits.ts", storage)
+                ? moduleFor("src/visits.ts", storage, loaded)
                 : name === "./manualEditing"
-                  ? moduleFor("src/manualEditing.ts", storage)
+                  ? moduleFor("src/manualEditing.ts", storage, loaded)
                   : name === "./journal"
-                    ? moduleFor("src/journal.ts", storage)
+                    ? moduleFor("src/journal.ts", storage, loaded)
                     : name === "./planner"
-                      ? moduleFor("src/planner.ts", storage)
+                      ? moduleFor("src/planner.ts", storage, loaded)
                       : name === "./data"
-                        ? moduleFor("src/data.ts", storage)
+                        ? moduleFor("src/data.ts", storage, loaded)
                         : name === "./activities"
-                          ? moduleFor("src/activities.ts", storage)
+                          ? moduleFor("src/activities.ts", storage, loaded)
                           : name === "./instagram"
-                            ? moduleFor("src/instagram.ts", storage)
+                            ? moduleFor("src/instagram.ts", storage, loaded)
                             : name === "./capture"
-                              ? moduleFor("src/capture.ts", storage)
+                              ? moduleFor("src/capture.ts", storage, loaded)
                             : name === "./backup"
-                              ? moduleFor("src/backup.ts", storage)
+                              ? moduleFor("src/backup.ts", storage, loaded)
                             : name === "./inbox"
-                              ? moduleFor("src/inbox.ts", storage)
+                              ? moduleFor("src/inbox.ts", storage, loaded)
                             : name === "./routing"
-                              ? moduleFor("src/routing.ts", storage)
+                              ? moduleFor("src/routing.ts", storage, loaded)
                               : name === "./tripEditing"
-                                ? moduleFor("src/tripEditing.ts", storage)
+                                ? moduleFor("src/tripEditing.ts", storage, loaded)
                                 : name === "./planning"
-                                  ? moduleFor("src/planning.ts", storage)
+                                  ? moduleFor("src/planning.ts", storage, loaded)
                                   : /^\.\/[A-Za-z]+$/.test(name) &&
                                       fs.existsSync("src/" + name.slice(2) + ".ts")
-                                    ? moduleFor("src/" + name.slice(2) + ".ts", storage)
+                                    ? moduleFor("src/" + name.slice(2) + ".ts", storage, loaded)
                                     : require(name);
   vm.runInNewContext(source, {
     exports: module.exports,
@@ -478,7 +481,7 @@ test("planning conditions and unapplied draft survive restart, then apply exactl
     rows: [
       {
         id: "row1",
-        date: "2026-11-14",
+        date: "2026-11-15", // mid-trip planning starts tomorrow
         time: "10:00",
         duration: 60,
         kind: "place",
@@ -507,7 +510,7 @@ test("planning conditions and unapplied draft survive restart, then apply exactl
   );
   assert.equal(restored.current.trips[0].days[0].items[0].must, true);
   assert.equal(
-    restored.current.trips[0].days[2].items.some((e) => e.placeId === id),
+    restored.current.trips[0].days[3].items.some((e) => e.placeId === id),
     true,
   );
   assert.equal(restored.current.applyDraft("paris", ["row1"]).ok, false);

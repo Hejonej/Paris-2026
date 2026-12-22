@@ -1,3 +1,4 @@
+import { Tick } from "./tick";
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
@@ -118,15 +119,15 @@ export function FlightImport({
               onPress={() => set({ on: !row.on })}
               style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}
             >
-              <Text style={{ fontSize: 18, color: row.on ? ui.ink : ui.muted }}>{row.on ? "☑" : "☐"}</Text>
+              <Tick on={row.on} />
               <View style={{ flex: 1 }}>
                 <Text style={{ color: ui.ink, fontSize: 16, fontWeight: "600" }}>{sum.title}</Text>
-                <Text style={{ color: ui.muted, fontSize: 14, marginTop: 2 }}>
+                <Text style={{ color: ui.muted, fontSize: 16, marginTop: 2 }}>
                   {[sum.airline, sum.detail].filter(Boolean).join(" · ")}
                 </Text>
               </View>
             </Pressable>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8, marginLeft: 28 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8, marginLeft: 36 }}>
               {(["arrival", "transfer", "departure"] as const).map((k) => (
                 <Pressable
                   key={k}
@@ -142,7 +143,7 @@ export function FlightImport({
                     backgroundColor: row.kind === k ? ui.ink : "transparent",
                   }}
                 >
-                  <Text style={{ fontSize: 13, color: row.kind === k ? "#fff" : ui.muted }}>
+                  <Text style={{ fontSize: 16, color: row.kind === k ? "#fff" : ui.muted }}>
                     {KIND_LABEL[k]}
                   </Text>
                 </Pressable>

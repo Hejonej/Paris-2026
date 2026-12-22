@@ -26,7 +26,7 @@ export function platformLabel(p?: SourcePlatform): string {
   return platforms.find((x) => x.id === (p || "instagram"))?.label || "기타";
 }
 
-const placeKey = (s: string) =>
+export const placeKey = (s: string) =>
   s
     .normalize("NFKC")
     .toLocaleLowerCase()
@@ -60,8 +60,11 @@ export function postLink(post: InspirationPost): string {
 // long recording is spread evenly instead of only covering its start.
 export function frameTimes(
   durationMs: number,
-  { intervalMs = 1500, maxFrames = 24 }: { intervalMs?: number; maxFrames?: number } = {},
+  { intervalMs, maxFrames = 24 }: { intervalMs?: number; maxFrames?: number } = {},
 ): number[] {
+  // Swiping through a carousel shows each slide for about a second, so a short recording is sampled
+  // more densely (up to every 0.7s); a long one as before.
+  intervalMs ??= Math.min(1500, Math.max(700, durationMs / maxFrames || 0));
   if (!Number.isFinite(durationMs) || durationMs <= 0) return [0];
   const end = Math.max(0, durationMs - 200);
   const times: number[] = [];

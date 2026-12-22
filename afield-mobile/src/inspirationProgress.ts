@@ -40,10 +40,18 @@ export function reviewProgress(trip?: Trip) {
 }
 // The next post still to look at, after `currentId` in import order (wrapping around).
 export function nextPostToReview(trip: Trip | undefined, currentId?: string) {
+  return nextPostsToReview(trip, currentId, 1)[0];
+}
+export function nextPostsToReview(trip: Trip | undefined, currentId: string | undefined, count: number) {
   const posts = trip?.inspirations || [];
   const at = currentId ? posts.findIndex((p) => p.id === currentId) : -1;
   const order = [...posts.slice(at + 1), ...posts.slice(0, Math.max(0, at))];
-  return order.find((p) => !postSeen(trip, p.id));
+  const out: typeof posts = [];
+  for (const p of order) {
+    if (out.length >= count) break;
+    if (p.id !== currentId && !postSeen(trip, p.id)) out.push(p);
+  }
+  return out;
 }
 export function markPostReviewed(trips: Trip[], tripId: string, postId: string, how: "skipped" | "saved" | undefined) {
   const trip = trips.find((t) => t.id === tripId && !t.deletedAt);

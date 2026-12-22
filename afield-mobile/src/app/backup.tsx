@@ -1,3 +1,4 @@
+import { sharedItems } from "../inbox";
 import React, { useState } from "react";
 import { Text, View, ActivityIndicator } from "react-native";
 import { Page, Action } from "../ui";
@@ -66,20 +67,20 @@ export default function BackupScreen() {
   }
   return (
     <Page>
-      <Text style={{ fontSize: 14, color: ui.ink, lineHeight: 21 }}>
+      <Text style={{ fontSize: 16, color: ui.ink, lineHeight: 22 }}>
         새 버전의 Afield(게시본, 설치형 앱)는 저장 공간이 따로라서 지금 데이터가 자동으로 보이지 않아요. 여기서
         내보낸 파일을 새 버전에서 가져오면 돼요.
       </Text>
-      <Text style={{ fontSize: 13, color: ui.muted, marginTop: 8 }}>
-        이 기기: 여행 {all.length}개 · 저장한 게시물 {posts}개 · 장소 {places}곳 · 받은 공유 {inbox.state.items.length}개 · 내
+      <Text style={{ fontSize: 16, color: ui.muted, marginTop: 8 }}>
+        이 기기: 여행 {all.length}개 · 저장한 게시물 {posts}개 · 장소 {places}곳 · 받은 공유 {sharedItems(inbox.state).length}개 · 내
         보관함 {inbox.state.library.length}곳
       </Text>
       <Action title="백업 내보내기" tone="primary" disabled={!!busy} onPress={exportNow} />
-      <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 8 }}>
+      <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 8 }}>
         ‘파일에 저장’이나 에어드롭으로 보관하세요. 내보내기는 기존 데이터를 바꾸지 않아요.
       </Text>
       <Action title="백업 가져오기" tone="secondary" disabled={!!busy} onPress={importNow} />
-      <Text style={{ fontSize: 13, color: ui.muted }}>
+      <Text style={{ fontSize: 16, color: ui.muted }}>
         가져오기는 더하기만 해요. 이 기기에 이미 있는 여행은 지우거나 덮어쓰지 않고, 내용이 다르면 ‘(백업)’ 사본으로
         더해요.
       </Text>
@@ -90,7 +91,7 @@ export default function BackupScreen() {
         </View>
       )}
       {!!message && (
-        <Text accessibilityLiveRegion="polite" style={{ fontSize: 14, color: ui.ink, marginTop: 12, lineHeight: 21 }}>
+        <Text accessibilityLiveRegion="polite" style={{ fontSize: 16, color: ui.ink, marginTop: 12, lineHeight: 22 }}>
           {message}
         </Text>
       )}

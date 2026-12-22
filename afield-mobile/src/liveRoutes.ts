@@ -2,12 +2,13 @@ import { Platform } from "react-native";
 import Constants from "expo-constants";
 import type { TravelMode, Trip } from "./data";
 import { entryLocation } from "./routing";
-import { dayBase, planningModes, readyPlaces, localToday } from "./planner";
+import { dayBase, planningModes, planPlaces, localToday, PACE_VISITS } from "./planner";
 import { validRouteContext } from "./routeFacts";
 import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
 import type { RouteContext, RouteFact } from "./routeFacts";
 import { groupDays } from "./dayGroups";
+import { recommendedTimes } from "./recommended";
 import type { LatLng } from "./dayGroups";
 // Published app: the Claude Worker holds the Google key (worker-proposals/afield-claude-ai.js /routes).
 // Mac development server (`AFIELD_ENABLE_DEV_ROUTES=1 expo start`): its local bridge is used instead.
@@ -125,7 +126,7 @@ export async function planningRoutes(
     ),
   );
   const addresses = new Set(
-    readyPlaces(trip)
+    planPlaces(trip)
       .filter((p) => c.selectedIds.includes(p.id) && !used.has(p.id))
       .map((p) => p.query),
   );
@@ -166,7 +167,7 @@ export async function planningRoutes(
         country: trip.country || "",
         start: c.rangeStart || trip.start,
         end: c.rangeEnd || trip.end,
-        places: readyPlaces(trip)
+        places: planPlaces(trip)
           .filter((p) => c.selectedIds.includes(p.id) && !used.has(p.id))
           .map((p) => ({
             id: p.id,
@@ -207,12 +208,13 @@ function routeModes(trip: Trip) {
 }
 async function largePlanRoutes(trip: Trip, used: Set<string | undefined>, signal?: AbortSignal): Promise<RouteContext> {
   const c = trip.planning!;
-  const places = readyPlaces(trip)
+  const places = planPlaces(trip)
     .filter((p) => c.selectedIds.includes(p.id) && !used.has(p.id))
     .map((p) => ({
       id: p.id,
       query: p.query,
       must: c.mustIds.includes(p.id),
+      recommended: recommendedTimes(trip, p.id),
       city: placeCity(trip, p as { area?: string; address?: string }),
     }));
   const days = trip.days
@@ -228,7 +230,7 @@ async function largePlanRoutes(trip: Trip, used: Set<string | undefined>, signal
       const on = citiesOn(trip, d.date);
       return { date: d.date, city: on[on.length - 1]?.city || trip.city, base: b.origin?.query, addresses: [...new Set(addresses)].slice(0, 6) };
     });
-  const perDay = { relaxed: 4, balanced: 6, active: 8 }[c.pace] || 6;
+  const perDay = PACE_VISITS[c.pace] || PACE_VISITS.balanced;
   // Split into small requests (each fits the Worker's per-request limit):
   // 1. locate every address, 2. group places per day nearby, 3. travel times inside each day only.
   await locateAll([...places.map((p) => p.query), ...days.flatMap((d) => d.addresses)], signal);
@@ -271,6 +273,11 @@ async function locateAll(queries: string[], signal?: AbortSignal) {
     for (const [q, v] of Object.entries((r?.located || {}) as Record<string, LatLng>))
       if (Number.isFinite(v?.lat) && Number.isFinite(v?.lng)) located.set(q, { lat: v.lat, lng: v.lng });
   }
+}
+// Coordinates for a few addresses (e.g. the day's visited places on the footprints map).
+export async function locatePlaces(queries: string[], signal?: AbortSignal): Promise<Map<string, LatLng>> {
+  await locateAll(queries, signal);
+  return new Map(queries.filter((q) => located.has(q)).map((q) => [q, located.get(q)!] as [string, LatLng]));
 }
 const legCache = new Map<string, RouteFact>();
 export async function liveLeg(

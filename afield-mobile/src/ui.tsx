@@ -1,8 +1,10 @@
 import { imageSource } from "./images";
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import {
   ScrollView,
+  InputAccessoryView,
   Keyboard,
+  Platform,
   useWindowDimensions,
   Text,
   View,
@@ -18,13 +20,23 @@ export function Page({
   children,
   resetKey,
   stickyHeaderIndices,
+  scrollEnabled = true,
+  scrollRef,
+  offsetRef,
 }: {
   children: React.ReactNode;
   stickyHeaderIndices?: number[];
   resetKey?: string;
+  /** Off while a row is dragged or swiped. */
+  scrollEnabled?: boolean;
+  /** For screens that scroll the page themselves (drag auto-scroll). */
+  scrollRef?: React.MutableRefObject<ScrollView | null>;
+  offsetRef?: React.MutableRefObject<number>;
 }) {
-  const scroll = useRef<ScrollView>(null);
-  const offset = useRef(0);
+  const ownScroll = useRef<ScrollView>(null);
+  const ownOffset = useRef(0);
+  const scroll = scrollRef || ownScroll;
+  const offset = offsetRef || ownOffset;
   const { height: viewportHeight } = useWindowDimensions();
   const keyboardTop = useRef(viewportHeight);
   const search = useRef<{ anchor: SearchAnchor; height: number } | null>(null);
@@ -72,6 +84,7 @@ export function Page({
           offset.current = event.nativeEvent.contentOffset.y;
         }}
         scrollEventThrottle={16}
+        scrollEnabled={scrollEnabled}
         stickyHeaderIndices={stickyHeaderIndices}
         contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustKeyboardInsets
@@ -167,13 +180,38 @@ export function Photo({ uri, height = 160 }: { uri: string; height?: number }) {
     />
   );
 }
-export function Field(props: TextInputProps) {
+/**
+ * Text box. The keyboard can always be put away: one line has 완료 on the keyboard itself; a box
+ * with several lines (where return makes a new line) gets a 완료 bar above the iPhone keyboard.
+ */
+export function Field({ doneBar, ...props }: TextInputProps & { doneBar?: boolean }) {
+  const barId = `done-${useId()}`;
+  const bar =
+    Platform.OS === "ios" && (doneBar ?? (!!props.multiline && props.submitBehavior !== "blurAndSubmit"));
   return (
-    <TextInput
-      placeholderTextColor={ui.muted}
-      {...props}
-      style={[s.field, props.style]}
-    />
+    <>
+      <TextInput
+        placeholderTextColor={ui.muted}
+        returnKeyType={props.multiline ? undefined : "done"}
+        inputAccessoryViewID={bar ? barId : undefined}
+        {...props}
+        style={[s.field, props.style]}
+      />
+      {bar && (
+        <InputAccessoryView nativeID={barId} backgroundColor={ui.subtle}>
+          <View style={{ alignItems: "flex-end", borderTopWidth: 1, borderColor: ui.line }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="자판 닫기"
+              onPress={() => Keyboard.dismiss()}
+              style={{ minHeight: 44, paddingHorizontal: 20, justifyContent: "center" }}
+            >
+              <Text style={{ fontSize: 17, fontWeight: "600", color: ui.ink }}>완료</Text>
+            </Pressable>
+          </View>
+        </InputAccessoryView>
+      )}
+    </>
   );
 }
 export const s = StyleSheet.create({
@@ -184,10 +222,10 @@ export const s = StyleSheet.create({
     letterSpacing: -0.7,
     marginBottom: 12,
   },
-  p: { color: ui.muted, fontSize: 15, lineHeight: 23, marginBottom: 12 },
+  p: { color: ui.muted, fontSize: 16, lineHeight: 23, marginBottom: 12 },
   label: {
     color: ui.accent,
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: "600",
     letterSpacing: 0,
     marginBottom: 8,

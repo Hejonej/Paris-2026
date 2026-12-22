@@ -88,9 +88,15 @@ export function mergeInbox(current: InboxState, incoming: InboxState) {
       shopping.push(x);
       added++;
     }
+  const tips = [...(current.tips || [])];
+  for (const x of incoming.tips || [])
+    if (!tips.some((t) => t.id === x.id)) {
+      tips.push(x);
+      added++;
+    }
   items.sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1));
   return {
-    inbox: { ...current, items, library, ...(shopping.length ? { shopping } : {}) },
+    inbox: { ...current, items, library, ...(shopping.length ? { shopping } : {}), ...(tips.length ? { tips } : {}) },
     added,
   };
 }

@@ -1,4 +1,5 @@
 import { journeyStop } from "../../../../journey";
+import { whenLabel } from "../../../../timeOfDay";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import {
@@ -15,6 +16,8 @@ import { useTrips } from "../../../../store";
 import { places, tripPlaces } from "../../../../data";
 import { entryLocation, locationUrl } from "../../../../routing";
 import { ui } from "../../../../theme";
+import { PlaceSearch } from "../../../../placeSearch";
+import { searchCities } from "../../../../segments";
 export default function EntryPlace() {
   const { tripId, entryId, date } = useTripParams();
   const router = useRouter();
@@ -37,7 +40,7 @@ export default function EntryPlace() {
   );
   const [label, setLabel] = useState(location?.label || "");
   const [query, setQuery] = useState(location?.query || "");
-  const [description, setDescription] = useState(location?.description || "");
+  const [description, setDescription] = useState(entry?.note || location?.description || "");
   const [placeId, setPlaceId] = useState(location?.placeId);
   const [error, setError] = useState("");
   if (!entry)
@@ -67,7 +70,7 @@ export default function EntryPlace() {
     >
       <Page>
         <Label>
-          {entry.time} · {entry.must ? "MUST" : "내 일정"}
+          {whenLabel(trip, date, entry)} · {entry.must ? "꼭 갈 곳" : "내 일정"}
         </Label>
         <H>{entry.name}</H>
         <P>
@@ -89,10 +92,26 @@ export default function EntryPlace() {
             <Label>추천 시작점</Label>
             <Text style={s.title}>{stop.location?.label}</Text>
             <P>{stop.suggestion.reason}</P>
-            <Text style={{ fontSize: 13, lineHeight: 20, color: ui.muted }}>
+            <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
               추천 위치를 미리 채웠어요. 그대로 저장하거나 다른 시작점으로 바꿀
               수 있어요.
             </Text>
+          </View>
+        )}
+        {!!trip && (
+          <View style={{ marginBottom: 6 }}>
+            <Label>지도에서 검색</Label>
+            <PlaceSearch
+              city={trip.city}
+              country={trip.country}
+              choices={searchCities(trip)}
+              name={entry.name}
+              onSelect={(r) => {
+                setLabel(r.name);
+                setQuery(r.address);
+                setPlaceId(undefined);
+              }}
+            />
           </View>
         )}
         {!!available.length && (
@@ -134,7 +153,7 @@ export default function EntryPlace() {
           }}
           placeholder="예: 산책을 시작할 광장"
         />
-        <Label>주소 또는 Google Maps 검색어</Label>
+        <Label>주소</Label>
         <Field
           accessibilityLabel="지도 검색어"
           value={query}
@@ -145,10 +164,9 @@ export default function EntryPlace() {
           }}
           placeholder="장소 이름, 도로명, 도시를 구체적으로 입력"
         />
-        <P>직접 입력한 위치는 지도에서 원하는 지점이 맞는지 확인해 주세요.</P>
         <Action
-          title="지도에서 위치 확인"
-          secondary
+          title="Google Maps에서 위치 보기 ↗"
+          tone="link"
           disabled={!query.trim()}
           onPress={() =>
             Linking.openURL(locationUrl({ label, query, description })).catch(

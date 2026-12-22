@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { cityName } from "./segments";
 import { View, Text, Linking, Pressable, Keyboard } from "react-native";
 import { ui } from "./theme";
 import {
@@ -19,6 +20,10 @@ export function PlaceSearch({
   name,
   onNameChange,
   onSelect,
+  live = false,
+  startCity,
+  onCity,
+  hint = "결과를 누르면 이름과 주소가 바로 채워져요.",
 }: {
   city: string;
   country?: string;
@@ -27,9 +32,19 @@ export function PlaceSearch({
   name: string;
   onNameChange?: (name: string) => void;
   onSelect: (place: GoogleMatch) => void;
+  // Search as the traveler types (short pause), instead of waiting for the button.
+  live?: boolean;
+  // Which of `choices` to search in first (e.g. the city the traveler is in today).
+  startCity?: string;
+  // The traveler tapped a city of `choices`.
+  onCity?: (city: string) => void;
+  // What happens when a result is tapped.
+  hint?: string;
 }) {
   const [query, setQuery] = useState(name);
-  const [picked, setPicked] = useState(0);
+  const [picked, setPicked] = useState(() =>
+    Math.max(0, choices?.findIndex((c) => !!startCity && c.city.toLowerCase() === startCity.toLowerCase()) ?? 0),
+  );
   const choice = choices && choices.length > 1 ? choices[Math.min(picked, choices.length - 1)] : undefined;
   const city = choice?.city ?? defaultCity;
   const country = choice ? choice.country || "" : defaultCountry;
@@ -57,6 +72,12 @@ export function PlaceSearch({
     },
     [],
   );
+  const typed = useRef(false);
+  useEffect(() => {
+    if (!live || !typed.current || query.trim().length < 2) return;
+    const t = setTimeout(() => void search(), 600);
+    return () => clearTimeout(t);
+  }, [query, city, live]);
   async function search() {
     const token = ++request.current;
     setBusy(true);
@@ -106,6 +127,7 @@ export function PlaceSearch({
               accessibilityLabel={`${c.city}에서 검색`}
               onPress={() => {
                 setPicked(i);
+                onCity?.(c.city);
                 setResults([]);
                 setMessage("");
               }}
@@ -118,7 +140,7 @@ export function PlaceSearch({
                 backgroundColor: city === c.city ? ui.ink : "transparent",
               }}
             >
-              <Text style={{ fontSize: 13, color: city === c.city ? "#fff" : ui.muted }}>{c.city}</Text>
+              <Text style={{ fontSize: 16, color: city === c.city ? "#fff" : ui.muted }}>{cityName(c.city)}</Text>
             </Pressable>
           ))}
         </View>
@@ -135,6 +157,7 @@ export function PlaceSearch({
           onChangeText={(v) => {
             request.current++;
             setBusy(false);
+            typed.current = true;
             setQuery(v);
             onNameChange?.(v);
             setResults([]);
@@ -178,23 +201,26 @@ export function PlaceSearch({
           </SearchDropdown>
         )}
       </View>
-      <Action
-        title={busy ? "주소 찾는 중…" : "이름으로 주소 검색"}
-        disabled={busy || !query.trim()}
-        onPress={search}
-      />
-      <P>
-        이름과 여행 도시만 검색 서비스에 보내요. 결과를 선택하면 이름과 주소가
-        자동으로 채워져요.
-      </P>
+      {live ? (
+        <P>{busy ? "찾는 중…" : "이름을 쓰면 바로 찾아요. 결과를 누르면 주소가 채워져요."}</P>
+      ) : (
+        <>
+          <Action
+            title={busy ? "주소 찾는 중…" : "이름으로 주소 검색"}
+            disabled={busy || !query.trim()}
+            onPress={search}
+          />
+          <P>{hint}</P>
+        </>
+      )}
       {!!message && (
         <Text accessibilityRole="alert" style={s.p}>
           {message}
         </Text>
       )}
       <Action
-        title="직접 확인: Google Maps 열기 ↗"
-        secondary
+        title="Google Maps에서 보기 ↗"
+        tone="link"
         onPress={() => {
           Linking.openURL(
             "https://www.google.com/maps/search/?api=1&query=" +
@@ -202,10 +228,6 @@ export function PlaceSearch({
           ).catch(() => setMessage("지도를 열지 못했어요."));
         }}
       />
-      <P>
-        외부 지도에서 본 장소는 자동으로 전달되지 않아요. 검색이 안 되면 Google
-        Maps의 주소를 복사해 아래 주소 칸에 붙여넣어 주세요.
-      </P>
     </View>
   );
 }

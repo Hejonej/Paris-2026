@@ -22,11 +22,21 @@ export type Entry = {
   tag?: ActivityTag;
   customTag?: string;
   location?: EntryLocation;
+  /** One-line description of a stop that has no address yet; with an address it lives in location.description. */
+  note?: string;
+  /** Part of the day the traveler set by hand (e.g. dinner was really 저녁); wins over the clock. */
+  part?: string;
+  /** The meal slot (아침 · 점심 · 저녁) this stop fills. */
+  meal?: string;
 };
 export type Day = {
   date: string;
   items: Entry[];
   travelModes?: Record<string, TravelMode>;
+  /** Meal slots were set by hand on this day (otherwise they are guessed from the plan). */
+  mealsSet?: boolean;
+  /** Meal slots skipped on this day, e.g. no breakfast. */
+  skipMeals?: string[];
 };
 export type JournalEntry = {
   id: string;
@@ -154,6 +164,8 @@ export type ImportedPlace = Place & {
   sourcePostIds: string[];
   address?: string;
   googlePlaceId?: string;
+  // The trip city the traveler chose while confirming; used when the address itself names none.
+  city?: string;
   matchStatus: "needs_confirmation" | "confirmed";
   // The user's own memo ("브런치는 주말만", "친구 추천"). Optional; older data has none.
   note?: string;

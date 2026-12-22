@@ -1,7 +1,10 @@
 import { placeText } from "../../../../placeText";
-import { searchCities } from "../../../../segments";
+import { cityName, searchCities } from "../../../../segments";
+import { multiCity, placeCity } from "../../../../tripCity";
+import { whenLabel } from "../../../../timeOfDay";
 import React, { useEffect, useState } from "react";
-import { Text, View, FlatList, Pressable, Linking } from "react-native";
+import { Text, View, FlatList, Pressable, Linking, ScrollView, StyleSheet } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Page, H, P, Label, Photo, Action, Field, s } from "../../../../ui";
 import { Sheet, StatusLine } from "../../../../sheet";
@@ -9,25 +12,37 @@ import { PlaceSearch } from "../../../../placeSearch";
 import { ActivityBadge } from "../../../../activityUI";
 import { inferActivity } from "../../../../activities";
 import { suggestedVisitTime } from "../../../../planning";
-import { navigationUrl } from "../../../../routing";
+import { navigationUrl, placePageUrl } from "../../../../routing";
 import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
 import { useTrips } from "../../../../store";
-import { setPendingUndo } from "../../../../candidateUndo";
+import { setPendingUndo, takePendingUndo } from "../../../../candidateUndo";
 import { RevisitButton } from "../../../../revisitUI";
 import { placeNoteFromPost } from "../../../../instagram";
+import { COMMON_TIMES, TimeFields } from "../../../../timeField";
 import { ui } from "../../../../theme";
-export default function Place() {
+import { PlaceShopping } from "../../../../shoppingUI";
+import { addressProgress, checkingPost, nextToConfirm } from "../../../../addressCheck";
+import { AddressBar, AddressRows } from "../../../../addressCheckUI";
+import type { GoogleMatch } from "../../../../matching";
+// Moving on to the post's next place swaps the place in the same screen: start it fresh.
+export default function PlaceScreen() {
+  const { placeId } = useTripParams();
+  return <Place key={placeId} />;
+}
+function Place() {
   const {
     tripId,
     placeId,
     date: initialDate,
     returnTo,
     addToDay,
+    postId: fromPost,
+    notice,
   } = useTripParams();
   const router = useRouter();
-  const { trips, saveCandidate, place, confirmPlace, setPlaceNote, removeCandidate } =
+  const { trips, saveCandidate, place, confirmPlace, setPlaceNote, removeCandidate, restoreCandidate, setVisit } =
     useTrips();
   const trip = trips.find((t) => t.id === tripId);
   const info = tripPlaces(trip).find((p) => p.id === placeId);
@@ -48,6 +63,14 @@ export default function Place() {
   const savedNote = info && "note" in info ? info.note || "" : "";
   const [note, setNote] = useState(savedNote);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // A tapped search result waits here until the traveler presses 이 주소로 확인; leaving drops it.
+  const [picked, setPicked] = useState<GoogleMatch>();
+  // The city chip the traveler tapped while searching.
+  const [cityPick, setCityPick] = useState("");
+  const [listOpen, setListOpen] = useState(false);
+  // Arrived here because the previous place was taken out: 되돌리기 sits in the notice.
+  const [undo] = useState(() => (notice ? takePendingUndo() : undefined));
   useEffect(() => {
     if (info) {
       setManualName(info.name);
@@ -83,6 +106,17 @@ export default function Place() {
     }
     return "";
   };
+  // The same city the lists sort it under, read from its address first (not the old default area).
+  const city = placeCity(trip, info) || (multiCity(trip) ? "" : info.area || trip.city);
+  const pickedCity = picked && multiCity(trip) ? placeCity(trip, { ...info, address: picked.address, ...(cityPick ? { city: cityPick } : {}) }) : "";
+  const postId = checkingPost(trip, placeId, fromPost);
+  const progress = addressProgress(trip, postId);
+  const nextPlace = nextToConfirm(trip, postId, placeId);
+  const openPlace = (id: string, notice = "") =>
+    router.replace({
+      pathname: "/trip/[tripId]/place/[placeId]",
+      params: { tripId, placeId: id, postId, returnTo, date: initialDate, ...(notice ? { notice } : {}) },
+    });
   function accept(details: {
     name: string;
     query: string;
@@ -91,8 +125,14 @@ export default function Place() {
   }) {
     // The memo first: if this turns out to be a place already saved, it travels with the merge.
     if (note.trim() !== savedNote) setPlaceNote(tripId, placeId, note);
-    const result = confirmPlace(tripId, placeId, details);
+    const result = confirmPlace(tripId, placeId, { ...details, ...(cityPick ? { city: cityPick } : {}) });
     setMessage(result.message);
+    // Several places in one post: go straight on to the next one still to check.
+    if (result.ok && !confirmed && nextPlace && addToDay !== "1")
+      return openPlace(
+        nextPlace.id,
+        result.mergedInto ? result.message : `‘${placeText(details.name)}’ 주소를 확인했어요`,
+      );
     if (result.ok && result.mergedInto) {
       router.replace({
         pathname: "/trip/[tripId]/place/[placeId]",
@@ -105,6 +145,7 @@ export default function Place() {
       setManualQuery(details.query);
       setAddressOpen(false);
       setShowSearch(false);
+      setPicked(undefined);
     }
   }
   const list = () =>
@@ -114,7 +155,7 @@ export default function Place() {
     });
   function add() {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(visitTime)) {
-      setMessage("시간은 09:30처럼 입력해 주세요.");
+      setMessage("방문 시간을 골라 주세요.");
       return;
     }
     const result = place(
@@ -133,29 +174,47 @@ export default function Place() {
       });
     }
   }
+  // Search inside the app first: picking a result fills the name and address, no trip out to
+  // Google Maps and back with a copied address. Typing an address stays as a fallback.
   const editor = (
     <View>
-      <P>
-        Google Maps에서 주소를 복사해 붙여넣어 주세요. 주소를 저장해도 일정에는
-        추가하지 않아요.
-      </P>
-      <Action
-        title="Google Maps에서 주소 확인 ↗"
-        tone="secondary"
-        onPress={() =>
-          Linking.openURL(
-            "https://www.google.com/maps/search/?api=1&query=" +
-              encodeURIComponent(`${manualName}, ${trip.city}`),
-          ).catch(() => setMessage("지도를 열지 못했어요."))
-        }
-      />
-      <Label>장소 이름</Label>
-      <Field
-        accessibilityLabel="확인할 장소 이름"
-        value={manualName}
-        onChangeText={setManualName}
-        maxLength={80}
-      />
+      {picked ? (
+        <View style={ps.picked}>
+          <Text style={{ fontSize: 16, color: ui.lemonInk }}>이곳이 맞나요?</Text>
+          <Text style={{ fontSize: 20, lineHeight: 27, fontWeight: "800", color: ui.ink, marginTop: 6 }}>{picked.name}</Text>
+          <Text selectable style={{ fontSize: 16, lineHeight: 23, color: ui.ink, marginTop: 4 }}>{picked.address}</Text>
+          {!!pickedCity && (
+            <Text style={{ fontSize: 16, lineHeight: 23, color: ui.lemonInk, marginTop: 4 }}>{cityName(pickedCity)}에 저장돼요</Text>
+          )}
+          <Action
+            title="지도에서 보기 ↗"
+            tone="link"
+            onPress={() =>
+              Linking.openURL(
+                placePageUrl(picked),
+              ).catch(() => setMessage("지도를 열지 못했어요."))
+            }
+          />
+          <Action title={confirmed ? "이 주소로 바꾸기" : "이 주소로 확인"} tone="primary" onPress={() => accept(picked)} />
+          <Action title="다른 곳 찾기" tone="secondary" onPress={() => setPicked(undefined)} />
+        </View>
+      ) : (
+        <PlaceSearch
+          city={trip.city}
+          country={trip.country}
+          choices={searchCities(trip)}
+          startCity={cityPick || city}
+          onCity={setCityPick}
+          name={manualName}
+          onNameChange={setManualName}
+          onSelect={(match) => {
+            setMessage("");
+            setShowSearch(false);
+            setPicked(match);
+          }}
+          hint={`결과를 누르고 ‘${confirmed ? "이 주소로 바꾸기" : "이 주소로 확인"}’을 눌러야 저장돼요.`}
+        />
+      )}
       <Label>메모·설명</Label>
       <Field
         accessibilityLabel="장소 메모"
@@ -166,16 +225,42 @@ export default function Place() {
         maxLength={1000}
         style={{ minHeight: 72, textAlignVertical: "top" }}
       />
-      <Label>주소 붙여넣기</Label>
-      <Field
-        accessibilityLabel="확인할 지도 검색어"
-        placeholder="확인한 주소 · 도시 포함"
-        value={manualQuery}
-        onChangeText={setManualQuery}
-        maxLength={300}
-        multiline
-        scrollEnabled={false}
-      />
+      {!picked && (
+        <Action
+          title={showSearch ? "직접 입력 닫기" : "검색에 없으면 주소 직접 입력"}
+          tone="link"
+          onPress={() => setShowSearch(!showSearch)}
+        />
+      )}
+      {showSearch && (
+        <>
+          <Label>장소 이름</Label>
+          <Field
+            accessibilityLabel="확인할 장소 이름"
+            value={manualName}
+            onChangeText={setManualName}
+            maxLength={80}
+          />
+          <Label>주소</Label>
+          <Field
+            accessibilityLabel="확인할 지도 검색어"
+            placeholder="주소 · 도시 포함"
+            value={manualQuery}
+            onChangeText={setManualQuery}
+            maxLength={300}
+            multiline
+            scrollEnabled={false}
+          />
+          <Action
+            title={confirmed ? "이 주소로 바꾸기" : "이 주소로 확인"}
+            tone="primary"
+            disabled={!manualName.trim() || !manualQuery.trim()}
+            onPress={() =>
+              accept({ name: manualName, query: manualQuery, address: manualQuery })
+            }
+          />
+        </>
+      )}
       {!!message && (
         <Text
           accessibilityRole="alert"
@@ -184,62 +269,153 @@ export default function Place() {
           {message}
         </Text>
       )}
-      <Action
-        title="이 주소로 가고 싶은 곳에 저장"
-        tone="primary"
-        disabled={!manualName.trim() || !manualQuery.trim()}
-        onPress={() =>
-          accept({ name: manualName, query: manualQuery, address: manualQuery })
-        }
-      />
-      <Action
-        title="다른 방법으로 주소 검색"
-        tone="link"
-        onPress={() => setShowSearch(!showSearch)}
-      />
-      {showSearch && (
-        <PlaceSearch
-          city={trip.city}
-          country={trip.country}
-          choices={searchCities(trip)}
-          name={manualName}
-          onSelect={accept}
-        />
-      )}
-      <P>
-        외부 지도에서 본 주소는 자동으로 전달되지 않아요. 같은 이름의 다른
-        지점이 아닌지 확인하세요.
-      </P>
     </View>
+  );
+  // Opened from a day of the schedule: this visit, so the screen leads with what you do there.
+  const hereDay = trip.days.find((d) => d.date === initialDate) || scheduled[0];
+  const hereEntry = hereDay?.items.find((e) => (e.placeId || e.location?.placeId) === placeId);
+  const meta = [
+    city ? cityName(city) : "도시 미정",
+    hereDay && hereEntry
+      ? `${dateLabel(hereDay.date)} ${whenLabel(trip, hereDay.date, hereEntry)}`
+      : scheduled.length
+        ? `일정 · ${scheduled.map((d) => dateLabel(d.date)).join(", ")}`
+        : confirmed
+          ? "일정에 없음"
+          : "주소 확인 필요",
+  ].filter(Boolean).join(" · ");
+  const directions = () =>
+    Linking.openURL(
+      navigationUrl({ label: info.name, query: info.query, description: info.description }),
+    ).catch(() => setMessage("경로를 열지 못했어요."));
+  const openAdd = () => {
+    setMessage("");
+    setAddOpen(true);
+  };
+  const save = () => {
+    const r = saveCandidate(tripId, placeId);
+    setMessage(r.message);
+    if (r.ok) setJustSaved(true);
+  };
+  const remove = () => {
+    const r = removeCandidate(tripId, placeId);
+    if (!r.ok || !r.removed) return setRemoveMessage(r.message);
+    setPendingUndo({ text: `‘${placeText(info.name)}’을 뺐어요`, removed: r.removed });
+    if (!confirmed && nextPlace) return openPlace(nextPlace.id, `‘${placeText(info.name)}’을 뺐어요`);
+    list();
+  };
+  const menu = (
+    [
+      hereEntry && hereDay && ["calendar-outline", "다른 날로 옮기기 · 시간 바꾸기", () =>
+        router.push({ pathname: "/trip/[tripId]/edit-itinerary", params: { tripId, date: hereDay.date, entryId: hereEntry.id } })],
+      hereEntry && hereDay && ["swap-horizontal-outline", "다른 장소로 바꾸기", () =>
+        router.push({ pathname: "/trip/[tripId]/entry/[entryId]", params: { tripId, date: hereDay.date, entryId: hereEntry.id } })],
+      confirmed && (hereEntry || !saved) && ["add-circle-outline", "일정에 추가", openAdd],
+      imported && confirmed && ["create-outline", "주소 수정", () => { setMessage(""); setPicked(undefined); setCityPick(""); setAddressOpen(true); }],
+      saved && ["remove-circle-outline", "가고 싶은 곳에서 빼기", remove],
+    ].filter(Boolean) as [React.ComponentProps<typeof Ionicons>["name"], string, () => void][]
   );
   return (
     <Page>
+      {progress.total > 1 && (!confirmed || !!fromPost) && (
+        <AddressBar
+          done={progress.done}
+          total={progress.total}
+          right={
+            <Pressable accessibilityRole="button" accessibilityLabel="이 게시물의 장소 목록 보기" hitSlop={8} onPress={() => setListOpen(true)}>
+              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink, textDecorationLine: "underline" }}>목록 보기</Text>
+            </Pressable>
+          }
+        />
+      )}
+      {!!notice && (
+        <View accessibilityRole="alert" style={ps.notice}>
+          <Ionicons name="checkmark-circle" size={20} color={ui.ink} />
+          <Text style={{ flex: 1, fontSize: 16, lineHeight: 22, color: ui.ink }}>{notice}</Text>
+          {!!undo?.removed && (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={() => {
+                const r = restoreCandidate(undo.removed!);
+                if (r.ok) openPlace(undo.removed!.placeId);
+                else setMessage(r.message);
+              }}
+            >
+              <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink, textDecorationLine: "underline" }}>되돌리기</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
       {!!info.image && <Photo uri={info.image} height={220} />}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 8,
-        }}
-      >
-        <Label>{info.area || trip.city}</Label>
-        <ActivityBadge value={inferActivity(info.name, info.category)} />
-      </View>
       <Text
-        style={{
-          fontSize: 27,
-          lineHeight: 35,
-          fontWeight: "700",
-          letterSpacing: -0.6,
-          color: ui.ink,
-          marginBottom: 16,
-        }}
+        style={{ fontSize: 27, lineHeight: 35, fontWeight: "800", letterSpacing: -0.6, color: ui.ink }}
       >
         {placeText(info.name)}
       </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6, marginBottom: 16, flexWrap: "wrap" }}>
+        <ActivityBadge value={inferActivity(info.name, info.category)} />
+        <Text style={{ fontSize: 16, color: ui.muted, flexShrink: 1 }}>{meta}</Text>
+      </View>
+      {(confirmed || !!hereEntry || !saved || menu.length > 1) && (
+        <View style={{ flexDirection: "row", gap: 10, marginBottom: menu.length === 1 ? 10 : 20 }}>
+          {confirmed && <Pressable accessibilityRole="button" accessibilityLabel={`${placeText(info.name)} 길찾기`} onPress={directions} style={[ps.big, { backgroundColor: ui.ink, borderColor: ui.ink }]}>
+            <Ionicons name="navigate" size={18} color="#fff" />
+            <Text style={[ps.bigText, { color: "#fff" }]}>길찾기</Text>
+          </Pressable>}
+          {hereEntry && hereDay ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${placeText(info.name)} ${hereEntry.visitedOn ? "완료 취소" : "완료"}`}
+              accessibilityState={{ checked: !!hereEntry.visitedOn }}
+              onPress={() => setVisit(tripId, hereDay.date, hereEntry.id, !hereEntry.visitedOn)}
+              style={[ps.big, { backgroundColor: ui.lemon, borderColor: ui.ink }]}
+            >
+              <Ionicons name={hereEntry.visitedOn ? "checkmark-circle" : "checkmark"} size={18} color={ui.ink} />
+              <Text style={ps.bigText}>{hereEntry.visitedOn ? "완료함" : "완료"}</Text>
+            </Pressable>
+          ) : !saved ? (
+            <Pressable accessibilityRole="button" onPress={save} style={[ps.big, { backgroundColor: ui.lemon, borderColor: ui.ink }]}>
+              <Ionicons name="bookmark-outline" size={18} color={ui.ink} />
+              <Text style={ps.bigText}>가고 싶은 곳에 저장</Text>
+            </Pressable>
+          ) : !confirmed ? null : (
+            <Pressable accessibilityRole="button" onPress={openAdd} style={[ps.big, { backgroundColor: ui.lemon, borderColor: ui.ink }]}>
+              <Ionicons name="add" size={18} color={ui.ink} />
+              <Text style={ps.bigText}>일정에 추가</Text>
+            </Pressable>
+          )}
+          {menu.length > 1 && <Pressable accessibilityRole="button" accessibilityLabel="더 보기" onPress={() => setMenuOpen(true)} style={[ps.big, { flex: 0, width: 52, paddingHorizontal: 0 }]}>
+            <Ionicons name="ellipsis-horizontal" size={20} color={ui.ink} />
+          </Pressable>}
+        </View>
+      )}
+      {/* One action only: show it as it is, nothing to hide behind ···. */}
+      {menu.length === 1 &&
+        menu.map(([icon, label, go]) => {
+          const color = label === "가고 싶은 곳에서 빼기" ? ui.danger : ui.ink;
+          return (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              accessibilityLabel={label === "가고 싶은 곳에서 빼기" ? `${placeText(info.name)} 가고 싶은 곳에서 빼기` : label}
+              onPress={go}
+              style={[ps.big, { flex: 0, alignSelf: "flex-start", minHeight: 44, paddingHorizontal: 14, marginBottom: 20 }]}
+            >
+              <Ionicons name={icon} size={18} color={color} />
+              <Text style={[ps.bigText, { color }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      {!!removeMessage && (
+        <Text accessibilityRole="alert" style={{ color: ui.danger, fontSize: 16, lineHeight: 22, marginBottom: 16 }}>
+          {removeMessage}
+        </Text>
+      )}
+      {justSaved && <Action title="가고 싶은 곳 보기 →" tone="link" onPress={list} />}
       {imported && confirmed && !addressOpen && (
-        <View style={{ marginTop: -8, marginBottom: 16 }}>
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>메모</Text>
           {noteOpen ? (
             <>
               <Field
@@ -281,15 +457,10 @@ export default function Place() {
                 setNoteOpen(true);
               }}
             >
-              <Text
-                selectable
-                style={{ fontSize: 15, lineHeight: 22, color: ui.ink }}
-              >
+              <Text selectable style={{ fontSize: 16, lineHeight: 24, color: ui.ink }}>
                 {savedNote}
               </Text>
-              <Text style={{ fontSize: 13, color: ui.blue, marginTop: 4 }}>
-                메모 수정
-              </Text>
+              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.muted, marginTop: 6 }}>메모 수정</Text>
             </Pressable>
           ) : (
             <Action
@@ -304,155 +475,81 @@ export default function Place() {
           )}
         </View>
       )}
-      {confirmed ? (
-        <View
-          style={{
-            paddingBottom: 20,
-            borderBottomWidth: 1,
-            borderColor: ui.line,
-          }}
-        >
-          <Label>주소</Label>
-          <Text
-            selectable
-            style={{ fontSize: 15, lineHeight: 24, color: ui.ink }}
-          >
+      {!confirmed && (
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>주소 확인</Text>
+          {editor}
+          {!!nextPlace && (
+            <Action title="나중에 하고 다음 장소 보기 ›" tone="link" onPress={() => {
+              // A memo typed here is kept even though the address is left for later.
+              if (note.trim() !== (savedNote || suggestedNote()).trim()) setPlaceNote(tripId, placeId, note);
+              openPlace(nextPlace.id);
+            }} />
+          )}
+        </View>
+      )}
+      {!addressOpen && (
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>여기서 살 것</Text>
+          <PlaceShopping placeName={info.name} tripId={tripId} />
+        </View>
+      )}
+      {confirmed && (
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>정보</Text>
+          <Text selectable style={{ fontSize: 16, lineHeight: 24, color: ui.ink }}>
             {info.query}
           </Text>
           <StatusLine label="주소 확인됨" verified />
-          <View style={{ flexDirection: "row", gap: 20 }}>
-            <Action
-              title="경로 찾기 ↗"
-              tone="link"
-              onPress={() =>
-                Linking.openURL(
-                  navigationUrl({
-                    label: info.name,
-                    query: info.query,
-                    description: info.description,
-                  }),
-                ).catch(() => setMessage("경로를 열지 못했어요."))
-              }
-            />
-            {imported && (
-              <Action
-                title="주소 수정"
-                tone="link"
-                onPress={() => {
-                  setMessage("");
-                  setAddressOpen(true);
-                }}
-              />
-            )}
-          </View>
-        </View>
-      ) : (
-        <View
-          style={{
-            paddingBottom: 20,
-            borderBottomWidth: 1,
-            borderColor: ui.line,
-          }}
-        >
-          <StatusLine label="저장됨 · 주소 확인 필요" />
-          <Text style={[s.title, { marginVertical: 16 }]}>
-            주소를 확인해 저장하세요
-          </Text>
-          {editor}
-        </View>
-      )}
-      {!!info.description && !imported && (
-        <View style={{ paddingVertical: 20 }}>
-          <P>{info.description}</P>
-          {!!info.image && <Label>사진은 분위기 참고용이에요.</Label>}
-        </View>
-      )}
-      <View
-        style={{
-          paddingVertical: 20,
-          borderBottomWidth: 1,
-          borderColor: ui.line,
-        }}
-      >
-        <Text style={s.title}>여행에 모아두기</Text>
-        <StatusLine
-          label={saved ? "가고 싶은 곳에 저장됨" : "아직 저장하지 않은 장소"}
-          verified={saved}
-        />
-        {!saved && (
-          <Action
-            title="가고 싶은 곳에 저장"
-            tone="primary"
-            onPress={() => {
-              const r = saveCandidate(tripId, placeId);
-              setMessage(r.message);
-              if (r.ok) setJustSaved(true);
-            }}
-          />
-        )}
-        {justSaved && (
-          <Action title="가고 싶은 곳 보기 →" tone="link" onPress={list} />
-        )}
-        <Text
-          style={{
-            fontSize: 13,
-            lineHeight: 20,
-            color: ui.muted,
-            marginTop: 8,
-          }}
-        >
-          저장은 여행 목록에 보관하는 동작이에요. 방문 날짜는 아직 정하지 않아도
-          돼요.
-        </Text>
-      </View>
-      {confirmed && (
-        <View style={{ paddingVertical: 20 }}>
-          <Text style={s.title}>일정에 배치하기</Text>
-          <P>
-            {scheduled.length
-              ? `배치된 날짜 · ${scheduled.map((d) => dateLabel(d.date)).join(", ")}`
-              : "일정 미배치 · 날짜와 시간이 미정이면 AI가 정해요."}
-          </P>
-          <Action
-            title="일정에 추가"
-            tone={saved ? "primary" : "secondary"}
-            onPress={() => {
-              setMessage("");
-              setAddOpen(true);
-            }}
-          />
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`${placeText(info.name)} 구글 지도에서 보기`}
+            onPress={() =>
+              Linking.openURL(
+                placePageUrl({ name: info.name, query: info.query, googlePlaceId: "googlePlaceId" in info ? info.googlePlaceId : undefined }),
+              ).catch(() => setMessage("지도를 열지 못했어요."))
+            }
+            style={[ps.big, { flex: 0, alignSelf: "flex-start", minHeight: 44, paddingHorizontal: 14, marginTop: 12 }]}
+          >
+            <Ionicons name="map-outline" size={18} color={ui.ink} />
+            <Text style={ps.bigText}>구글 지도에서 보기</Text>
+          </Pressable>
+          {!!info.description && !imported && (
+            <Text style={{ fontSize: 16, lineHeight: 24, color: ui.muted, marginTop: 10 }}>{info.description}</Text>
+          )}
         </View>
       )}
       {!!sources.length && (
-        <View
-          style={{ paddingTop: 20, borderTopWidth: 1, borderColor: ui.line }}
-        >
-          <Label>발견한 출처 · {sources.length}개</Label>
-          {sources.map((post) => (
-            <Pressable
-              key={post.id}
-              accessibilityRole="link"
-              onPress={() => {
-                const url = postLink(post);
-                if (url)
-                  Linking.openURL(url).catch(() =>
-                    setMessage("원본 링크를 열지 못했어요."),
-                  );
-                // Captures without a link open their saved screenshots instead.
-                else if (post.capture)
-                  router.push({
-                    pathname: "/trip/[tripId]/inspiration/[postId]",
-                    params: { tripId, postId: post.id },
-                  });
-              }}
-              style={{ minHeight: 48, paddingVertical: 12 }}
-            >
-              <Text style={{ fontSize: 14, lineHeight: 22, color: ui.blue }}>
-                {platformLabel(platformOf(post))} · {post.name}
-                {postLink(post) ? " ↗" : ""}
-              </Text>
-            </Pressable>
-          ))}
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>찾은 곳 · {sources.length}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {sources.map((post) => (
+              <Pressable
+                key={post.id}
+                accessibilityRole="link"
+                onPress={() => {
+                  const url = postLink(post);
+                  if (url)
+                    Linking.openURL(url).catch(() =>
+                      setMessage("원본 링크를 열지 못했어요."),
+                    );
+                  // Captures without a link open their saved screenshots instead.
+                  else if (post.capture)
+                    router.push({
+                      pathname: "/trip/[tripId]/inspiration/[postId]",
+                      params: { tripId, postId: post.id },
+                    });
+                }}
+                style={ps.source}
+              >
+                <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>{platformLabel(platformOf(post))}</Text>
+                <Text numberOfLines={1} style={{ fontSize: 16, color: ui.muted, maxWidth: 180 }}>
+                  {post.name}
+                  {postLink(post) ? " ↗" : ""}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
         </View>
       )}
       {!!message && !addOpen && !addressOpen && confirmed && (
@@ -464,33 +561,38 @@ export default function Place() {
         </Text>
       )}
       {imported && trip.days.some((d) => d.items.some((e) => (e.placeId || e.location?.placeId) === placeId && e.visitedOn)) && (
-        <View style={{ marginTop: 24 }}>
-          <Label>다녀온 곳 · 다시 가기</Label>
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>다시 가기</Text>
           <RevisitButton trip={trip} placeId={placeId} name={info.name} />
         </View>
       )}
-      {saved && (
-        <View style={{ marginTop: 32, paddingTop: 8, borderTopWidth: 1, borderColor: ui.line }}>
+      <Sheet visible={listOpen} title={`주소 확인 ${progress.done} / ${progress.total}`} onClose={() => setListOpen(false)}>
+        <AddressRows
+          places={progress.places}
+          current={placeId}
+          onPress={(id) => {
+            setListOpen(false);
+            if (id !== placeId) openPlace(id);
+          }}
+        />
+      </Sheet>
+      <Sheet visible={menuOpen} title={placeText(info.name)} onClose={() => setMenuOpen(false)}>
+        {menu.map(([icon, label, go]) => (
           <Pressable
+            key={label}
             accessibilityRole="button"
-            accessibilityLabel={`${placeText(info.name)} 가고 싶은 곳에서 빼기`}
+            accessibilityLabel={label === "가고 싶은 곳에서 빼기" ? `${placeText(info.name)} 가고 싶은 곳에서 빼기` : label}
             onPress={() => {
-              const r = removeCandidate(tripId, placeId);
-              if (!r.ok || !r.removed) return setRemoveMessage(r.message);
-              setPendingUndo({ text: `‘${placeText(info.name)}’을 뺐어요`, removed: r.removed });
-              list();
+              setMenuOpen(false);
+              go();
             }}
-            style={{ minHeight: 48, alignItems: "center", justifyContent: "center" }}
+            style={ps.menuRow}
           >
-            <Text style={{ color: ui.danger, fontSize: 15, fontWeight: "600" }}>가고 싶은 곳에서 빼기</Text>
+            <Ionicons name={icon} size={20} color={label === "가고 싶은 곳에서 빼기" ? ui.danger : ui.ink} />
+            <Text style={{ fontSize: 16, color: label === "가고 싶은 곳에서 빼기" ? ui.danger : ui.ink, flex: 1 }}>{label}</Text>
           </Pressable>
-          {!!removeMessage && (
-            <Text accessibilityRole="alert" style={{ color: ui.muted, fontSize: 13, textAlign: "center" }}>
-              {removeMessage}
-            </Text>
-          )}
-        </View>
-      )}
+        ))}
+      </Sheet>
       <Sheet
         visible={addressOpen && confirmed}
         title="주소 수정"
@@ -550,8 +652,8 @@ export default function Place() {
               </Text>
               <Text
                 style={{
-                  fontSize: 13,
-                  lineHeight: 20,
+                  fontSize: 16,
+                  lineHeight: 22,
                   color: ui.muted,
                   marginTop: 4,
                 }}
@@ -626,22 +728,23 @@ export default function Place() {
                 </Pressable>
               )}
             />
-            <Label>방문 시간 · 24시간 기준</Label>
-            <Field
-              accessibilityLabel="일정 시간"
-              value={visitTime}
-              onChangeText={(v) => {
-                setTime(v);
-                setTimeEdited(true);
-                setMessage("");
-              }}
-              placeholder="HH:MM"
-              maxLength={5}
-              keyboardType="numbers-and-punctuation"
+            <TimeFields
+              items={[
+                {
+                  label: "방문 시간",
+                  value: visitTime,
+                  onChange: (v) => {
+                    setTime(v);
+                    setTimeEdited(true);
+                    setMessage("");
+                  },
+                  quick: COMMON_TIMES,
+                },
+              ]}
             />
             <P>
               {selected ? dateLabel(selected) : "날짜 미정"} ·{" "}
-              {visitTime || "방문 시간을 입력하세요"}
+              {visitTime || "방문 시간을 골라 주세요"}
             </P>
             {!!message && (
               <Text
@@ -681,3 +784,26 @@ export default function Place() {
     </Page>
   );
 }
+
+const ps = StyleSheet.create({
+  big: {
+    flex: 1,
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: ui.line,
+    backgroundColor: ui.surface,
+  },
+  bigText: { fontSize: 16, fontWeight: "700", color: ui.ink },
+  section: { paddingVertical: 18, borderTopWidth: 1, borderColor: ui.line },
+  sectionTitle: { fontSize: 20, fontWeight: "800", color: ui.ink, marginBottom: 10 },
+  source: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: ui.subtle, gap: 2 },
+  picked: { padding: 16, borderRadius: 14, borderWidth: 1.5, borderColor: ui.ink, backgroundColor: ui.lemon, marginBottom: 18 },
+  notice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 12, backgroundColor: ui.lemon, marginBottom: 14 },
+  menuRow: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 14, borderBottomWidth: 1, borderColor: ui.line },
+});

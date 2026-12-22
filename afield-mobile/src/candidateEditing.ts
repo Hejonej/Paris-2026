@@ -1,6 +1,6 @@
 // Taking a place back out of 가고 싶은 곳 (e.g. the same café picked twice under two names),
 // with everything needed to put it back exactly where it was.
-import type { ImportedPlace, Trip } from "./data";
+import type { ExtractedCandidate, ImportedPlace, Trip } from "./data";
 
 export type RemovedCandidate = {
   tripId: string;
@@ -82,7 +82,22 @@ export function mergePostCandidates(trips: Trip[], tripId: string, postId: strin
   };
   return {
     ok: true,
-    message: `${others.length + 1}개를 ‘${keep.name}’ 한 곳으로 합쳤어요. 나머지 글은 메모로 들어가요.`,
+    message: `${others.length + 1}개를 ‘${keep.name}’ 하나로 합쳤어요.`,
+    trips: trips.map((t) =>
+      t.id === tripId ? { ...t, inspirations: t.inspirations!.map((p) => (p.id === postId ? next : p)) } : t,
+    ),
+  };
+}
+// Takes a merge back: the post's names as they were before it, plus any added since.
+export function undoPostMerge(trips: Trip[], tripId: string, postId: string, before: ExtractedCandidate[]) {
+  const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
+  const post = trip?.inspirations?.find((p) => p.id === postId);
+  if (!trip || !post) return { trips, ok: false, message: "게시물을 찾을 수 없어요." };
+  const added = post.candidates.filter((c) => !before.some((b) => b.id === c.id));
+  const next = { ...post, candidates: [...before, ...added] };
+  return {
+    ok: true,
+    message: "합치기 전으로 되돌렸어요.",
     trips: trips.map((t) =>
       t.id === tripId ? { ...t, inspirations: t.inspirations!.map((p) => (p.id === postId ? next : p)) } : t,
     ),

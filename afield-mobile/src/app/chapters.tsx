@@ -42,7 +42,7 @@ export default function Chapters() {
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={editing ? "챕터 편집 완료" : "챕터 목록 편집"}
+            accessibilityLabel={editing ? "여행 목록 편집 완료" : "여행 목록 편집"}
             disabled={!trips.length && !editing}
             onPress={toggleEdit}
             style={{
@@ -118,6 +118,18 @@ export default function Chapters() {
               {inboxInfo.needs_screenshot ? ` · 스크린샷 필요 ${inboxInfo.needs_screenshot}` : ""}
               {shopLeft ? ` · 쇼핑템 ${shopLeft}` : ""}
             </Text>
+            <Ionicons name="chevron-forward" size={18} color={ui.muted} />
+          </Pressable>
+        )}
+        {!editing && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="저장한 곳 챕터별로 모아보기"
+            onPress={() => router.push("/places")}
+            style={({ pressed }) => [styles.summary, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Ionicons name="book-outline" size={20} color={ui.accent} />
+            <Text style={styles.summaryText}>저장한 곳 모아보기 · 식사 · 빵 · 카페 · 쇼핑 · 관광</Text>
             <Ionicons name="chevron-forward" size={18} color={ui.muted} />
           </Pressable>
         )}
@@ -219,7 +231,7 @@ export default function Chapters() {
               marginVertical: 16,
             }}
           >
-            첫 챕터를 만들어 여행을 시작해 보세요.
+            첫 여행을 만들어 시작해 보세요.
           </Text>
         )}
         {!editing && (
@@ -235,7 +247,7 @@ export default function Chapters() {
         {!editing && !!deletedTrips.length && (
           <>
             <Action
-              title={`삭제한 챕터 ${deletedTrips.length}개 ${showDeleted ? "접기" : "보기"}`}
+              title={`삭제한 여행 ${deletedTrips.length}개 ${showDeleted ? "접기" : "보기"}`}
               secondary
               onPress={() => setShowDeleted(!showDeleted)}
             />
@@ -254,7 +266,7 @@ export default function Chapters() {
                   >
                     {t.name}
                   </Text>
-                  <Text style={{ fontSize: 15, color: ui.muted }}>
+                  <Text style={{ fontSize: 16, color: ui.muted }}>
                     {cityLabel(t)} · 일정과 저장한 장소 보관 중
                   </Text>
                   <Action
@@ -300,7 +312,7 @@ export default function Chapters() {
             <View style={{ flex: 1 }}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`선택한 ${selected.length}개 챕터 삭제`}
+                accessibilityLabel={`선택한 ${selected.length}개 여행 삭제`}
                 accessibilityState={{ disabled: !selected.length }}
                 disabled={!selected.length}
                 onPress={() => setConfirmDelete(true)}
@@ -346,13 +358,13 @@ export default function Chapters() {
               accessibilityViewIsModal
               style={{ backgroundColor: ui.bg, borderRadius: 18, padding: 22 }}
             >
-              <H>{selected.length}개 챕터를 삭제할까요?</H>
+              <H>{selected.length}개 여행을 삭제할까요?</H>
               <P>
-                일정과 저장한 장소도 목록에서 함께 숨겨져요. ‘삭제한 챕터’에서
+                일정과 저장한 장소도 목록에서 함께 숨겨져요. ‘삭제한 여행’에서
                 복원할 수 있어요.
               </P>
               <Action
-                title="선택한 챕터 삭제"
+                title="선택한 여행 삭제"
                 onPress={() => {
                   const result = deleteTrips(selected.map((t) => t.id));
                   setConfirmDelete(false);
@@ -382,7 +394,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 18,
   },
-  eyebrow: { fontSize: 15, color: ui.muted, marginBottom: 7 },
+  eyebrow: { fontSize: 16, color: ui.muted, marginBottom: 7 },
   headingTitle: {
     fontSize: 32,
     fontWeight: "700",
@@ -406,7 +418,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     marginBottom: 4,
   },
-  summaryText: { fontSize: 14, color: ui.accent, flex: 1 },
+  summaryText: { fontSize: 16, color: ui.accent, flex: 1 },
   card: {
     flexDirection: "row",
     paddingVertical: 18,
@@ -425,7 +437,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  numberText: { fontSize: 14, fontWeight: "700", color: ui.accent },
+  numberText: { fontSize: 16, fontWeight: "700", color: ui.accent },
   body: { flex: 1, minWidth: 0, justifyContent: "center" },
   row: {
     flexDirection: "row",
@@ -434,7 +446,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 6,
   },
-  city: { fontSize: 14, color: ui.muted },
+  city: { fontSize: 16, color: ui.muted },
   status: {
     flexDirection: "row",
     alignItems: "center",
@@ -445,7 +457,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: ui.accent },
-  statusText: { fontSize: 13, fontWeight: "600", color: ui.accent },
+  statusText: { fontSize: 16, fontWeight: "600", color: ui.accent },
   title: {
     fontSize: 21,
     fontWeight: "700",
@@ -453,14 +465,14 @@ const styles = StyleSheet.create({
     letterSpacing: -0.6,
     marginTop: 8,
   },
-  dates: { fontSize: 14, color: ui.muted, lineHeight: 21, marginTop: 5 },
+  dates: { fontSize: 16, color: ui.muted, lineHeight: 22, marginTop: 5 },
   footer: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     marginTop: 13,
   },
-  meta: { fontSize: 14, color: ui.ink, fontWeight: "500" },
+  meta: { fontSize: 16, color: ui.ink, fontWeight: "500" },
   preview: {
     borderTopWidth: 1,
     borderColor: ui.line,
@@ -470,5 +482,5 @@ const styles = StyleSheet.create({
     gap: 4,
     alignItems: "center",
   },
-  previewText: { flex: 1, fontSize: 13, color: ui.muted },
+  previewText: { flex: 1, fontSize: 16, color: ui.muted },
 });

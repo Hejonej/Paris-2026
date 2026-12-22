@@ -3,19 +3,24 @@ import {
   validMoveHistory,
   type ReplanProposal,
 } from "./replanning";
+import { repairTripList } from "./tripRepair";
+import { withoutPlaceholders } from "./mealSlots";
+import { placeCity } from "./tripCity";
 import { setVisit } from "./visits";
-import { applyManualEdit, editSnapshot } from "./manualEditing";
-import type { Day } from "./data";
+import { applyManualEdit, applyChatDays, editSnapshot } from "./manualEditing";
+import type { EditOptions } from "./manualEditing";
+import type { Day, Entry } from "./data";
 import { saveJournal, deleteJournal, validJournalEntry } from "./journal";
 import {
   savePlanning,
+  savePlanningPart,
   defaultConditions,
   applyDraft,
   validConditions,
   validDraft,
   planningSnapshot,
 } from "./planner";
-import type { PlanningConditions, PlanDraft } from "./planner";
+import type { PlanningConditions, PlanDraft, PlanningPart } from "./planner";
 import { setEntryTag } from "./activities";
 import type { ActivityTag } from "./data";
 import {
@@ -38,7 +43,7 @@ import { mergeTrips } from "./backup";
 import { setSegments, validSegmentList } from "./segments";
 import { setMoveMode, setSkip, type GroundMode } from "./overview";
 import { markNotDuplicate, markRevisit, mergePlaces, samePlace } from "./duplicates";
-import { mergePostCandidates, removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
+import { mergePostCandidates, undoPostMerge, removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
 import { markPostReviewed } from "./inspirationProgress";
 import type { TripSegment } from "./data";
 import { bindEntryLocation, setLegMode } from "./routing";
@@ -53,7 +58,7 @@ import React, {
 } from "react";
 import { addCandidate, addToPlan } from "./planning";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Trip, trips, makeDays, places, tripPlaces } from "./data";
+import { ExtractedCandidate, Trip, trips, makeDays, places, tripPlaces } from "./data";
 type Result = {
   ok: boolean;
   message: string;
@@ -61,8 +66,14 @@ type Result = {
   candidateId?: string;
 };
 type Store = {
-  applyManualEdit: (tripId: string, days: Day[], snapshot: string) => Result;
+  applyManualEdit: (
+    tripId: string,
+    days: Day[],
+    snapshot: string,
+    options?: EditOptions,
+  ) => Result;
   undoManualEdit: (tripId: string) => Result;
+  applyChatDays: (tripId: string, days: Day[], snapshot: string, returned?: Entry[]) => Result;
   canUndoManualEdit: (tripId: string) => boolean;
   saveJournal: (
     tripId: string,
@@ -93,6 +104,7 @@ type Store = {
   deleteTrips: (ids: string[]) => Result;
   restoreTrip: (id: string) => Result;
   savePlanning: (id: string, conditions: PlanningConditions) => Result;
+  savePlanningPart: <K extends PlanningPart>(id: string, part: K, value: PlanningConditions[K]) => Result;
   saveDraft: (id: string, draft: PlanDraft) => Result;
   applyDraft: (
     id: string,
@@ -104,6 +116,7 @@ type Store = {
     name: string,
     query: string,
     category: string,
+    note?: string,
   ) => Result;
   ready: boolean;
   loadFailed: boolean;
@@ -149,6 +162,7 @@ type Store = {
       query: string;
       address: string;
       googlePlaceId?: string;
+      city?: string;
     },
   ) => Result & { mergedInto?: string };
   edit: (tripId: string, details: TripDetails) => Result;
@@ -158,6 +172,7 @@ type Store = {
   removeCandidate: (tripId: string, placeId: string) => Result & { removed?: RemovedCandidate };
   restoreCandidate: (removed: RemovedCandidate) => Result;
   mergePostCandidates: (tripId: string, postId: string, keepId: string, ids: string[]) => Result;
+  undoPostMerge: (tripId: string, postId: string, before: ExtractedCandidate[]) => Result;
   mergePlaces: (tripId: string, keepId: string, dropId: string) => Result;
   markNotDuplicate: (tripId: string, a: string, b: string) => Result;
   markRevisit: (tripId: string, placeId: string, when?: string) => Result & { id?: string };
@@ -260,6 +275,7 @@ export function validTripList(parsed: any): parsed is Trip[] {
                         ["needs_confirmation", "confirmed"].includes(
                           p.matchStatus,
                         ) &&
+                        (p.city === undefined || typeof p.city === "string") &&
                         (p.note === undefined ||
                           (typeof p.note === "string" && p.note.length <= 1000)) &&
                         Array.isArray(p.sourcePostIds) &&
@@ -296,6 +312,7 @@ export function validTripList(parsed: any): parsed is Trip[] {
                           (Number.isInteger(x.durationMinutes) &&
                             x.durationMinutes > 0 &&
                             x.durationMinutes <= 1440)) &&
+                        (x.note === undefined || typeof x.note === "string") &&
                         (x.customTag === undefined ||
                           (typeof x.customTag === "string" &&
                             x.customTag.trim().length > 0 &&
@@ -333,7 +350,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const editUndo = useRef<
     Record<
       string,
-      { before: Day[]; beforeHistory?: Trip["replanHistory"]; after: string }
+      {
+        before: Day[];
+        beforeHistory?: Trip["replanHistory"];
+        beforePlanning?: Trip["planning"];
+        beforeCandidates?: Pick<Trip, "candidates" | "importedPlaces">;
+        after: string;
+      }
     >
   >({});
   const queue = useRef(Promise.resolve());
@@ -341,11 +364,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.getItem(KEY)
       .then((raw) => {
         if (raw) {
-          const parsed: unknown = JSON.parse(raw);
+          const parsed: unknown = repairTripList(JSON.parse(raw));
           if (!validTripList(parsed))
             throw Error("invalid");
-          current.current = parsed;
-          setList(parsed);
+          // Old empty 점심·저녁·휴식 rows (no place) are replaced by meal slots.
+          const clean = parsed.map((t) => withoutPlaceholders(t));
+          current.current = clean;
+          setList(clean);
         }
       })
       .catch(() => {
@@ -357,6 +382,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setReady(true));
   }, []);
   function update(next: Trip[]) {
+    next = repairTripList(next);
     current.current = next;
     setList(next);
     queue.current = queue.current
@@ -376,7 +402,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         (id) => !current.current.some((t) => t.id === id && !t.deletedAt),
       )
     )
-      return { ok: false, message: "삭제할 챕터를 다시 선택해 주세요." };
+      return { ok: false, message: "삭제할 여행을 다시 선택해 주세요." };
     const deletedAt = new Date().toISOString();
     update(
       current.current.map((t) =>
@@ -385,7 +411,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     );
     return {
       ok: true,
-      message: `${selected.size}개 챕터를 삭제했어요. ‘삭제한 챕터’에서 복원할 수 있어요.`,
+      message: `${selected.size}개 여행을 삭제했어요. ‘삭제한 여행’에서 복원할 수 있어요.`,
     };
   }
   const value: Store = {
@@ -409,13 +435,30 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       return { ok: r.ok, message: r.message };
     },
     canUndoManualEdit: (id) => !!editUndo.current[id],
-    applyManualEdit: (id, days, snapshot) => {
+    applyManualEdit: (id, days, snapshot, options) => {
       const before = current.current.find((t) => t.id === id);
-      const result = applyManualEdit(current.current, id, days, snapshot);
+      const result = applyManualEdit(current.current, id, days, snapshot, options);
       if (result.ok && before) {
         editUndo.current[id] = {
           before: before.days,
           beforeHistory: before.replanHistory,
+          beforePlanning: before.planning,
+          after: editSnapshot(result.trips.find((t) => t.id === id)!),
+        };
+        update(result.trips);
+      }
+      return { ok: result.ok, message: result.message };
+    },
+    applyChatDays: (id, days, snapshot, returned) => {
+      const before = current.current.find((t) => t.id === id);
+      const result = applyChatDays(current.current, id, days, snapshot, returned);
+      if (result.ok && before) {
+        editUndo.current[id] = {
+          before: before.days,
+          beforeHistory: before.replanHistory,
+          ...(returned?.length
+            ? { beforeCandidates: { candidates: before.candidates, importedPlaces: before.importedPlaces } }
+            : {}),
           after: editSnapshot(result.trips.find((t) => t.id === id)!),
         };
         update(result.trips);
@@ -437,6 +480,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
                 ...t,
                 days: undo.before,
                 replanHistory: undo.beforeHistory,
+                ...(undo.beforePlanning ? { planning: undo.beforePlanning } : {}),
+                ...(undo.beforeCandidates || {}),
                 planDraft: undefined,
               }
             : t,
@@ -466,16 +511,21 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     deleteTrips: trash,
     restoreTrip: (id) => {
       if (!current.current.some((t) => t.id === id && t.deletedAt))
-        return { ok: false, message: "복원할 챕터를 찾을 수 없어요." };
+        return { ok: false, message: "복원할 여행을 찾을 수 없어요." };
       update(
         current.current.map((t) =>
           t.id === id ? { ...t, deletedAt: undefined } : t,
         ),
       );
-      return { ok: true, message: "챕터를 복원했어요." };
+      return { ok: true, message: "여행을 복원했어요." };
     },
     savePlanning: (id, c) => {
       const r = savePlanning(current.current, id, c);
+      if (r.ok) update(r.trips);
+      return { ok: r.ok, message: r.message };
+    },
+    savePlanningPart: (id, part, value) => {
+      const r = savePlanningPart(current.current, id, part, value);
       if (r.ok) update(r.trips);
       return { ok: r.ok, message: r.message };
     },
@@ -508,7 +558,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       if (r.ok) update(r.trips);
       return { ok: r.ok, message: r.message };
     },
-    addManualPlace: (id, name, query, category) => {
+    addManualPlace: (id, name, query, category, note) => {
       const t = current.current.find((t) => t.id === id && !t.deletedAt);
       if (
         !t ||
@@ -548,8 +598,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
                     query: query.trim(),
                     address: query.trim(),
                     category,
-                    area: t.city,
+                    // The city its address names (Fitzroy VIC → Melbourne), not always the first one.
+                    area: placeCity(t, { address: query }) || t.city,
                     description: "직접 입력하고 위치를 확인한 장소",
+                    ...(note?.trim() ? { note: note.trim().slice(0, 500) } : {}),
                     image: "",
                     sourcePostIds: [],
                     matchStatus: "confirmed",
@@ -706,6 +758,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     },
     mergePostCandidates: (id, postId, keepId, ids) => {
       const result = mergePostCandidates(current.current, id, postId, keepId, ids);
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    undoPostMerge: (id, postId, before) => {
+      const result = undoPostMerge(current.current, id, postId, before);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
     },

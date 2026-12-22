@@ -485,7 +485,11 @@ export function placeNoteFromPost(
   const screenOthers = [...otherNames, ...(post.candidates || []).map((c) => c.name)];
   const screen = described || placeNoteFromScreen(post.capture?.screenText || "", name, screenOthers, post.caption);
   const places = new Set([...otherNames, ...(post.candidates || []).map((c) => c.name), name].map(key));
-  const caption = placeNoteFromCaption(post.caption, name, otherNames, places.size <= 1);
+  // Lines merged into this place already are its description: don't repeat them from the caption.
+  const caption = placeNoteFromCaption(post.caption, name, otherNames, places.size <= 1)
+    .split("\n")
+    .filter((l) => !described || (key(l) !== key(name) && !key(described).includes(key(l))))
+    .join("\n");
   if (!screen) return caption;
   if (!caption || key(screen).includes(key(caption))) return screen;
   const both = screen + "\n" + caption;
@@ -584,6 +588,7 @@ export function updateImportedPlace(
     query: string;
     address: string;
     googlePlaceId?: string;
+    city?: string;
   },
 ) {
   const trip = trips.find((t) => t.id === tripId);
@@ -613,6 +618,9 @@ export function updateImportedPlace(
                     ...update,
                     name: update.name.trim(),
                     query: update.query.trim(),
+                    // A typed address has no Google id; the old one would point at the old place.
+                    googlePlaceId: update.googlePlaceId,
+                    city: update.city || p.city,
                     matchStatus: "confirmed" as const,
                   }
                 : p,

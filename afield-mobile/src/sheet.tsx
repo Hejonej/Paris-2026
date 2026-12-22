@@ -1,5 +1,7 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
+  Keyboard,
+  useWindowDimensions,
   Modal,
   View,
   Text,
@@ -15,13 +17,22 @@ export function Sheet({
   title,
   onClose,
   children,
+  fill = false,
 }: {
   visible: boolean;
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  /** Chat-style sheet: fixed height above the keyboard, children manage their own scrolling. */
+  fill?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboard = useKeyboardHeight(fill && visible);
+  const fillHeight = Math.min(
+    windowHeight * 0.88,
+    windowHeight - keyboard - insets.top - 12,
+  );
   return (
     <Modal
       visible={visible}
@@ -31,7 +42,7 @@ export function Sheet({
     >
       <KeyboardAvoidingView
         style={{ flex: 1, justifyContent: "flex-end" }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" && !fill ? "padding" : undefined}
       >
         <Pressable
           accessibilityRole="button"
@@ -49,11 +60,13 @@ export function Sheet({
         <View
           accessibilityViewIsModal
           style={{
-            maxHeight: "88%",
+            ...(fill
+              ? { height: fillHeight, marginBottom: keyboard }
+              : { maxHeight: "88%" as const }),
             backgroundColor: ui.surface,
             borderTopLeftRadius: 24,
             borderTopRightRadius: 24,
-            paddingBottom: Math.max(insets.bottom, 16),
+            paddingBottom: fill && keyboard ? 8 : Math.max(insets.bottom, 16),
           }}
         >
           <View
@@ -92,6 +105,11 @@ export function Sheet({
               <Text style={{ fontSize: 16, color: ui.blue }}>닫기</Text>
             </Pressable>
           </View>
+          {fill ? (
+            <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 12 }}>
+              {children}
+            </View>
+          ) : (
           <ScrollView
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
@@ -100,10 +118,30 @@ export function Sheet({
           >
             {children}
           </ScrollView>
+          )}
         </View>
       </KeyboardAvoidingView>
     </Modal>
   );
+}
+/** Keyboard height on iOS (the Android modal window resizes by itself). */
+function useKeyboardHeight(active: boolean) {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!active || Platform.OS !== "ios") {
+      setHeight(0);
+      return;
+    }
+    const show = Keyboard.addListener("keyboardWillShow", (e) =>
+      setHeight(e.endCoordinates.height),
+    );
+    const hide = Keyboard.addListener("keyboardWillHide", () => setHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [active]);
+  return height;
 }
 export function StatusLine({
   label,
@@ -131,8 +169,8 @@ export function StatusLine({
       />
       <Text
         style={{
-          fontSize: 13,
-          lineHeight: 20,
+          fontSize: 16,
+          lineHeight: 22,
           color: verified ? ui.blue : ui.muted,
         }}
       >

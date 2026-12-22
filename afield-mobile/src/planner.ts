@@ -6,7 +6,7 @@ import type { RouteContext, PendingTransfer } from "./routeFacts";
 import { legKey, entryLocation } from "./routing";
 import { tripPlaces } from "./data";
 import type { Trip, Entry, ActivityTag } from "./data";
-import { inferActivity } from "./activities";
+import { inferActivity, visitWindow } from "./activities";
 import { validDate } from "./tripEditing";
 export type Stay = {
   arrivalPreference?: "auto" | "later";
@@ -82,8 +82,19 @@ export type PlanRow = {
   placeId?: string;
   reason: string;
   tag: ActivityTag;
+  // Changed by the traveler in the review chat: kept as asked, without the generator's checks.
+  edited?: boolean;
 };
+// Visits per day the traveler wants at each pace (2026-12-22: 여유롭게 10+, 적당히 13+, 알차게 15+).
+// These are targets for the AI; the app only stops a day at DAY_VISIT_CAP.
+export const PACE_VISITS = { relaxed: 10, balanced: 13, active: 15 } as const;
+export const DAY_VISIT_CAP = 20;
+export type PlanRecommendation = { name: string; area?: string; date?: string; reason: string };
 export type PlanDraft = {
+  // Places the AI suggests that are not saved yet (e.g. a supermarket near the hotel).
+  recommendations?: PlanRecommendation[];
+  // Meal/rest slots the traveler removed or replaced in the review chat.
+  hiddenAnchors?: string[];
   visitTiming?: "flexible";
   pendingTransfers?: PendingTransfer[];
   routeContext?: RouteContext;
@@ -127,6 +138,34 @@ export function timedFlights(flights: Flight[]): TimedFlight[] {
       return out;
     });
 }
+// A saved place that is one of the trip's own lodgings is never planned as a visit
+// (e.g. the hotel of a later Sydney stay saved from Instagram and marked must-go).
+const lodgingKey = (v?: string) =>
+  (v || "")
+    .toLowerCase()
+    .replace(/^(the|더)\s+/, "")
+    .replace(/[^a-z0-9가-힣]/g, "");
+export function isStayPlace(
+  trip: Pick<Trip, "planning">,
+  p: { name: string; query?: string },
+) {
+  const stays = trip.planning?.stays || [];
+  if (!stays.length) return false;
+  const name = lodgingKey(p.name);
+  const query = lodgingKey(p.query);
+  return stays.some((s) => {
+    const sn = lodgingKey(s.name);
+    const sq = lodgingKey(s.query);
+    return (
+      (!!query && !!sq && query === sq) ||
+      (!!name && !!sn && (name === sn || (sn.length >= 5 && name.includes(sn)) || (name.length >= 5 && sn.includes(name))))
+    );
+  });
+}
+// Places the planner may schedule: confirmed saved places that are not the trip's lodging.
+export function planPlaces(trip: Trip) {
+  return readyPlaces(trip).filter((p) => !isStayPlace(trip, p));
+}
 export function readyPlaces(trip: Trip) {
   return tripPlaces(trip).filter(
     (p) =>
@@ -137,13 +176,13 @@ export function readyPlaces(trip: Trip) {
   );
 }
 export function defaultConditions(trip: Trip): PlanningConditions {
-  const available = readyPlaces(trip).filter(
+  const available = planPlaces(trip).filter(
     (p) =>
       !trip.days.some((d) =>
         d.items.some((e) => (e.placeId || e.location?.placeId) === p.id),
       ),
   );
-  return {
+  return upcomingRange(trip, {
     rangeStart: trip.start,
     rangeEnd: trip.end,
     pace: "balanced",
@@ -164,7 +203,7 @@ export function defaultConditions(trip: Trip): PlanningConditions {
     flights: [],
     fixed: [],
     notes: "",
-  };
+  });
 }
 // The plan endpoint reads up to 260 places; keep a little headroom.
 export const MAX_PLAN_PLACES = 250;
@@ -280,12 +319,64 @@ export function validConditions(c: unknown): c is PlanningConditions {
     )
   );
 }
+/** "9:00", "930", "14.30", "14시 30분" → "09:30" style; anything unreadable is returned as typed. */
+export function tidyClock(value: string) {
+  const v = value.trim().replace("：", ":");
+  const m =
+    /^(\d{1,2})\s*[:.시]\s*(\d{1,2})?\s*분?$/.exec(v) || /^(\d{1,2})(\d{2})$/.exec(v) || /^(\d{1,2})$/.exec(v);
+  if (!m) return value;
+  const tidy = `${m[1].padStart(2, "0")}:${(m[2] || "00").padStart(2, "0")}`;
+  return Number.isFinite(minutes(tidy)) ? tidy : value;
+}
+const tripDates = (trip: Trip) => new Set(trip.days.map((d) => d.date));
+/** What is wrong with the entered bookings, naming the booking, or "". */
+export function fixedError(trip: Trip, c: Pick<PlanningConditions, "fixed">) {
+  if (!Array.isArray(c?.fixed)) return "";
+  const dates = tripDates(trip);
+  for (const [i, f] of c.fixed.entries()) {
+    if (!f || typeof f !== "object") continue;
+    const name = typeof f.name === "string" ? f.name.trim() : "";
+    if (!name) return `${i + 1}번째 예약의 이름을 적어 주세요.`;
+    if (!Number.isFinite(minutes(f.time)))
+      return `예약 "${name}"의 시각을 14:30처럼 적어 주세요.`;
+    if (!(Number.isInteger(f.duration) && f.duration >= 15 && f.duration <= 1080))
+      return `고정 일정 "${name}"의 시간은 15분에서 1080분(18시간) 사이로 적어 주세요.`;
+    if (dates.size && !dates.has(f.date))
+      return `예약 "${name}"의 날짜가 여행 기간 밖이에요. 날짜를 확인해 주세요.`;
+    if (minutes(f.time) + f.duration > 1440)
+      return `예약 "${name}"이 자정을 넘어가요. 고정할 시간을 ${1440 - minutes(f.time)}분 이하로 적어 주세요.`;
+  }
+  return "";
+}
+function staysError(trip: Trip, c: Pick<PlanningConditions, "stays">) {
+  const dates = tripDates(trip);
+  if (
+    c.stays.some(
+      (s) =>
+        !s.name.trim() ||
+        !s.query.trim() ||
+        !dates.has(s.checkIn) ||
+        !dates.has(s.checkOut) ||
+        s.checkIn >= s.checkOut,
+    )
+  )
+    return "숙소 이름·주소와 체크인/체크아웃 날짜를 확인해 주세요. 숙박 기간은 여행 날짜 안이어야 해요.";
+  const stays = [...c.stays].sort((a, b) => a.checkIn.localeCompare(b.checkIn));
+  if (stays.some((s, i) => i > 0 && s.checkIn < stays[i - 1].checkOut))
+    return "숙소의 숙박 날짜가 겹쳐요. 체크아웃 날짜와 다음 체크인 날짜를 확인해 주세요.";
+  return "";
+}
+function flightsError(trip: Trip, c: Pick<PlanningConditions, "flights">) {
+  const dates = tripDates(trip);
+  return c.flights.some((f) => !f.pending && (!dates.has(f.date) || !f.query.trim()))
+    ? "항공편의 현지 날짜와 공항을 입력해 주세요."
+    : "";
+}
 export function conditionsError(trip: Trip, c: PlanningConditions) {
   if (Array.isArray(c?.selectedIds) && c.selectedIds.length > MAX_PLAN_PLACES)
     return `한 번에 최대 ${MAX_PLAN_PLACES}곳까지 제안받을 수 있어요. 지금 ${c.selectedIds.length}곳이 선택돼 있어요. 구간 버튼을 다시 누르거나 장소를 ${MAX_PLAN_PLACES}곳 이하로 골라 주세요.`;
-  const badFixed = Array.isArray(c?.fixed) && c.fixed.find((f) => f && !(Number.isInteger(f.duration) && f.duration >= 15 && f.duration <= 1080));
-  if (badFixed)
-    return `고정 일정 "${badFixed.name || badFixed.date}"의 시간은 15분에서 1080분(18시간) 사이로 적어 주세요.`;
+  const fixedProblem = fixedError(trip, c);
+  if (fixedProblem) return fixedProblem;
   if (!validConditions(c))
     return "입력한 시간과 여행 조건을 다시 확인해 주세요.";
   if (minutes(c.start) >= minutes(c.end))
@@ -308,35 +399,8 @@ export function conditionsError(trip: Trip, c: PlanningConditions) {
   const ready = new Set(readyPlaces(trip).map((p) => p.id));
   if (c.selectedIds.some((id) => !ready.has(id)))
     return "위치가 확인된 저장 장소만 선택할 수 있어요.";
-  if (
-    c.stays.some(
-      (s) =>
-        !s.name.trim() ||
-        !s.query.trim() ||
-        !dates.has(s.checkIn) ||
-        !dates.has(s.checkOut) ||
-        s.checkIn >= s.checkOut,
-    )
-  )
-    return "숙소 이름·주소와 체크인/체크아웃 날짜를 확인해 주세요. 숙박 기간은 여행 날짜 안이어야 해요.";
-  const stays = [...c.stays].sort((a, b) => a.checkIn.localeCompare(b.checkIn));
-  if (stays.some((s, i) => i > 0 && s.checkIn < stays[i - 1].checkOut))
-    return "숙소의 숙박 날짜가 겹쳐요. 체크아웃 날짜와 다음 체크인 날짜를 확인해 주세요.";
-  if (
-    c.flights
-      .filter((f) => !f.pending)
-      .some((f) => !f.pending && (!dates.has(f.date) || !f.query.trim()))
-  )
-    return "항공편의 현지 날짜와 공항을 입력해 주세요.";
-  if (
-    c.fixed.some(
-      (f) =>
-        !dates.has(f.date) ||
-        !f.name.trim() ||
-        minutes(f.time) + f.duration > 1440,
-    )
-  )
-    return "예약 일정의 날짜·이름·시간을 확인해 주세요.";
+  const entered = staysError(trip, c) || flightsError(trip, c);
+  if (entered) return entered;
   const ids = [...c.stays, ...c.flights, ...c.fixed].map((x) => x.id);
   if (new Set(ids).size !== ids.length)
     return "같은 고정 일정을 중복 입력할 수 없어요.";
@@ -360,6 +424,24 @@ export const planningSnapshot = (trip: Trip) =>
     })),
   });
 const overlaps = (a: number, b: number, c: number, d: number) => a < d && c < b;
+// During the trip, AI planning starts from tomorrow by default (today is half gone);
+// a saved range that already lies ahead is kept. The traveler can still pick today.
+export function upcomingRange<C extends { rangeStart?: string; rangeEnd?: string }>(
+  trip: Pick<Trip, "start" | "end" | "days">,
+  c: C,
+): C {
+  const today = localToday();
+  if (!trip.start || today < trip.start || today > trip.end) return c;
+  const ahead = trip.days.map((d) => d.date).filter((d) => d > today).sort();
+  if (!ahead.length) return c;
+  const start = c.rangeStart || trip.start;
+  const end = c.rangeEnd || trip.end;
+  return {
+    ...c,
+    rangeStart: start > today ? start : ahead[0],
+    rangeEnd: end > today ? end : trip.end,
+  };
+}
 export function localToday() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -381,6 +463,8 @@ export type ArrivalContext = {
   travelVerified: boolean;
   luggageNeedsConfirmation: boolean;
 };
+/** Ends every notice about a time the traveler should look at; the review shows these up front. */
+export const CHECK_TIME = "시각을 확인해 주세요.";
 export function dayBase(
   trip: Trip,
   c: PlanningConditions,
@@ -412,8 +496,9 @@ export function dayBase(
     const saved = existing.find((e) => e.anchorKey === row.id);
     if (saved) {
       if (saved.time !== row.time)
-        issues.push(
-          `${date} ${row.name}: 기존 확정 시각과 새 조건이 달라요. 기존 일정을 보호하므로 먼저 확인해 주세요.`,
+        // Moved by hand, or an earlier buffer/flight setting: keep the traveler's entry, only tell them.
+        advisories.push(
+          `${row.name}: 일정에 있는 ${saved.time}을 그대로 두었어요. 지금 항공편·숙소 설정으로는 ${row.time}이에요. ${CHECK_TIME}`,
         );
       return;
     }
@@ -445,10 +530,12 @@ export function dayBase(
         ),
       );
     if (conflict) {
-      issues.push(
-        `${date} ${row.name}: ${soft ? "고정 일정과 겹쳐 시간을 비워 두었어요." : "기존 일정 또는 다른 고정 조건과 겹쳐요."}`,
-      );
-      if (soft) return;
+      if (soft) {
+        issues.push(`${date} ${row.name}: 고정 일정과 겹쳐 시간을 비워 두었어요.`);
+        return;
+      }
+      // Both stay in the plan: the traveler sees the overlap and decides, the plan is not refused.
+      advisories.push(`${date} ${row.name} ${row.time}: 다른 일정과 시간이 겹쳐요. ${CHECK_TIME}`);
     }
     anchors.push(row);
   };
@@ -841,13 +928,23 @@ export function validateRows(
     else if (used.has(p.id)) reason = "이미 일정에 있거나 중복된 장소";
     else {
       const tag = inferActivity(p.name, p.category);
-      const replaceable = base.anchors.find(
-        (a) =>
-          a.time === row.time &&
-          ((a.kind === "meal" && tag === "meal") ||
-            (a.kind === "rest" && tag === "cafe")) &&
-          true,
-      );
+      // Meal and rest times are preferred markers, not bookings: a place the AI puts exactly there
+      // takes the marker's spot (a restaurant at lunch, a cafe at the break, or whatever the AI chose).
+      const replaceable =
+        base.anchors.find(
+          (a) =>
+            a.time === row.time &&
+            ((a.kind === "meal" && tag === "meal") ||
+              (a.kind === "rest" && tag === "cafe")),
+        ) ||
+        (tag !== "meal"
+          ? base.anchors.find(
+              (a) =>
+                a.time === row.time &&
+                (a.kind === "meal" || a.kind === "rest") &&
+                !accepted.some((x) => x.date === row.date && x.time === a.time),
+            )
+          : undefined);
       const busy = [
         ...(trip.days.find((d) => d.date === row.date)?.items || []).map(
           (e) => ({
@@ -866,10 +963,16 @@ export function validateRows(
               !e.anchorKey &&
               !["stay", "transport"].includes(e.tag || inferActivity(e.name)),
           ).length || 0) + accepted.filter((a) => a.date === row.date).length;
-      if (tag === "meal" && !replaceable)
+      const window = visitWindow(p.name, p.category);
+      if (window && (t < window[0] || t >= window[1]))
+        reason =
+          window[0] >= 17 * 60
+            ? "펍·바는 저녁 시간(17시 이후)에 배치해 주세요"
+            : "브런치·아침 장소는 오전~점심(13:30 전)에 배치해 주세요";
+      else if (tag === "meal" && !replaceable)
         reason = "식사 장소는 확보한 점심/저녁 시간에 배치해 주세요";
-      else if (count >= { relaxed: 3, balanced: 5, active: 7 }[c.pace])
-        reason = "선택한 여행 속도의 하루 방문 수 초과";
+      else if (count >= DAY_VISIT_CAP)
+        reason = `하루 ${DAY_VISIT_CAP}곳 초과`;
       else if (
         busy.some(
           (b) =>
@@ -914,6 +1017,34 @@ export function savePlanning(trips: Trip[], id: string, c: PlanningConditions) {
   const trip = trips.find((t) => t.id === id && !t.deletedAt);
   const error = trip ? conditionsError(trip, c) : "여행을 찾을 수 없어요.";
   if (error) return { trips, ok: false, message: error };
+  return storePlanning(trips, id, c);
+}
+export type PlanningPart = "stays" | "flights" | "fixed";
+/**
+ * Saves only one entered part onto the latest stored conditions. A problem elsewhere (an old
+ * stay outside the dates, a place no longer ready) must not stop a booking from being saved;
+ * the full check still runs before asking for a plan.
+ */
+export function savePlanningPart<K extends PlanningPart>(
+  trips: Trip[],
+  id: string,
+  part: K,
+  value: PlanningConditions[K],
+) {
+  const trip = trips.find((t) => t.id === id && !t.deletedAt);
+  if (!trip) return { trips, ok: false, message: "여행을 찾을 수 없어요." };
+  const next: PlanningConditions = {
+    ...(trip.planning || defaultConditions(trip)),
+    [part]: value,
+  };
+  const check = { stays: staysError, flights: flightsError, fixed: fixedError }[part];
+  const error =
+    check(trip, next) ||
+    (validConditions(next) ? "" : "입력한 날짜와 시간을 다시 확인해 주세요.");
+  if (error) return { trips, ok: false, message: error };
+  return storePlanning(trips, id, next);
+}
+function storePlanning(trips: Trip[], id: string, c: PlanningConditions) {
   return {
     trips: trips.map((t) =>
       t.id === id
@@ -958,6 +1089,15 @@ export function applyDraft(
   )
     return fail("적용할 장소를 다시 선택해 주세요.");
   let rows = draft.rows.filter((r) => selected.includes(r.id));
+  const tripDates = new Set(trip.days.map((d) => d.date));
+  const edited = rows.filter((r) => r.edited);
+  if (
+    edited.some(
+      (r) => !tripDates.has(r.date) || !Number.isFinite(minutes(r.time)),
+    )
+  )
+    return fail("대화로 바꾼 일정의 날짜·시간을 확인해 주세요.");
+  rows = rows.filter((r) => !r.edited);
   const checked = validateRows(trip, c, rows, draft.routeContext);
   if (
     checked.accepted.length !== rows.length ||
@@ -980,24 +1120,14 @@ export function applyDraft(
       "대중교통 시간이 미확인인 구간을 확인하고 임시 일정 적용에 동의해 주세요.",
     );
   const pendingIds = new Set(pending.flatMap((p) => p.rowIds));
-  rows = checked.accepted;
-  const plannedIds = new Set(
-    trip.days.flatMap((d) =>
-      d.items.map((e) => e.placeId || e.location?.placeId),
-    ),
-  );
-  if (
-    c.mustIds.some(
-      (id) => !plannedIds.has(id) && !rows.some((r) => r.placeId === id),
-    )
-  )
-    return fail(
-      "꼭 가고 싶은 장소가 제안에 빠져 있어요. 조건을 조정해 다시 제안받아 주세요.",
-    );
+  rows = [...checked.accepted, ...edited];
+  const hiddenAnchors = new Set(draft.hiddenAnchors || []);
+  // Must-go places the plan could not fit stay saved as candidates; the rest can still be applied.
   const anchors = checked.bases
     .flatMap((b) => b.anchors)
     .filter(
       (a) =>
+        !hiddenAnchors.has(a.id) &&
         !rows.some(
           (r) =>
             r.date === a.date &&
@@ -1006,7 +1136,8 @@ export function applyDraft(
               (a.kind === "rest" && r.tag === "cafe")),
         ),
     );
-  const all = [...rows, ...anchors];
+  // Meal and rest wishes with no place are shown as meal slots in the app, not as empty rows.
+  const all = [...rows, ...anchors].filter((r) => !((r.kind === "meal" || r.kind === "rest") && !r.query && !r.placeId));
   const next = {
     ...trip,
     planDraft: undefined,
@@ -1021,7 +1152,7 @@ export function applyDraft(
               id: `ai-${draft.id}-${r.id}`,
               name: r.name,
               time: r.time,
-              ...(r.kind !== "place" && r.duration > 0
+              ...((r.kind !== "place" || r.edited) && r.duration > 0
                 ? { durationMinutes: r.duration }
                 : {}),
               origin: "ai",
@@ -1139,9 +1270,18 @@ export function validDraft(x: unknown): x is PlanDraft {
             p.rowIds.every((id) => typeof id === "string"),
         ))) &&
     (d.routeContext === undefined || validRouteContext(d.routeContext)) &&
+    (d.hiddenAnchors === undefined ||
+      (Array.isArray(d.hiddenAnchors) &&
+        d.hiddenAnchors.every((v) => typeof v === "string"))) &&
     [d.id, d.generatedAt, d.baseSnapshot].every((v) => typeof v === "string") &&
     Array.isArray(d.rows) &&
-    d.rows.length <= 100 &&
+    d.rows.length <= 400 &&
+    (d.recommendations === undefined ||
+      (Array.isArray(d.recommendations) &&
+        d.recommendations.length <= 20 &&
+        d.recommendations.every(
+          (r) => r && typeof r.name === "string" && typeof r.reason === "string",
+        ))) &&
     new Set(d.rows.map((r) => r?.id)).size === d.rows.length &&
     d.rows.every((r) => r?.kind === "place") &&
     Array.isArray(d.anchors) &&
@@ -1203,7 +1343,7 @@ export function syncPlanningPlaces(
       d.items.map((e) => e.placeId || e.location?.placeId),
     ),
   );
-  const available = readyPlaces(trip)
+  const available = planPlaces(trip)
     .filter((p) => !used.has(p.id))
     .map((p) => p.id);
   // Legacy settings did not record previously offered places: expose a select-all action instead of guessing user intent.
