@@ -164,6 +164,8 @@ export type ImportedPlace = Place & {
   sourcePostIds: string[];
   address?: string;
   googlePlaceId?: string;
+  // The trip city the traveler chose while confirming; used when the address itself names none.
+  city?: string;
   matchStatus: "needs_confirmation" | "confirmed";
   // The user's own memo ("브런치는 주말만", "친구 추천"). Optional; older data has none.
   note?: string;
