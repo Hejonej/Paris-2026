@@ -13,13 +13,14 @@ import type { Day, Entry } from "./data";
 import { saveJournal, deleteJournal, validJournalEntry } from "./journal";
 import {
   savePlanning,
+  savePlanningPart,
   defaultConditions,
   applyDraft,
   validConditions,
   validDraft,
   planningSnapshot,
 } from "./planner";
-import type { PlanningConditions, PlanDraft } from "./planner";
+import type { PlanningConditions, PlanDraft, PlanningPart } from "./planner";
 import { setEntryTag } from "./activities";
 import type { ActivityTag } from "./data";
 import {
@@ -103,6 +104,7 @@ type Store = {
   deleteTrips: (ids: string[]) => Result;
   restoreTrip: (id: string) => Result;
   savePlanning: (id: string, conditions: PlanningConditions) => Result;
+  savePlanningPart: <K extends PlanningPart>(id: string, part: K, value: PlanningConditions[K]) => Result;
   saveDraft: (id: string, draft: PlanDraft) => Result;
   applyDraft: (
     id: string,
@@ -517,6 +519,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     },
     savePlanning: (id, c) => {
       const r = savePlanning(current.current, id, c);
+      if (r.ok) update(r.trips);
+      return { ok: r.ok, message: r.message };
+    },
+    savePlanningPart: (id, part, value) => {
+      const r = savePlanningPart(current.current, id, part, value);
       if (r.ok) update(r.trips);
       return { ok: r.ok, message: r.message };
     },

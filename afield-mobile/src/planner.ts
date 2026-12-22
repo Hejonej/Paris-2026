@@ -312,12 +312,64 @@ export function validConditions(c: unknown): c is PlanningConditions {
     )
   );
 }
+/** "9:00", "930", "14.30", "14시 30분" → "09:30" style; anything unreadable is returned as typed. */
+export function tidyClock(value: string) {
+  const v = value.trim().replace("：", ":");
+  const m =
+    /^(\d{1,2})\s*[:.시]\s*(\d{1,2})?\s*분?$/.exec(v) || /^(\d{1,2})(\d{2})$/.exec(v) || /^(\d{1,2})$/.exec(v);
+  if (!m) return value;
+  const tidy = `${m[1].padStart(2, "0")}:${(m[2] || "00").padStart(2, "0")}`;
+  return Number.isFinite(minutes(tidy)) ? tidy : value;
+}
+const tripDates = (trip: Trip) => new Set(trip.days.map((d) => d.date));
+/** What is wrong with the entered bookings, naming the booking, or "". */
+export function fixedError(trip: Trip, c: Pick<PlanningConditions, "fixed">) {
+  if (!Array.isArray(c?.fixed)) return "";
+  const dates = tripDates(trip);
+  for (const [i, f] of c.fixed.entries()) {
+    if (!f || typeof f !== "object") continue;
+    const name = typeof f.name === "string" ? f.name.trim() : "";
+    if (!name) return `${i + 1}번째 예약의 이름을 적어 주세요.`;
+    if (!Number.isFinite(minutes(f.time)))
+      return `예약 "${name}"의 시각을 14:30처럼 적어 주세요.`;
+    if (!(Number.isInteger(f.duration) && f.duration >= 15 && f.duration <= 1080))
+      return `고정 일정 "${name}"의 시간은 15분에서 1080분(18시간) 사이로 적어 주세요.`;
+    if (dates.size && !dates.has(f.date))
+      return `예약 "${name}"의 날짜가 여행 기간 밖이에요. 날짜를 확인해 주세요.`;
+    if (minutes(f.time) + f.duration > 1440)
+      return `예약 "${name}"이 자정을 넘어가요. 고정할 시간을 ${1440 - minutes(f.time)}분 이하로 적어 주세요.`;
+  }
+  return "";
+}
+function staysError(trip: Trip, c: Pick<PlanningConditions, "stays">) {
+  const dates = tripDates(trip);
+  if (
+    c.stays.some(
+      (s) =>
+        !s.name.trim() ||
+        !s.query.trim() ||
+        !dates.has(s.checkIn) ||
+        !dates.has(s.checkOut) ||
+        s.checkIn >= s.checkOut,
+    )
+  )
+    return "숙소 이름·주소와 체크인/체크아웃 날짜를 확인해 주세요. 숙박 기간은 여행 날짜 안이어야 해요.";
+  const stays = [...c.stays].sort((a, b) => a.checkIn.localeCompare(b.checkIn));
+  if (stays.some((s, i) => i > 0 && s.checkIn < stays[i - 1].checkOut))
+    return "숙소의 숙박 날짜가 겹쳐요. 체크아웃 날짜와 다음 체크인 날짜를 확인해 주세요.";
+  return "";
+}
+function flightsError(trip: Trip, c: Pick<PlanningConditions, "flights">) {
+  const dates = tripDates(trip);
+  return c.flights.some((f) => !f.pending && (!dates.has(f.date) || !f.query.trim()))
+    ? "항공편의 현지 날짜와 공항을 입력해 주세요."
+    : "";
+}
 export function conditionsError(trip: Trip, c: PlanningConditions) {
   if (Array.isArray(c?.selectedIds) && c.selectedIds.length > MAX_PLAN_PLACES)
     return `한 번에 최대 ${MAX_PLAN_PLACES}곳까지 제안받을 수 있어요. 지금 ${c.selectedIds.length}곳이 선택돼 있어요. 구간 버튼을 다시 누르거나 장소를 ${MAX_PLAN_PLACES}곳 이하로 골라 주세요.`;
-  const badFixed = Array.isArray(c?.fixed) && c.fixed.find((f) => f && !(Number.isInteger(f.duration) && f.duration >= 15 && f.duration <= 1080));
-  if (badFixed)
-    return `고정 일정 "${badFixed.name || badFixed.date}"의 시간은 15분에서 1080분(18시간) 사이로 적어 주세요.`;
+  const fixedProblem = fixedError(trip, c);
+  if (fixedProblem) return fixedProblem;
   if (!validConditions(c))
     return "입력한 시간과 여행 조건을 다시 확인해 주세요.";
   if (minutes(c.start) >= minutes(c.end))
@@ -340,35 +392,8 @@ export function conditionsError(trip: Trip, c: PlanningConditions) {
   const ready = new Set(readyPlaces(trip).map((p) => p.id));
   if (c.selectedIds.some((id) => !ready.has(id)))
     return "위치가 확인된 저장 장소만 선택할 수 있어요.";
-  if (
-    c.stays.some(
-      (s) =>
-        !s.name.trim() ||
-        !s.query.trim() ||
-        !dates.has(s.checkIn) ||
-        !dates.has(s.checkOut) ||
-        s.checkIn >= s.checkOut,
-    )
-  )
-    return "숙소 이름·주소와 체크인/체크아웃 날짜를 확인해 주세요. 숙박 기간은 여행 날짜 안이어야 해요.";
-  const stays = [...c.stays].sort((a, b) => a.checkIn.localeCompare(b.checkIn));
-  if (stays.some((s, i) => i > 0 && s.checkIn < stays[i - 1].checkOut))
-    return "숙소의 숙박 날짜가 겹쳐요. 체크아웃 날짜와 다음 체크인 날짜를 확인해 주세요.";
-  if (
-    c.flights
-      .filter((f) => !f.pending)
-      .some((f) => !f.pending && (!dates.has(f.date) || !f.query.trim()))
-  )
-    return "항공편의 현지 날짜와 공항을 입력해 주세요.";
-  if (
-    c.fixed.some(
-      (f) =>
-        !dates.has(f.date) ||
-        !f.name.trim() ||
-        minutes(f.time) + f.duration > 1440,
-    )
-  )
-    return "예약 일정의 날짜·이름·시간을 확인해 주세요.";
+  const entered = staysError(trip, c) || flightsError(trip, c);
+  if (entered) return entered;
   const ids = [...c.stays, ...c.flights, ...c.fixed].map((x) => x.id);
   if (new Set(ids).size !== ids.length)
     return "같은 고정 일정을 중복 입력할 수 없어요.";
@@ -431,6 +456,8 @@ export type ArrivalContext = {
   travelVerified: boolean;
   luggageNeedsConfirmation: boolean;
 };
+/** Ends every notice about a time the traveler should look at; the review shows these up front. */
+export const CHECK_TIME = "시각을 확인해 주세요.";
 export function dayBase(
   trip: Trip,
   c: PlanningConditions,
@@ -462,8 +489,9 @@ export function dayBase(
     const saved = existing.find((e) => e.anchorKey === row.id);
     if (saved) {
       if (saved.time !== row.time)
-        issues.push(
-          `${date} ${row.name}: 기존 확정 시각과 새 조건이 달라요. 기존 일정을 보호하므로 먼저 확인해 주세요.`,
+        // Moved by hand, or an earlier buffer/flight setting: keep the traveler's entry, only tell them.
+        advisories.push(
+          `${row.name}: 일정에 있는 ${saved.time}을 그대로 두었어요. 지금 항공편·숙소 설정으로는 ${row.time}이에요. ${CHECK_TIME}`,
         );
       return;
     }
@@ -495,10 +523,12 @@ export function dayBase(
         ),
       );
     if (conflict) {
-      issues.push(
-        `${date} ${row.name}: ${soft ? "고정 일정과 겹쳐 시간을 비워 두었어요." : "기존 일정 또는 다른 고정 조건과 겹쳐요."}`,
-      );
-      if (soft) return;
+      if (soft) {
+        issues.push(`${date} ${row.name}: 고정 일정과 겹쳐 시간을 비워 두었어요.`);
+        return;
+      }
+      // Both stay in the plan: the traveler sees the overlap and decides, the plan is not refused.
+      advisories.push(`${date} ${row.name} ${row.time}: 다른 일정과 시간이 겹쳐요. ${CHECK_TIME}`);
     }
     anchors.push(row);
   };
@@ -970,6 +1000,34 @@ export function savePlanning(trips: Trip[], id: string, c: PlanningConditions) {
   const trip = trips.find((t) => t.id === id && !t.deletedAt);
   const error = trip ? conditionsError(trip, c) : "여행을 찾을 수 없어요.";
   if (error) return { trips, ok: false, message: error };
+  return storePlanning(trips, id, c);
+}
+export type PlanningPart = "stays" | "flights" | "fixed";
+/**
+ * Saves only one entered part onto the latest stored conditions. A problem elsewhere (an old
+ * stay outside the dates, a place no longer ready) must not stop a booking from being saved;
+ * the full check still runs before asking for a plan.
+ */
+export function savePlanningPart<K extends PlanningPart>(
+  trips: Trip[],
+  id: string,
+  part: K,
+  value: PlanningConditions[K],
+) {
+  const trip = trips.find((t) => t.id === id && !t.deletedAt);
+  if (!trip) return { trips, ok: false, message: "여행을 찾을 수 없어요." };
+  const next: PlanningConditions = {
+    ...(trip.planning || defaultConditions(trip)),
+    [part]: value,
+  };
+  const check = { stays: staysError, flights: flightsError, fixed: fixedError }[part];
+  const error =
+    check(trip, next) ||
+    (validConditions(next) ? "" : "입력한 날짜와 시간을 다시 확인해 주세요.");
+  if (error) return { trips, ok: false, message: error };
+  return storePlanning(trips, id, next);
+}
+function storePlanning(trips: Trip[], id: string, c: PlanningConditions) {
   return {
     trips: trips.map((t) =>
       t.id === id
