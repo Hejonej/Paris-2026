@@ -2805,7 +2805,7 @@ test("screen recording import keeps sampled frames, records an undeployed server
       const body = JSON.parse(config.body);
       assert.equal(body.source.platform, "xiaohongshu");
       assert.equal(body.images[0].data, "AAAA");
-      return calls === 1
+      return calls <= 2 // both batches of the first run
         ? { ok: false, status: 404, json: async () => ({}) }
         : {
             ok: true,
@@ -3709,4 +3709,57 @@ test("a time is picked with the wheel or a one-tap time, never typed", async () 
   assert.equal(values.b, "");
   assert.equal(wheels().length, 0);
   await act(async () => tree.unmount());
+});
+
+test("going through posts: the next two are read ahead, not the whole list, and open without another request", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  await act(async () =>
+    base.store.importInstagram(
+      "paris",
+      Array.from({ length: 6 }, (_, i) => ({ ...bbqPost, id: `a${i}`, url: `https://www.instagram.com/p/Ahead${i}/`, name: `글 ${i}`, caption: `기념품 추천 글 번호${i}`, candidates: [] })),
+    ),
+  );
+  const posts = base.store.trips[0].inspirations;
+  const raw = seed.raw;
+  await act(async () => base.tree.unmount());
+  const asked = [];
+  const options = {
+    fetcher: async (url, config) => {
+      asked.push(JSON.parse(config.body).text.match(/번호(\d)/)[1]);
+      return { ok: true, status: 200, json: async () => ({ ...bbqReading, candidates: [] }) };
+    },
+  };
+  const h = harness({ tripId: "paris", postId: posts[0].id, review: "1" }, raw, options);
+  const v = await mountScreen(h, inspirationScreen);
+  await act(async () => {});
+  await act(async () => {});
+  assert.deepEqual(asked, ["0", "1", "2"]);
+  const { tripPostItem } = h.load("src/inbox.ts");
+  assert.ok(tripPostItem(v.inbox.state, "paris", posts[1].id).reading);
+  assert.equal(tripPostItem(v.inbox.state, "paris", posts[3].id), undefined);
+  // Reading ahead does not mark anything as seen.
+  assert.ok(v.store.trips[0].inspirations.every((p) => !p.reviewed));
+  await act(async () => v.tree.unmount());
+  // Opened from a list (not one by one): only that post.
+  asked.length = 0;
+  const h2 = harness({ tripId: "paris", postId: posts[4].id }, raw, options);
+  const v2 = await mountScreen(h2, inspirationScreen);
+  await act(async () => {});
+  assert.deepEqual(asked, ["4"]);
+  await act(async () => v2.tree.unmount());
+});
+
+test("the same post is never asked for twice at once", async () => {
+  const waiting = [];
+  const h = harness({}, null, { fetcher: () => new Promise((r) => waiting.push(r)) });
+  const { readTripPost } = h.load("src/inboxRun.ts");
+  const inbox = { openTripPost: () => ({ id: "x" }), applyReading: () => ({ ok: true, message: "" }) };
+  const post = { ...bbqPost, candidates: [] };
+  const a = readTripPost("paris", post, "", inbox);
+  const b = readTripPost("paris", post, "", inbox);
+  assert.equal(waiting.length, 1);
+  waiting[0]({ ok: true, status: 200, json: async () => bbqReading });
+  assert.equal((await a).ok, true);
+  assert.equal((await b).ok, true);
 });

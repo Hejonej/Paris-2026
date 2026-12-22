@@ -1758,7 +1758,7 @@ export default function Plan() {
                     onChange={(v) => change("date", v)}
                   />
                   <TimeFields
-                    items={[{ label: `고정 일정 ${index + 1} 시각`, value: event.time, onChange: (v) => change("time", v), quick: ["10:00", "12:00", "14:00", "18:00", "19:00"] }]}
+                    items={[{ label: `고정 일정 ${index + 1} 시각`, value: event.time, onChange: (v) => change("time", v), quick: ["10:00", "12:00", "14:00", "19:00"] }]}
                   />
                   <Label>예약으로 고정할 시간 · 분</Label>
                   <Field

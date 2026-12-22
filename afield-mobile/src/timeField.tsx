@@ -8,7 +8,7 @@ import { Label } from "./ui";
 import { ui } from "./theme";
 
 const VALID = /^([01]\d|2[0-3]):[0-5]\d$/;
-export const COMMON_TIMES = ["09:00", "12:00", "15:00", "18:00", "20:00"];
+export const COMMON_TIMES = ["09:00", "12:00", "15:00", "18:00"];
 
 export function timeToDate(time: string, fallback = "10:00") {
   const [h, m] = (VALID.test(time) ? time : fallback).split(":").map(Number);
