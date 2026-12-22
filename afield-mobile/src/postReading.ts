@@ -52,7 +52,9 @@ export function normalizePostReading(raw: unknown, mediaIds: string[]) {
     if (!row || typeof row !== "object") continue;
     const r = row as Record<string, unknown>;
     const name = clip(r.name, 90);
-    const brand = clip(r.brand, 60);
+    // The reader often repeats the brand inside the name ("DJ&A Mushroom Crisps"): shown once.
+    const named = clip(r.brand, 60);
+    const brand = named && placeKey(name).includes(placeKey(named)) ? "" : named;
     const k = placeKey(brand + name);
     if (name.length < 1 || seenProducts.has(k)) continue;
     seenProducts.add(k);
