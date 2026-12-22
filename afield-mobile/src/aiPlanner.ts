@@ -25,6 +25,7 @@ import {
   datesMatchCity,
   CARRY_MAX,
 } from "./planBatches";
+import { byPriority, recommendedTimes } from "./recommended";
 export const PLAN_ENDPOINT =
   "https://travel-ai.luckyjungheywon.workers.dev/plan";
 export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
@@ -37,9 +38,10 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
       d.items.map((e) => e.placeId || e.location?.placeId),
     ),
   );
-  const places = planPlaces(trip).filter(
-    (p) => c.selectedIds.includes(p.id) && !used.has(p.id),
-  );
+  const priority = byPriority(trip);
+  const places = planPlaces(trip)
+    .filter((p) => c.selectedIds.includes(p.id) && !used.has(p.id))
+    .sort((a, b) => priority(a.id, b.id));
   if (!places.length)
     throw Error("일정에 아직 넣지 않은, 위치가 확인된 장소를 선택해 주세요.");
   if (!trip.days.some((d) => d.date >= localToday()))
@@ -139,16 +141,16 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
       durations: {},
       notes: c.notes,
     },
-    places: [
-      ...places.filter((p) => c.mustIds.includes(p.id)),
-      ...places.filter((p) => !c.mustIds.includes(p.id)),
-    ].map((p) => ({
+    places: places.map((p) => ({
       id: p.id,
       placeId: p.id,
       name: p.name,
       address: p.query,
       category: p.category,
       must: c.mustIds.includes(p.id),
+      ...(recommendedTimes(trip, p.id)
+        ? { recommendedByPosts: recommendedTimes(trip, p.id) }
+        : {}),
     })),
     mustPlaceIds: c.mustIds,
     transferBufferMinutes: c.buffer,
@@ -660,18 +662,23 @@ const toSuggestion = (r: PlanRow) => ({
   reason: r.reason,
 });
 // The app, not the AI, guarantees must-go first: an unplaced must-go takes the seat of an
-// ordinary place on a day in its city when the same time still passes every check.
+// ordinary place on a day in its city when the same time still passes every check. A place that
+// several posts recommend does the same, but only against places no second post recommends.
 function promoteMusts(
   trip: Trip,
   draft: PlanDraft,
   routeContext?: RouteContext,
 ): PlanDraft {
   const c = trip.planning!;
-  const waiting = draft.unplaced.filter((u) => c.mustIds.includes(u.id));
+  const isMust = (id: string) => c.mustIds.includes(id);
+  const waiting = draft.unplaced
+    .filter((u) => isMust(u.id) || recommendedTimes(trip, u.id))
+    .sort((a, b) => byPriority(trip)(a.id, b.id));
   if (!waiting.length) return draft;
   const pool = new Map(readyPlaces(trip).map((p) => [p.id, p]));
   let rows = [...draft.rows];
   let swapped = 0;
+  let recommended = 0;
   for (const u of waiting) {
     const p = pool.get(u.id);
     if (!p) continue;
@@ -681,11 +688,13 @@ function promoteMusts(
       .filter(
         (r) =>
           r.placeId &&
-          !c.mustIds.includes(r.placeId) &&
+          !isMust(r.placeId) &&
+          (isMust(u.id) || !recommendedTimes(trip, r.placeId)) &&
           (r.tag === "meal") === meal &&
           datesMatchCity(trip, [r.date], city),
       )
-      .reverse();
+      .reverse()
+      .sort((a, b) => byPriority(trip)(b.placeId!, a.placeId!));
     for (const seat of seats) {
       const trial = decodePlan(
         trip,
@@ -697,7 +706,9 @@ function promoteMusts(
               placeId: u.id,
               date: seat.date,
               time: seat.time,
-              reason: "꼭 가기 장소라 일반 장소보다 먼저 넣었어요.",
+              reason: isMust(u.id)
+                ? "꼭 가기 장소라 일반 장소보다 먼저 넣었어요."
+                : `저장한 게시물 ${recommendedTimes(trip, u.id)}개가 추천한 곳이라 먼저 넣었어요.`,
             },
           ],
         },
@@ -708,22 +719,26 @@ function promoteMusts(
         trial.rows.some((r) => r.placeId === u.id)
       ) {
         rows = trial.rows;
-        swapped++;
+        if (isMust(u.id)) swapped++;
+        else recommended++;
         break;
       }
     }
   }
-  if (!swapped) return draft;
+  if (!swapped && !recommended) return draft;
   const out = decodePlan(trip, { suggestions: rows.map(toSuggestion) }, routeContext);
   const before = new Map(draft.unplaced.map((u) => [u.id, u.reason]));
   out.unplaced = out.unplaced.map((u) => ({
     ...u,
     reason:
       before.get(u.id) ||
-      "꼭 가기 장소에 자리를 양보했어요. 다른 날에 다시 넣어 볼게요.",
+      "꼭 가기나 여러 번 추천된 장소에 자리를 양보했어요. 다른 날에 다시 넣어 볼게요.",
   }));
   out.issues = [
-    `꼭 가기 장소 ${swapped}곳을 넣으려고 일반 장소 ${swapped}곳을 뺐어요.`,
+    ...(swapped ? [`꼭 가기 장소 ${swapped}곳을 넣으려고 일반 장소 ${swapped}곳을 뺐어요.`] : []),
+    ...(recommended
+      ? [`여러 게시물이 추천한 ${recommended}곳을 넣으려고 한 번만 나온 장소 ${recommended}곳을 뺐어요.`]
+      : []),
     ...draft.issues,
   ];
   return out;
@@ -774,7 +789,7 @@ export function explainUnplaced(trip: Trip, draft: PlanDraft): PlanDraft {
       else if (must && s.musts > seats)
         reason = `${city}에 머무는 ${s.days}일 × 하루 ${perDay}곳(여행 속도 '${pace}') = ${seats}자리인데 꼭 가기 장소가 ${s.musts}곳이라 다 넣지 못했어요.${c.pace !== "active" ? " 여행 속도를 '알차게'로 바꾸면 하루 7곳까지 넣어요." : ""}`;
       else if (s.placed >= seats)
-        reason = `${city}에 머무는 ${s.days}일이 하루 ${perDay}곳(여행 속도 '${pace}')으로 다 찼어요. 꼭 가기 장소를 먼저 넣었어요.`;
+        reason = `${city}에 머무는 ${s.days}일이 하루 ${perDay}곳(여행 속도 '${pace}')으로 다 찼어요. 꼭 가기와 여러 번 추천된 장소를 먼저 넣었어요.`;
       else if (must)
         reason = `${city} 일정의 빈 시간(숙소·항공편·식사 사이)과 이동 시간을 맞춰 보니, 일반 장소와 바꿔 봐도 들어갈 자리가 없었어요.${/AI|양보/.test(u.reason) ? "" : ` (${u.reason})`}`;
       return { ...u, reason };
@@ -842,16 +857,15 @@ async function batchedPlan(
     const carried = carry
       .filter((id) => !placed.has(id) && !own.includes(id))
       .filter((id) => datesMatchCity(trip, dates, cityOfPlace(trip, id)))
-      .sort((a, b) => Number(c.mustIds.includes(b)) - Number(c.mustIds.includes(a)))
+      .sort(byPriority(trip))
       .filter((id, i) => c.mustIds.includes(id) || i < CARRY_MAX);
     carry = carry.filter((id) => !carried.includes(id));
-    // Must-go places take the day's seats first; extra ordinary places wait for a later piece.
+    // Must-go places, then the most recommended, take the day's seats first; extra ordinary places wait for a later piece.
     const isMust = (id: string) => c.mustIds.includes(id);
     const ordered = [
       ...own.filter(isMust),
       ...carried.filter(isMust),
-      ...own.filter((id) => !isMust(id)),
-      ...carried.filter((id) => !isMust(id)),
+      ...[...own, ...carried].filter((id) => !isMust(id)).sort(byPriority(trip)),
     ];
     const seats = dates.length * paceVisits(c.pace) + 4;
     const extra = ordered.slice(seats).filter((id) => !isMust(id));
@@ -984,6 +998,9 @@ export function encodePlanRequest(
   payload.request =
     instruction +
     " PURPOSE: the traveler wants to enjoy as many GOOD places as possible, efficiently along the route AND each at the right time of day; nearness alone is not the goal. Time-of-day fit: pubs, bars, rooftop/view bars, jazz and wine bars go in the evening (17:00 or later), never mid-afternoon; brunch/breakfast places in the morning to early lunch; coffee/cafes as short breaks; takeaway/dessert/ice cream stops are short (about 15-30 minutes) and must not hold a long gap; viewpoints suit sunset when possible. Fill the day's meal slots with fitting saved restaurants when any exist. The traveler sees only the part of the day (아침/점심/오후/저녁/밤), never clock times, except for bookings, flights and hotel check-in/out: the HH:MM you return is for order and feasibility only, so get the part of the day right and fit in more good places rather than tuning exact minutes, and never mention clock times in reasons (say 아침, 점심, 오후, 저녁 or 밤)." +
+    (body.places.some((p) => p.recommendedByPosts)
+      ? " recommendedByPosts = how many different posts the traveler saved recommend that place. After must places, give these places seats before ordinary ones, more posts first, whenever not everything fits; still choose the day, order and time of day yourself so the route and the time-of-day fit stay good."
+      : "") +
     (body.conditions.notes?.trim()
       ? " TRAVELER'S OWN CONDITIONS, written by the traveler for this plan; follow them as closely as the fixed bookings allow and mention in reasons how they were followed: " +
         JSON.stringify(body.conditions.notes.trim().slice(0, 2000)) +

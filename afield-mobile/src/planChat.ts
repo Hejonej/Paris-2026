@@ -9,6 +9,7 @@ import type { PlanDraft, PlanRow } from "./planner";
 import { readyPlaces, minutes } from "./planner";
 import { inferActivity } from "./activities";
 import { PLAN_ENDPOINT } from "./aiPlanner";
+import { recommendedTimes } from "./recommended";
 
 export type ChatTurn = {
   role: "user" | "assistant";
@@ -67,6 +68,7 @@ export function buildChatRequest(
       address: p.query,
       inProposal: inDraft.has(p.id),
       must: must.has(p.id),
+      ...(recommendedTimes(trip, p.id) ? { recommendedByPosts: recommendedTimes(trip, p.id) } : {}),
     }));
   const dates = [...new Set([...draft.rows, ...draft.anchors].map((r) => r.date))].sort();
   const itinerary = trip.days
