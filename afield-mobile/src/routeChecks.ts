@@ -105,8 +105,9 @@ export function collectPendingTransfers(
 ): PendingTransfer[] {
   return bases.flatMap((base) => [
     ...(base.arrivalTransfer ? [base.arrivalTransfer] : []),
-    ...edgesFor(trip, base, rows).flatMap(([a, b]) =>
-      assessRoute(facts, a.query!, b.query!, modes(c)).kind === "pending"
+    ...edgesFor(trip, base, rows).flatMap(([a, b]) => {
+      const leg = assessRoute(facts, a.query!, b.query!, modes(c));
+      return leg.kind === "pending"
         ? [
             {
               date: base.date,
@@ -114,15 +115,15 @@ export function collectPendingTransfers(
               to: b.query!,
               fromName: a.name,
               toName: b.name,
-              planSlotMinutes: 30,
+              planSlotMinutes: leg.minutes,
               rowIds: [
                 ...(a.proposal ? [a.id] : []),
                 ...(b.proposal ? [b.id] : []),
               ],
             },
           ]
-        : [],
-    ),
+        : [];
+    }),
   ]);
 }
 export function routeConflicts(
@@ -164,7 +165,7 @@ export function routeExplanation(
     (p) => p.rowIds.includes(row.id),
   );
   if (pending)
-    return `${pending.fromName} → ${pending.toName}: 대중교통 소요시간 미확인인 배치안이에요. 검토용 이동 공간 30분과 여유 ${c.buffer}분은 임시로 확보했으며 실제 교통시간이 아니에요.`;
+    return `${pending.fromName} → ${pending.toName}: 소요시간 미확인인 배치안이에요. 검토용 이동 공간 ${pending.planSlotMinutes}분과 여유 ${c.buffer}분은 임시로 확보했으며 실제 교통시간이 아니에요.`;
   const base = bases.find((b) => b.date === row.date);
   const incoming =
     base && edgesFor(trip, base, rows).find(([, b]) => b.id === row.id);
@@ -173,7 +174,7 @@ export function routeExplanation(
   const [a, b] = incoming;
   const assessment = assessRoute(facts, a.query!, b.query!, modes(c));
   if (assessment.kind === "pending")
-    return `${a.name}에서 대중교통으로 이동할 배치안이에요. 소요시간은 미확인이며, 검토용 이동 공간 30분과 여유 ${c.buffer}분을 임시로 확보했어요.`;
+    return `${a.name}에서 이동할 배치안이에요. 소요시간은 미확인이며, 검토용 이동 공간 ${assessment.minutes}분과 여유 ${c.buffer}분을 임시로 확보했어요.`;
   if (assessment.kind === "missing")
     return "선택한 이동수단의 경로를 확인해 주세요.";
   if (!assessment.route)

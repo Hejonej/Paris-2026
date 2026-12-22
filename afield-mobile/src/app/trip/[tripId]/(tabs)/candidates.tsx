@@ -1,3 +1,5 @@
+import { LeftOutList } from "../../../../leftOutUI";
+import { LEFT_TEXT, openLeftOut } from "../../../../leftOut";
 import { SwipeRow } from "../../../../swipeRow";
 import * as Clipboard from "expo-clipboard";
 import { useInbox } from "../../../../inboxStore";
@@ -22,7 +24,7 @@ import { Text, Pressable, View, FlatList, ScrollView, Share } from "react-native
 import { Ionicons } from "@expo/vector-icons";
 import { inspirationProgress, nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
 import { H, P, Action, Label, Field, s } from "../../../../ui";
-import { StatusLine } from "../../../../sheet";
+import { Sheet, StatusLine } from "../../../../sheet";
 import { tripPlaces, dateLabel } from "../../../../data";
 import { useTripParams } from "../../../../route";
 import { useTrips } from "../../../../store";
@@ -104,6 +106,13 @@ export default function Candidates() {
   const confirmed = (p: (typeof list)[number]) =>
     !("matchStatus" in p) || p.matchStatus === "confirmed";
   const ready = list.filter(confirmed).filter((p) => !scheduled(p.id).length);
+  // Why the last applied AI plan left places out; gone from here once a place is scheduled.
+  const leftOut = openLeftOut(trip).filter((i) => {
+    const p = list.find((x) => x.id === i.id);
+    return !!p && confirmed(p) && (cityFilter === "all" || cityOf(p) === cityFilter);
+  });
+  const leftWhy = new Map(leftOut.map((i) => [i.id, i]));
+  const [whyOpen, setWhyOpen] = useState(false);
   const needsAddress = list.filter((p) => !confirmed(p)).length;
   const openPost = (postId: string) =>
     router.push({
@@ -454,6 +463,14 @@ export default function Candidates() {
                   onPress={() => router.push({ pathname: "/trip/[tripId]/duplicates", params: { tripId } })}
                 />
               )}
+              {leftOut.length > 0 && (
+                <TaskRow
+                  icon="help-circle-outline"
+                  text={`AI 일정에서 빠진 곳 ${leftOut.length}`}
+                  action="이유 보기"
+                  onPress={() => setWhyOpen(true)}
+                />
+              )}
               {ready.length > 0 && (
                 <TaskRow
                   icon="sparkles-outline"
@@ -645,7 +662,9 @@ export default function Candidates() {
                   ? "주소 확인 필요"
                   : scheduled(r.place.id).length
                     ? `일정에 있음 · ${scheduled(r.place.id).map((d) => dateLabel(d.date)).join(", ")}`
-                    : "일정에 없음"
+                    : leftWhy.has(r.place.id)
+                      ? `빠짐 · ${LEFT_TEXT[leftWhy.get(r.place.id)!.code].short}`
+                      : "일정에 없음"
               }
               tone={!confirmed(r.place) ? "unconfirmed" : scheduled(r.place.id).length ? "scheduled" : "plain"}
             />
@@ -654,6 +673,19 @@ export default function Candidates() {
         )
       }
     />
+    {!!trip?.leftOut && (
+      <Sheet visible={whyOpen} title="AI 일정에서 빠진 곳" onClose={() => setWhyOpen(false)}>
+        <LeftOutList
+          trip={trip}
+          items={leftOut}
+          title={`${dateLabel(trip.leftOut.start)} – ${dateLabel(trip.leftOut.end)} 일정`}
+          onTighter={() => {
+            setWhyOpen(false);
+            router.push({ pathname: "/trip/[tripId]/plan", params: { tripId, tighter: "1" } });
+          }}
+        />
+      </Sheet>
+    )}
     {editing && !undo && (
       <View
         accessibilityLiveRegion="polite"

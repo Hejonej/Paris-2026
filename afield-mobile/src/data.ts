@@ -1,4 +1,5 @@
 import type { PlanningConditions, PlanDraft } from "./planner";
+import type { LeftOutRecord } from "./leftOut";
 export type TravelMode = "walking" | "transit" | "driving";
 export type EntryLocation = {
   label: string;
@@ -67,6 +68,8 @@ export type Trip = {
   coverUri?: string;
   planning?: PlanningConditions;
   planDraft?: PlanDraft;
+  // Why the last applied plan left places out, shown in 가고 싶은 곳.
+  leftOut?: LeftOutRecord;
   deletedAt?: string;
   id: string;
   name: string;

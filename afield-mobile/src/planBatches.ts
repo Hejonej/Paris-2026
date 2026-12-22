@@ -114,6 +114,7 @@ export function batchRouteContext(
   }
   return {
     ...routeContext,
+    points: routeContext.points && Object.fromEntries(Object.entries(routeContext.points).filter(([q]) => queries.has(q))),
     routes: routeContext.routes.filter((r) => queries.has(r.from) && queries.has(r.to)),
     geography: routeContext.geography && {
       ...routeContext.geography,

@@ -3,11 +3,11 @@ import Constants from "expo-constants";
 import type { TravelMode, Trip } from "./data";
 import { entryLocation } from "./routing";
 import { dayBase, planningModes, planPlaces, localToday, PACE_VISITS } from "./planner";
-import { validRouteContext } from "./routeFacts";
+import { GUESS_WALK_KM, validRouteContext } from "./routeFacts";
 import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
 import type { RouteContext, RouteFact } from "./routeFacts";
-import { groupDays } from "./dayGroups";
+import { groupDays, km } from "./dayGroups";
 import { recommendedTimes } from "./recommended";
 import type { LatLng } from "./dayGroups";
 // Published app: the Claude Worker holds the Google key (worker-proposals/afield-claude-ai.js /routes).
@@ -260,10 +260,39 @@ async function largePlanRoutes(trip: Trip, used: Set<string | undefined>, signal
           : "가까운 장소끼리 하루씩 묶었어요.",
     },
   };
+  data.points = Object.fromEntries(
+    [...places.map((p) => p.query), ...days.flatMap((d) => d.addresses)]
+      .filter((q) => located.has(q))
+      .map((q) => [q, located.get(q)!]),
+  );
   if (!validRouteContext(data)) throw Error("지도 응답 형식을 확인하지 못했어요.");
   data.policyVersion = 3;
   data.allowUnverifiedTransit = planningModes(c).includes("transit");
   return data;
+}
+/** Real travel times for the legs a finished plan only guessed; one that cannot be looked up is left out. */
+export async function lookUpLegs(
+  trip: Trip,
+  facts: RouteContext,
+  legs: { from: string; to: string }[],
+  signal?: AbortSignal,
+): Promise<RouteFact[]> {
+  const modes = routeModes(trip);
+  const out: RouteFact[] = [];
+  let failed = 0;
+  for (const { from, to } of legs) {
+    const walk = modes.includes("walking") && (modes.length === 1 || km(facts.points?.[from], facts.points?.[to]) <= GUESS_WALK_KM);
+    const mode = walk ? "walking" : modes.find((m) => m === "transit") || modes.find((m) => m === "driving") || "walking";
+    try {
+      out.push(await liveLeg(from, to, mode, signal));
+      failed = 0;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      // The map server is not answering: keep the guesses instead of waiting for every leg.
+      if (++failed >= 3) break;
+    }
+  }
+  return out;
 }
 const located = new Map<string, LatLng>();
 async function locateAll(queries: string[], signal?: AbortSignal) {

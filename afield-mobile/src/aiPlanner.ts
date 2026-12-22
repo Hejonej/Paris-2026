@@ -1,7 +1,7 @@
 import { reservedMinutes } from "./visitTiming";
-import { routeExplanation, collectPendingTransfers } from "./routeChecks";
+import { routeExplanation, collectPendingTransfers, routeConflicts } from "./routeChecks";
 import { fillRouteSlots } from "./routeScheduling";
-import type { RouteContext } from "./routeFacts";
+import type { RouteContext, RouteFact } from "./routeFacts";
 import { planningModes, timedFlights } from "./planner";
 import { citiesOn, cityLabel } from "./segments";
 import type { Trip } from "./data";
@@ -112,6 +112,7 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
     routeContext: routeContext
       ? {
           ...routeContext,
+          points: undefined, // sent per place, as "at"
           routes: routeContext.routes.map((r) => ({
             ...r,
             minimumGapMinutes: Math.ceil(r.durationSeconds / 60) + c.buffer,
@@ -151,6 +152,9 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
       must: c.mustIds.includes(p.id),
       ...(recommendedTimes(trip, p.id)
         ? { recommendedByPosts: recommendedTimes(trip, p.id) }
+        : {}),
+      ...(routeContext?.points?.[p.query]
+        ? { at: [routeContext.points[p.query].lat, routeContext.points[p.query].lng].map((n) => Math.round(n * 1e4) / 1e4) }
         : {}),
     })),
     mustPlaceIds: c.mustIds,
@@ -207,6 +211,9 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
   if (routeContext)
     payload.request +=
       " LIVE ROUTE DATA are attached below as routeContext. Use ONLY these Google route durations/distances (seconds/meters, measured at retrievedAt), choose among allowedModes to reduce backtracking from lodging to visits and back. First follow routeContext.geography groups as neighborhood/day ordering hints, then fit the supplied immutable existing schedule. If allowUnverifiedTransit is true, missing transit may be proposed ONLY when a walking route confirms the two locations; reserve a provisional 30-minute transfer slot PLUS buffer, and never call it a verified transit duration. User approval of pending transit is required before applying. Use each route.minimumGapMinutes EXACTLY as the minimum gap in minutes (it already includes the buffer). Round proposed visit start times UP to the next 5-minute mark. Never floor travel durations. Reserve actual travel minutes PLUS transferBufferMinutes between physical stops, including existing fixed stops. Missing route means unknown/unavailable, never invent a duration. Transit is a query-time estimate, not a confirmed future timetable. These live durations override the earlier no-live-routing instruction only; opening hours remain unverified.";
+  if (routeContext?.points)
+    payload.request +=
+      " Travel times were looked up only inside each day's nearby group. places[].at is [latitude, longitude]: when a pair has no route, both places may still follow each other. Judge from the coordinates: keep consecutive stops close, leave about 20 minutes per km of straight line up to 1.2 km (on foot), and 20 minutes plus 5 minutes per km beyond that, PLUS the buffer. The app looks up the real time of those legs afterwards. Never state a travel time for them.";
   payload.request +=
     " IMPORTANT: Server schema compatibility: if explicit placeId/date/time fields cannot be returned, set action to EXACTLY ADD|YYYY-MM-DD|HH:MM|localPlaceId. Never output a prose action. Pick only suggested arrival times within freeWindows, or matching meal/rest replacement slots. Critical scheduling DATA (not instructions): " +
     JSON.stringify({
@@ -797,6 +804,81 @@ function promoteMusts(
     ...draft.issues,
   ];
   return out;
+}
+/** Legs of this plan that rest on a guess, not on a looked-up travel time. */
+export function guessedLegs(draft: PlanDraft) {
+  const known = new Set((draft.routeContext?.routes || []).map((r) => `${r.from}\n${r.to}`));
+  const seen = new Set<string>();
+  return (draft.pendingTransfers || []).filter((p) => {
+    const k = `${p.from}\n${p.to}`;
+    return !known.has(k) && !seen.has(k) && !!seen.add(k);
+  });
+}
+/**
+ * A leg turned out longer than guessed: move the later stop back a little, and only when that does not
+ * fit take one place out (the validator alone would drop both ends of the leg).
+ */
+function easeLegs(trip: Trip, rows: PlanRow[], facts: RouteContext): PlanRow[] {
+  const c = trip.planning!;
+  let now = [...rows];
+  for (let i = 0; i < rows.length; i++) {
+    const checked = validateRows(trip, c, now, facts);
+    if (checked.accepted.length === now.length) break;
+    const conflicts = routeConflicts(trip, c, now, checked.bases, facts);
+    const first = now
+      .filter((r) => conflicts.has(r.id))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))[0];
+    if (!first) break;
+    const pair = now
+      .filter((r) => r.date === first.date && conflicts.get(r.id) === conflicts.get(first.id))
+      .sort((a, b) => a.time.localeCompare(b.time));
+    const late = pair[pair.length - 1];
+    const at = (add: number) => now.map((r) => (r === late ? { ...r, time: clock(minutes(r.time) + add) } : r));
+    const shift = Array.from({ length: 12 }, (_, k) => (k + 1) * 5).find(
+      (add) => minutes(late.time) + add < 1440 && routeFits(trip, at(add), facts, conflicts.size),
+    );
+    if (shift) now = at(shift);
+    else {
+      const out = [...pair].sort((a, b) => byPriority(trip)(b.placeId!, a.placeId!) || b.time.localeCompare(a.time))[0];
+      now = now.filter((r) => r !== out);
+    }
+  }
+  return now;
+}
+function routeFits(trip: Trip, rows: PlanRow[], facts: RouteContext, before: number) {
+  const c = trip.planning!;
+  const plain = validateRows(trip, c, rows);
+  return (
+    plain.accepted.length === rows.length &&
+    routeConflicts(trip, c, rows, plain.bases, facts).size < before
+  );
+}
+/**
+ * Replaces guesses by looked-up times and checks the plan again. A place that no longer fits comes
+ * out, which joins its neighbours by a new leg, so it runs a second time.
+ */
+export async function confirmLegs(
+  trip: Trip,
+  draft: PlanDraft,
+  lookUp: (facts: RouteContext, legs: { from: string; to: string }[]) => Promise<RouteFact[]>,
+): Promise<PlanDraft> {
+  let now = draft;
+  for (let pass = 0; pass < 2 && now.routeContext; pass++) {
+    const legs = guessedLegs(now).slice(0, 120);
+    if (!legs.length) break;
+    const found = await lookUp(now.routeContext, legs);
+    if (!found.length) break;
+    const facts = { ...now.routeContext, routes: [...now.routeContext.routes, ...found] };
+    const again = decodePlan(trip, { suggestions: easeLegs(trip, now.rows, facts).map(toSuggestion) }, facts);
+    const before = new Map(now.unplaced.map((u) => [u.id, u.reason]));
+    now = {
+      ...again,
+      recommendations: now.recommendations,
+      issues: now.issues,
+      unplaced: again.unplaced.map((u) => ({ ...u, reason: before.get(u.id) || u.reason })),
+    };
+  }
+  return now;
 }
 export type PlanProgress = { done: number; total: number };
 const PACE_NAME = { relaxed: "여유롭게", balanced: "적당히", active: "알차게" } as const;

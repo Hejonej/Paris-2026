@@ -8,6 +8,7 @@ import {
   minutes,
   clock,
   localToday,
+  PACE_VISITS,
 } from "./planner";
 import { entryLocation } from "./routing";
 import { byPriority } from "./recommended";
@@ -102,6 +103,13 @@ export function fillRouteSlots(
     const reasons = new Set<string>();
     let searched = 0;
     for (const base of bases) {
+      // The day already has the visits the chosen pace asks for: the rest stays the traveler's call.
+      const visits =
+        rows.filter((r) => r.date === base.date).length +
+        (trip.days.find((d) => d.date === base.date)?.items || []).filter(
+          (e) => !e.anchorKey && !["stay", "transport"].includes(e.tag || inferActivity(e.name)),
+        ).length;
+      if (visits >= PACE_VISITS[c.pace]) continue;
       const before = routeCost(base, rows);
       const count = rows.filter((r) => r.date === base.date).length;
       const times =
