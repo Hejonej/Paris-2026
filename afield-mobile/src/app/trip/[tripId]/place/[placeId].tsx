@@ -360,6 +360,74 @@ function Place() {
       </View>
     </>
   );
+  const kindRow = saved && (
+            <InfoRow icon="pricetag-outline" label="종류" accessibilityLabel="종류 바꾸기" onPress={() => setKindOpen(true)}>
+              <Text style={ps.value}>{shownKinds.map(chapterLabel).join(" · ")}</Text>
+            </InfoRow>
+          );
+  // A written memo is why the place was saved, so it reads first; an empty one waits below the facts.
+  const memo = imported && confirmed && !addressOpen && (
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>메모</Text>
+          {noteOpen ? (
+            <>
+              <Field
+                accessibilityLabel="장소 메모"
+                placeholder="메모 · 예: 친구 추천, 주말 브런치만, 2층 창가"
+                value={note}
+                onChangeText={setNote}
+                multiline
+                autoFocus
+                maxLength={1000}
+                style={{ minHeight: 72, textAlignVertical: "top", marginBottom: 4 }}
+              />
+              <View style={{ flexDirection: "row", gap: 20 }}>
+                <Action
+                  title="메모 저장"
+                  tone="link"
+                  onPress={() => {
+                    const r = setPlaceNote(tripId, placeId, note);
+                    setMessage(r.message);
+                    if (r.ok) setNoteOpen(false);
+                  }}
+                />
+                <Action
+                  title="취소"
+                  tone="link"
+                  onPress={() => {
+                    setNote(savedNote);
+                    setNoteOpen(false);
+                  }}
+                />
+              </View>
+            </>
+          ) : savedNote ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`메모: ${savedNote}. 눌러서 수정`}
+              onPress={() => {
+                setNote(savedNote);
+                setNoteOpen(true);
+              }}
+            >
+              <Text selectable style={{ fontSize: 16, lineHeight: 24, color: ui.ink }}>
+                {savedNote}
+              </Text>
+              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.muted, marginTop: 6 }}>메모 수정</Text>
+            </Pressable>
+          ) : (
+            <Action
+              title="＋ 메모·설명 추가"
+              tone="link"
+              onPress={() => {
+                // Places saved before memos existed: start from the post's own words.
+                if (!note) setNote(suggestedNote());
+                setNoteOpen(true);
+              }}
+            />
+          )}
+        </View>
+      );
   return (
     <Page footer={footer || undefined}>
       {/* While the address is still being checked the form matters more: no empty picture band. */}
@@ -437,89 +505,21 @@ function Place() {
       {!!info.description && !imported && (
         <Text style={{ fontSize: 16, lineHeight: 24, color: ui.ink, marginBottom: 16 }}>{info.description}</Text>
       )}
-      {(confirmed || saved) && (
+      {!!savedNote && memo}
+      {confirmed && (
         <View style={ps.section}>
-          {confirmed && (
-            <InfoRow icon="location-outline" label="주소">
-              <Text selectable style={ps.value}>{info.query}</Text>
-            </InfoRow>
-          )}
+          <InfoRow icon="location-outline" label="주소">
+            <Text selectable style={ps.value}>{info.query}</Text>
+          </InfoRow>
           {/* Opening hours are not looked up by the app, so it points to where they are. */}
-          {confirmed && (
-            <InfoRow icon="time-outline" label="운영시간" accessibilityLabel={`${placeText(info.name)} 운영시간, 구글 지도에서 보기`} onPress={openMap}>
-              <Text style={ps.value}>구글 지도에서 보기</Text>
-            </InfoRow>
-          )}
-          {saved && (
-            <InfoRow icon="pricetag-outline" label="종류" accessibilityLabel="종류 바꾸기" onPress={() => setKindOpen(true)}>
-              <Text style={ps.value}>{shownKinds.map(chapterLabel).join(" · ")}</Text>
-            </InfoRow>
-          )}
-          {confirmed && <PlaceMap name={placeText(info.name)} query={info.query} onPress={openMap} />}
+          <InfoRow icon="time-outline" label="운영시간" accessibilityLabel={`${placeText(info.name)} 운영시간, 구글 지도에서 보기`} onPress={openMap}>
+            <Text style={ps.value}>구글 지도에서 보기</Text>
+          </InfoRow>
+          {kindRow}
+          <PlaceMap name={placeText(info.name)} query={info.query} onPress={openMap} />
         </View>
       )}
-      {imported && confirmed && !addressOpen && (
-        <View style={ps.section}>
-          <Text style={ps.sectionTitle}>메모</Text>
-          {noteOpen ? (
-            <>
-              <Field
-                accessibilityLabel="장소 메모"
-                placeholder="메모 · 예: 친구 추천, 주말 브런치만, 2층 창가"
-                value={note}
-                onChangeText={setNote}
-                multiline
-                autoFocus
-                maxLength={1000}
-                style={{ minHeight: 72, textAlignVertical: "top", marginBottom: 4 }}
-              />
-              <View style={{ flexDirection: "row", gap: 20 }}>
-                <Action
-                  title="메모 저장"
-                  tone="link"
-                  onPress={() => {
-                    const r = setPlaceNote(tripId, placeId, note);
-                    setMessage(r.message);
-                    if (r.ok) setNoteOpen(false);
-                  }}
-                />
-                <Action
-                  title="취소"
-                  tone="link"
-                  onPress={() => {
-                    setNote(savedNote);
-                    setNoteOpen(false);
-                  }}
-                />
-              </View>
-            </>
-          ) : savedNote ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`메모: ${savedNote}. 눌러서 수정`}
-              onPress={() => {
-                setNote(savedNote);
-                setNoteOpen(true);
-              }}
-            >
-              <Text selectable style={{ fontSize: 16, lineHeight: 24, color: ui.ink }}>
-                {savedNote}
-              </Text>
-              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.muted, marginTop: 6 }}>메모 수정</Text>
-            </Pressable>
-          ) : (
-            <Action
-              title="＋ 메모·설명 추가"
-              tone="link"
-              onPress={() => {
-                // Places saved before memos existed: start from the post's own words.
-                if (!note) setNote(suggestedNote());
-                setNoteOpen(true);
-              }}
-            />
-          )}
-        </View>
-      )}
+      {!savedNote && memo}
       {!confirmed && (
         <View style={ps.section}>
           <Text style={ps.sectionTitle}>주소 확인</Text>
@@ -533,6 +533,7 @@ function Place() {
           )}
         </View>
       )}
+      {!confirmed && saved && <View style={ps.section}>{kindRow}</View>}
       {!addressOpen && (
         <View style={ps.section}>
           <Text style={ps.sectionTitle}>여기서 살 것</Text>
