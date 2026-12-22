@@ -88,6 +88,13 @@ export function guessChapters(p: { name: string; category?: string; note?: strin
   return [fallback || "etc"];
 }
 
+// What the place's own name says comes first: a coffee roaster whose memo mentions 브런치 is
+// 카페, 식사 and not 식사, 카페. Hand-picked kinds keep the order they were picked in.
+export function kindsInOrder(name: string, kinds: ChapterId[]): ChapterId[] {
+  const named = new Set(guessChapters({ name }));
+  return [...kinds].sort((a, b) => Number(named.has(b)) - Number(named.has(a)));
+}
+
 export const placeKey = (name: string) =>
   name
     .normalize("NFKC")
@@ -126,11 +133,15 @@ export type BookEntry = {
   chapters: ChapterId[];
   // True when the traveler picked the chapters by hand.
   picked: boolean;
-  // Where the place is saved. A place saved in two trips appears once with both.
+  // Where the place is saved. A place saved in two trips appears once with both; two places of
+  // the same name in one trip stay two, so the number matches that trip's 가고 싶은 곳.
   homes: { kind: "trip"; tripId: string; tripName: string; placeId: string; scheduled: string[] }[];
   library?: LibraryPlace;
   city?: string; // picked by the traveler
   sourceUrl?: string;
+  image?: string;
+  // False while the address still has to be checked.
+  confirmed: boolean;
 };
 
 export type BookScope = "all" | "library" | string; // a trip id
@@ -144,9 +155,13 @@ function scheduledDates(trip: Trip, placeId: string) {
 export function buildBook(trips: Trip[], inbox: InboxState, overrides: BookOverrides, scope: BookScope = "all"): BookEntry[] {
   const byKey = new Map<string, BookEntry>();
   const order: string[] = [];
-  const touch = (name: string, seed: Omit<BookEntry, "key" | "chapters" | "picked" | "homes">) => {
-    const k = placeKey(name) || name;
+  const touch = (name: string, seed: Omit<BookEntry, "key" | "chapters" | "picked" | "homes">, home?: { tripId: string; placeId: string }) => {
+    let k = placeKey(name) || name;
     let e = byKey.get(k);
+    if (e && home && e.homes.some((h) => h.tripId === home.tripId)) {
+      k = `${k}#${home.placeId}`;
+      e = byKey.get(k);
+    }
     if (!e) {
       e = { key: k, chapters: [], picked: false, homes: [], ...seed };
       byKey.set(k, e);
@@ -157,6 +172,8 @@ export function buildBook(trips: Trip[], inbox: InboxState, overrides: BookOverr
       if (!e.city && seed.city) e.city = seed.city;
       if (!e.address && seed.address) e.address = seed.address;
       if (!e.sourceUrl && seed.sourceUrl) e.sourceUrl = seed.sourceUrl;
+      if (!e.image && seed.image) e.image = seed.image;
+      if (seed.confirmed) e.confirmed = true;
     }
     return e;
   };
@@ -173,20 +190,22 @@ export function buildBook(trips: Trip[], inbox: InboxState, overrides: BookOverr
           area: p.area || "",
           address: ip.address,
           city: ip.city,
-        });
+          image: p.image || undefined,
+          confirmed: !("matchStatus" in p) || p.matchStatus === "confirmed",
+        }, { tripId: t.id, placeId: p.id });
         if (!categoryOf.has(e.key)) categoryOf.set(e.key, { category: p.category, description: p.description });
         e.homes.push({ kind: "trip", tripId: t.id, tripName: t.name, placeId: p.id, scheduled: scheduledDates(t, p.id) });
       }
     }
   if (scope === "all" || scope === "library")
     for (const p of inbox.library) {
-      const e = touch(p.name, { name: p.name, note: "", area: p.area || "", sourceUrl: p.sourceUrl });
+      const e = touch(p.name, { name: p.name, note: "", area: p.area || "", sourceUrl: p.sourceUrl, confirmed: true });
       e.library = p;
       if (!categoryOf.has(e.key)) categoryOf.set(e.key, { category: p.category });
     }
   return order.map((k) => {
     const e = byKey.get(k)!;
-    const own = overrides.chapters[k];
+    const own = overrides.chapters[placeKey(e.name) || e.name];
     const meta = categoryOf.get(k) || {};
     return own?.length
       ? { ...e, chapters: own, picked: true }
@@ -194,17 +213,20 @@ export function buildBook(trips: Trip[], inbox: InboxState, overrides: BookOverr
   });
 }
 
-export function chapterSections(entries: BookEntry[], query = "") {
+/** Every matching place once, however many 종류 it belongs to. */
+export function findEntries(entries: BookEntry[], query = "") {
   const q = query.trim().toLocaleLowerCase();
   const hit = (e: BookEntry) =>
     !q || `${e.name} ${e.note} ${e.area} ${e.address || ""}`.toLocaleLowerCase().includes(q);
-  const shown = entries.filter(hit);
   // Not yet in the schedule first: those are the ones to add.
   const rank = (e: BookEntry) => (e.homes.some((h) => h.scheduled.length) ? 1 : 0);
+  return entries.filter(hit).sort((a, b) => rank(a) - rank(b));
+}
+
+export function chapterSections(entries: BookEntry[], query = "") {
+  const shown = findEntries(entries, query);
   return CHAPTERS.map((c) => ({
     ...c,
-    entries: shown
-      .filter((e) => e.chapters.includes(c.id))
-      .sort((a, b) => rank(a) - rank(b)),
+    entries: shown.filter((e) => e.chapters.includes(c.id)),
   })).filter((c) => c.entries.length);
 }

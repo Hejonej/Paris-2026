@@ -45,18 +45,19 @@ export type LeftOutRecord = { at: string; start: string; end: string; items: Lef
 export const LEFT_TEXT: Record<LeftCode, { label: string; short: string }> = {
   time: { label: "시간이 부족해요", short: "시간 부족" },
   booking: { label: "예약·기존 일정과 겹쳐요", short: "예약·일정과 겹침" },
-  route: { label: "이동 시간이 모자라요", short: "이동 시간 부족" },
+  route: { label: "동선에서 멀어요", short: "동선에서 멂" },
   routeUnknown: { label: "이동 시간을 확인하지 못했어요", short: "이동 시간 미확인" },
   meal: { label: "식사 자리가 다 찼어요", short: "식사 자리 없음" },
-  window: { label: "어울리는 시간대가 찼어요", short: "시간대가 참" },
+  window: { label: "어울리는 시간대가 찼어요", short: "시간대 다 참" },
   city: { label: "그 도시에 있는 날이 없어요", short: "머무는 날 없음" },
-  pace: { label: "여행 속도만큼 다 찼어요", short: "하루 곳 수 참" },
+  pace: { label: "여행 속도만큼 다 찼어요", short: "하루 곳 수 다 참" },
   open: { label: "빈 시간은 있지만 넣지 않았어요", short: "AI가 안 고름" },
   removed: { label: "직접 뺐어요", short: "직접 뺌" },
 };
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const STEP = 5;
+const FAR_MINUTES = 30;
 type Busy = { time: number; duration: number; booked: boolean };
 type Stop = { time: number; duration: number; query: string };
 
@@ -196,9 +197,10 @@ export function explainLeftOut(
         `${md(spare.date)}에 틈은 있지만 그날 ${spare.visits}곳이 이미 있어요. 지금 여행 속도는 하루 ${PACE_VISITS[c.pace]}곳이에요.`,
       );
     if (short)
+      // A short hop that does not fit means the day is packed; a long one means the place is out of the way.
       return say(
-        "route",
-        `가장 여유 있는 ${md(short.date)}에도 이동 ${short.guessed ? "약 " : ""}${formatMinutes(short.need)}${short.guessed ? "(거리로 어림)" : ""}${c.buffer ? `과 여유 ${formatMinutes(c.buffer)}` : ""}이 필요한데 ${formatMinutes(Math.max(0, short.have))}만 비어 있어요.`,
+        short.need > FAR_MINUTES ? "route" : "time",
+        `${md(short.date)} 빈틈 ${formatMinutes(Math.max(0, short.have))}, 필요한 시간 ${formatMinutes(short.need + c.buffer)}(이동 ${short.guessed ? "약 " : ""}${formatMinutes(short.need)}${c.buffer ? ` + 여유 ${formatMinutes(c.buffer)}` : ""})`,
       );
     if (unknown) return say("routeUnknown", "빈 시간은 있지만 앞뒤 장소에서 가는 시간을 조회하지 못했어요.");
     const plannedMeals = mine.reduce((n, d) => n + d.meals, 0);

@@ -119,6 +119,10 @@ test("travel time decides only when it was looked up; unknown travel is said to 
   assert.equal(far.code, "route");
   assert.match(far.reason, /4시간/);
   assert.equal(codeOf(left.explainLeftOut(t, draftOf(t, rows, facts(0))), "x").code, "routeUnknown");
+  // Close by, but the gap itself is too short: the day is full, the place is not far.
+  const tight = codeOf(left.explainLeftOut({ ...t, planning: { ...t.planning, end: "11:20", start: "10:50" } }, draftOf(t, rows, facts(1500))), "x");
+  assert.equal(tight.code, "time");
+  assert.match(tight.reason, /이동 25분/);
   const near = codeOf(left.explainLeftOut(t, draftOf(t, rows, facts(600))), "x");
   assert.equal(near.code, "open");
   assert.match(codeOf(left.explainLeftOut(t, draftOf(t, rows)), "x").reason, /이동 시간은 확인하지 못했어요/);

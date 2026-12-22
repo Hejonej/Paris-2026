@@ -12,20 +12,20 @@ import type { RemovedCandidate } from "../../../../candidateEditing";
 import { multiCity, placeCity } from "../../../../tripCity";
 import { cityName, citiesOn, tripCities } from "../../../../segments";
 import { localToday } from "../../../../planner";
-import { CHAPTERS, chapterLabel, guessChapters, placeKey } from "../../../../placeBook";
+import { CHAPTERS, chapterLabel, guessChapters, kindsInOrder, placeKey } from "../../../../placeBook";
 import type { ChapterId } from "../../../../placeBook";
 import { usePlaceBookOverrides } from "../../../../placeBookStore";
+import { PlaceRowBody } from "../../../../placeRow";
 import { TaskRow } from "../../../../taskRow";
 import { placeText } from "../../../../placeText";
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Text, Pressable, View, Image, FlatList, ScrollView, Share } from "react-native";
+import { Text, Pressable, View, FlatList, ScrollView, Share } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { inspirationProgress, nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
 import { H, P, Action, Label, Field, s } from "../../../../ui";
 import { Sheet, StatusLine } from "../../../../sheet";
 import { tripPlaces, dateLabel } from "../../../../data";
-import { imageSource } from "../../../../images";
 import { useTripParams } from "../../../../route";
 import { useTrips } from "../../../../store";
 import { ui } from "../../../../theme";
@@ -79,7 +79,10 @@ export default function Candidates() {
   const { overrides } = usePlaceBookOverrides();
   const kindsOf = (p: (typeof list)[number]) =>
     overrides.chapters[placeKey(placeText(p.name))] ||
-    guessChapters({ name: placeText(p.name), category: p.category, note: "note" in p ? p.note : undefined, description: p.description });
+    kindsInOrder(
+      placeText(p.name),
+      guessChapters({ name: placeText(p.name), category: p.category, note: "note" in p ? p.note : undefined, description: p.description }),
+    );
   const kindChoices = CHAPTERS.filter((c) => list.some((p) => kindsOf(p).includes(c.id)));
   const filterCount = (kind !== "all" ? 1 : 0) + (placeFilter !== "all" ? 1 : 0);
   useFocusEffect(
@@ -403,12 +406,12 @@ export default function Candidates() {
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="저장한 곳 책처럼 보기"
+                accessibilityLabel="저장한 곳 종류별로 보기"
                 onPress={() => router.push({ pathname: "/places", params: { trip: tripId } })}
                 style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, marginTop: 8 }}
               >
                 <Ionicons name="book-outline" size={16} color={ui.blue} />
-                <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue }}>종류별로 책처럼 보기 ›</Text>
+                <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue }}>종류별로 모아 보기 ›</Text>
               </Pressable>
             </View>
           )}
@@ -644,92 +647,27 @@ export default function Candidates() {
               borderColor: ui.line,
             }}
           >
-            {r.place.image ? (
-              <Image
-                source={imageSource(r.place.image)}
-                style={{ width: 52, height: 52, borderRadius: 12, backgroundColor: ui.line }}
-              />
-            ) : (
-              <View
-                style={{
-                  width: 52,
-                  height: 52,
-                  borderRadius: 12,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: !confirmed(r.place) ? "#FFF4E5" : scheduled(r.place.id).length ? ui.blueSoft : ui.subtle,
-                }}
-              >
-                <Ionicons
-                  name={KIND_ICON[kindsOf(r.place).find((k) => k !== "etc") || "etc"] || "location-outline"}
-                  size={24}
-                  color={!confirmed(r.place) ? "#B54708" : scheduled(r.place.id).length ? ui.blue : ui.ink}
-                />
-              </View>
-            )}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text
-                style={{
-                  fontSize: 17,
-                  lineHeight: 24,
-                  fontWeight: "600",
-                  color: ui.ink,
-                }}
-                numberOfLines={2}
-              >
-                {placeText(r.place.name)}
-              </Text>
-              {"note" in r.place && !!r.place.note && (
-                <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 16, lineHeight: 22, color: ui.ink, marginTop: 2 }}
-                >
-                  {r.place.note}
-                </Text>
-              )}
-              <View style={{ flexDirection: "row", marginTop: 4 }}>
-              {!!recommendedTimes(trip, r.place.id) && (
-                <Text
-                  accessibilityLabel={`저장한 게시물 ${recommendedTimes(trip, r.place.id)}개가 추천`}
-                  style={{ fontSize: 16, lineHeight: 22, fontWeight: "700", color: ui.ink }}
-                >
-                  {`추천 ${recommendedTimes(trip, r.place.id)}번 · `}
-                </Text>
-              )}
-              <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 22, color: ui.muted }}>
-                {[
-                  kindsOf(r.place).filter((k) => k !== "etc").map(chapterLabel)[0] || r.place.category,
-                  cityFilter === "all" && cityOf(r.place) ? cityName(cityOf(r.place)) : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                {" · "}
-              </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    flexShrink: 1,
-                    fontSize: 16,
-                    lineHeight: 22,
-                    color: !confirmed(r.place) ? "#B54708" : scheduled(r.place.id).length ? ui.lemonInk : ui.muted,
-                    fontWeight: !confirmed(r.place) || scheduled(r.place.id).length ? "600" : "400",
-                  }}
-                >
-                  {!confirmed(r.place)
-                    ? "주소 확인 필요"
-                    : scheduled(r.place.id).length
-                      ? `일정에 있음 · ${scheduled(r.place.id).map((d) => dateLabel(d.date)).join(", ")}`
-                      : leftWhy.has(r.place.id)
-                        ? `일정에 없음 · ${LEFT_TEXT[leftWhy.get(r.place.id)!.code].short}`
-                        : "일정에 없음"}
-                </Text>
-              </View>
-            </View>
-            <Text
-              style={{ alignSelf: "center", color: ui.muted, fontSize: 22 }}
-            >
-              ›
-            </Text>
+            <PlaceRowBody
+              name={placeText(r.place.name)}
+              note={"note" in r.place ? r.place.note : undefined}
+              image={r.place.image}
+              kind={kindsOf(r.place)[0]}
+              times={recommendedTimes(trip, r.place.id)}
+              meta={[
+                kindsOf(r.place).filter((k) => k !== "etc").map(chapterLabel)[0] || r.place.category,
+                cityFilter === "all" && cityOf(r.place) ? cityName(cityOf(r.place)) : "",
+              ]}
+              status={
+                !confirmed(r.place)
+                  ? "주소 확인 필요"
+                  : scheduled(r.place.id).length
+                    ? `일정에 있음 · ${scheduled(r.place.id).map((d) => dateLabel(d.date)).join(", ")}`
+                    : leftWhy.has(r.place.id)
+                      ? `빠짐 · ${LEFT_TEXT[leftWhy.get(r.place.id)!.code].short}`
+                      : "일정에 없음"
+              }
+              tone={!confirmed(r.place) ? "unconfirmed" : scheduled(r.place.id).length ? "scheduled" : "plain"}
+            />
           </Pressable>
           </SwipeRow>
         )
@@ -784,16 +722,3 @@ export default function Candidates() {
     </View>
   );
 }
-
-// 종류 → icon for a place row without a photo.
-const KIND_ICON: Partial<Record<ChapterId, React.ComponentProps<typeof Ionicons>["name"]>> = {
-  meal: "restaurant-outline",
-  bakery: "ice-cream-outline",
-  cafe: "cafe-outline",
-  bar: "beer-outline",
-  shopping: "bag-handle-outline",
-  sights: "camera-outline",
-  culture: "color-palette-outline",
-  stay: "bed-outline",
-  etc: "location-outline",
-};
