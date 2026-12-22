@@ -179,7 +179,7 @@ export default function Replan() {
               <Text style={s.title}>
                 {placeText(leg.fromName)} → {placeText(leg.toName)}
               </Text>
-              <P>검토용 이동 공간 30분은 실제 소요시간이 아니에요.</P>
+              <P>검토용으로 비워 둔 이동 시간은 실제 소요시간이 아니에요.</P>
               <Action
                 title="대중교통 경로 확인 ↗"
                 secondary

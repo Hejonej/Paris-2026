@@ -1,3 +1,4 @@
+import { recordLeftOut, validLeftOut } from "./leftOut";
 import {
   applyReplan,
   validMoveHistory,
@@ -236,6 +237,7 @@ export function validTripList(parsed: any): parsed is Trip[] {
                     (t.coverUri === "" || /^file:\/\//.test(t.coverUri)))) &&
                 (t.planning === undefined || validConditions(t.planning)) &&
                 (t.planDraft === undefined || validDraft(t.planDraft)) &&
+                (t.leftOut === undefined || validLeftOut(t.leftOut)) &&
                 (t.deletedAt === undefined ||
                   typeof t.deletedAt === "string") &&
                 typeof t.start === "string" &&
@@ -555,7 +557,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         selected,
         acceptUnverifiedTransit,
       );
-      if (r.ok) update(r.trips);
+      const before = current.current.find((t) => t.id === id);
+      if (r.ok) update(r.trips.map((t) => (t.id === id && before ? recordLeftOut(before, t, selected) : t)));
       return { ok: r.ok, message: r.message };
     },
     addManualPlace: (id, name, query, category, note) => {

@@ -703,7 +703,7 @@ export function dayBase(
           to: stay.query,
           fromName: arrival.toAirport || "도착 공항",
           toName: stay.name,
-          planSlotMinutes: 30,
+          planSlotMinutes: assessment?.kind === "pending" ? assessment.minutes : 30,
           rowIds: [
             `${dropAt !== undefined ? "drop" : "in"}-${stay.id}-${targetDate}`,
           ],
@@ -1265,7 +1265,9 @@ export function validDraft(x: unknown): x is PlanDraft {
             [p.date, p.from, p.to, p.fromName, p.toName].every(
               (v) => typeof v === "string",
             ) &&
-            p.planSlotMinutes === 30 &&
+            Number.isInteger(p.planSlotMinutes) &&
+            p.planSlotMinutes > 0 &&
+            p.planSlotMinutes <= 1440 &&
             Array.isArray(p.rowIds) &&
             p.rowIds.every((id) => typeof id === "string"),
         ))) &&

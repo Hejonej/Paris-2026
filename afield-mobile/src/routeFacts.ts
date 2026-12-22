@@ -1,4 +1,5 @@
 import type { TravelMode } from "./data";
+import { km, type LatLng } from "./dayGroups";
 export type RouteFact = {
   from: string;
   to: string;
@@ -24,6 +25,9 @@ export type RouteContext = {
     groups: { date: string; placeIds: string[] }[];
   };
   warnings?: string[];
+  // Where each address is. A big plan looks up travel times only inside each day's nearby group;
+  // any other pair is planned with a cautious guess from the distance and shown as unconfirmed.
+  points?: Record<string, LatLng>;
   policyVersion?: 2 | 3;
   provider: "Google Maps";
   retrievedAt: string;
@@ -55,6 +59,10 @@ export function validRouteContext(value: unknown): value is RouteContext {
       (Array.isArray(v.warnings) &&
         v.warnings.length <= 10 &&
         v.warnings.every((w) => typeof w === "string" && w.length <= 1000))) &&
+    (v.points === undefined ||
+      (!!v.points &&
+        typeof v.points === "object" &&
+        Object.values(v.points).every((p) => !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng)))) &&
     Number.isFinite(Date.parse(v.retrievedAt)) &&
     Array.isArray(v.routes) &&
     v.routes.length <= 20000 &&
@@ -108,6 +116,19 @@ export function transitUnavailable(
   );
 }
 
+/** Longest straight line (km) still taken as a walk when guessing. */
+export const GUESS_WALK_KM = 1.2;
+/** Cautious minutes from straight-line distance, rounded up to 5. Never shown as a real travel time. */
+export function guessMinutes(facts: RouteContext, from: string, to: string, modes: TravelMode[]): number | undefined {
+  const d = km(facts.points?.[from], facts.points?.[to]);
+  if (!Number.isFinite(d)) return undefined;
+  const road = d * 1.4; // streets are never straight
+  const walk = (road / 4.5) * 60;
+  const ride = 15 + (Math.min(road, 7) / 18) * 60 + (Math.max(0, road - 7) / 35) * 60;
+  const minutes = modes.some((m) => m !== "walking") ? (modes.includes("walking") && d <= GUESS_WALK_KM ? walk : ride) : walk;
+  return Math.max(5, Math.ceil(minutes / 5) * 5);
+}
+
 export function assessRoute(
   facts: RouteContext,
   from: string,
@@ -130,5 +151,9 @@ export function assessRoute(
     transitUnavailable(facts, from, to, modes)
   )
     return { kind: "pending" as const, minutes: 30 };
+  if (!facts.routes.some((r) => r.from === from && r.to === to)) {
+    const guess = guessMinutes(facts, from, to, modes);
+    if (guess !== undefined) return { kind: "pending" as const, minutes: guess, guessed: true };
+  }
   return { kind: "missing" as const, minutes: NaN };
 }

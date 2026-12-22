@@ -1,9 +1,12 @@
+import { LeftOutList } from "../../../leftOutUI";
+import { explainLeftOut, tighterOptions } from "../../../leftOut";
+import type { Tighter } from "../../../leftOut";
 import { recommendedTimes } from "../../../recommended";
 import { Tick } from "../../../tick";
 import { Ionicons } from "@expo/vector-icons";
 import { rowWhen } from "../../../timeOfDay";
 import { collectPendingTransfers } from "../../../routeChecks";
-import { planningRoutes } from "../../../liveRoutes";
+import { lookUpLegs, planningRoutes } from "../../../liveRoutes";
 import { placeText } from "../../../placeText";
 import { entryNote } from "../../../routing";
 import { Sheet } from "../../../sheet";
@@ -24,7 +27,7 @@ import { multiCity, placeCity } from "../../../tripCity";
 import { StaysByCity } from "../../../staysUI";
 import { PlanChat } from "../../../planChatUI";
 import { visibleAnchors } from "../../../planChat";
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -54,12 +57,12 @@ import {
   validateRows,
   MAX_PLAN_PLACES,
 } from "../../../planner";
-import type { PlanRow, PlanningConditions, PlanningPart } from "../../../planner";
-import { generatePlan } from "../../../aiPlanner";
+import type { PlanDraft, PlanRow, PlanningConditions, PlanningPart } from "../../../planner";
+import { confirmLegs, generatePlan } from "../../../aiPlanner";
 import { dateLabel } from "../../../data";
 import { ui } from "../../../theme";
 export default function Plan() {
-  const { tripId, setup, focus: focusParam, date: focusDate } = useTripParams();
+  const { tripId, setup, focus: focusParam, date: focusDate, tighter: openTighter } = useTripParams();
   // Opened from "여행 한눈에": show only that part (stays, flights or city segments).
   const focus = ["stays", "flights", "segments", "fixed"].includes(focusParam) ? focusParam : "";
   // Decided 12-19: outside first-time setup and single-part edits, AI 계획 is one screen —
@@ -160,8 +163,15 @@ export default function Plan() {
   }, [step, review, navigation]);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [checkingLegs, setCheckingLegs] = useState(false);
   const [feedbackKey, setFeedbackKey] = useState(0);
   const [error, setError] = useState("");
+  // 더 촘촘하게 다시 짜기: which loosened conditions are ticked, and the proposal it replaces.
+  const [tighterOpen, setTighterOpen] = useState(openTighter === "1");
+  const [tighterOff, setTighterOff] = useState<Tighter["key"][]>([]);
+  const [previous, setPrevious] = useState<{ planning: PlanningConditions; draft: PlanDraft; selected: string[] }>();
+  const [keptOld, setKeptOld] = useState(false);
+  const restoring = useRef<string[] | undefined>(undefined);
   const [reasonRow, setReasonRow] = useState<PlanRow | null>(null);
   const [showFailureNotes, setShowFailureNotes] = useState(false);
   const [pendingConsent, setPendingConsent] = useState(false);
@@ -209,10 +219,15 @@ export default function Plan() {
   }, [readyKey]);
   useEffect(() => {
     if (trip?.planDraft) {
-      setSelected(new Set(trip.planDraft.rows.map((r) => r.id)));
+      setSelected(new Set(restoring.current || trip.planDraft.rows.map((r) => r.id)));
+      restoring.current = undefined;
       setReview(true);
     }
   }, [trip?.planDraft?.id]);
+  const leftOut = useMemo(
+    () => (review && trip?.planDraft ? explainLeftOut(trip, trip.planDraft, [...selected]) : []),
+    [review, trip, selected],
+  );
   if (!trip)
     return (
       <Page>
@@ -324,17 +339,46 @@ export default function Plan() {
       {error}
     </Text>
   );
-  async function generate() {
+  // A proposal is tightened from its own conditions; with none open, from what the form shows.
+  const tighterBase: PlanningConditions =
+    (draft && trip.planning) || { ...c, selectedIds: active, mustIds: c.mustIds.filter((id) => active.includes(id)) };
+  // Puts back a proposal together with the conditions it was made with.
+  function restore(back: NonNullable<typeof previous>) {
+    restoring.current = back.selected;
+    const r = store.savePlanning(tripId, back.planning);
+    const saved = r.ok ? store.saveDraft(tripId, back.draft) : r;
+    if (!saved.ok) {
+      restoring.current = undefined;
+      setError(saved.message);
+      return false;
+    }
+    setC((prev) => ({ ...prev, ...back.planning }));
+    setPrevious(undefined);
+    return true;
+  }
+  // Same places, tighter days. The proposal on screen comes back if the new one fails or is stopped.
+  function replanTighter() {
+    const now = tighterBase;
+    const next = tighterOptions(now)
+      .filter((o) => !tighterOff.includes(o.key))
+      .reduce((acc, o) => ({ ...acc, ...o.change }), now);
+    setTighterOpen(false);
+    setC(next);
+    void generate(next, draft && { planning: now, draft, selected: [...selected] });
+  }
+  async function generate(as?: PlanningConditions, back?: NonNullable<typeof previous>) {
     if (running.current) return;
     setFeedbackKey((v) => v + 1);
     setShowFailureNotes(false);
     // What is planned is what the screen shows: ticks in cities outside this period stay out.
-    const planning = { ...c, selectedIds: active, mustIds: c.mustIds.filter((id) => active.includes(id)) };
+    const planning = as || { ...c, selectedIds: active, mustIds: c.mustIds.filter((id) => active.includes(id)) };
     const result = store.savePlanning(tripId, planning);
     if (!result.ok) {
       setError(result.message);
       return;
     }
+    setPrevious(undefined);
+    setKeptOld(false);
     running.current = true;
     setBusy(true);
     setError("");
@@ -345,20 +389,26 @@ export default function Plan() {
         workingTrip,
         controller.current.signal,
       );
-      const proposal = await generatePlan(
+      const made = await generatePlan(
         { ...trip!, planning, planDraft: undefined },
         controller.current.signal,
         fetch,
         routes,
         setProgress,
       );
+      setCheckingLegs(true);
+      const proposal = await confirmLegs(workingTrip, made, (facts, legs) =>
+        lookUpLegs(workingTrip, facts, legs, controller.current?.signal),
+      );
       const saved = store.saveDraft(tripId, proposal);
       if (!saved.ok) setError(saved.message);
       else {
         setSelected(new Set(proposal.rows.map((r) => r.id)));
         setReview(true);
+        setPrevious(back);
       }
     } catch (e) {
+      if (back && restore(back)) setKeptOld(true);
       setError(
         e && typeof e === "object" && "message" in e
           ? String(e.message)
@@ -368,6 +418,7 @@ export default function Plan() {
       running.current = false;
       setBusy(false);
       setProgress(null);
+      setCheckingLegs(false);
       setFeedbackKey((v) => v + 1);
     }
   }
@@ -422,6 +473,43 @@ export default function Plan() {
     setMessage("저장했어요.");
     setFeedbackKey((v) => v + 1);
   }
+  const tighter = tighterOptions(tighterBase);
+  const tighterSheet = (
+    <Sheet visible={tighterOpen} title="더 촘촘하게 다시 짜기" onClose={() => setTighterOpen(false)}>
+      {tighter.length ? (
+        <P>같은 후보로 처음부터 다시 짜요. 예약·숙소·항공편은 그대로예요.</P>
+      ) : (
+        <P>이미 가장 촘촘한 조건이에요. 날짜를 늘리거나 후보를 줄이면 더 고르게 넣을 수 있어요.</P>
+      )}
+      {tighter.map((o) => {
+        const on = !tighterOff.includes(o.key);
+        return (
+          <Pressable
+            key={o.key}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={`${o.label} ${o.from}에서 ${o.to}(으)로`}
+            onPress={() => setTighterOff((l) => (on ? [...l, o.key] : l.filter((k) => k !== o.key)))}
+            style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, borderBottomWidth: 1, borderColor: ui.line }}
+          >
+            <Tick on={on} />
+            <Text style={{ flex: 1, fontSize: 17, fontWeight: "600", color: ui.ink }}>{o.label}</Text>
+            <Text style={{ fontSize: 16, color: ui.muted }}>{`${o.from} → `}<Text style={{ color: ui.ink, fontWeight: "700" }}>{o.to}</Text></Text>
+          </Pressable>
+        );
+      })}
+      {!!tighterBase.notes.trim() && !!tighter.length && (
+        <View style={{ marginTop: 14 }}>
+          <P>추가 요청에 적은 속도나 곳 수가 있으면 그걸 먼저 따라요.</P>
+        </View>
+      )}
+      {!!tighter.length && (
+        <View style={{ marginTop: 14 }}>
+          <Action title="다시 짜기" tone="primary" disabled={busy || tighterOff.length >= tighter.length} onPress={replanTighter} />
+        </View>
+      )}
+    </Sheet>
+  );
   if (review && draft) {
     const stale = planningSnapshot(trip) !== draft.baseSnapshot;
     const chosen = draft.rows.filter((r) => selected.has(r.id));
@@ -451,10 +539,39 @@ export default function Plan() {
           )
         : [];
     const mustIds = trip.planning?.mustIds || [];
-    const missingMust = draft.unplaced.filter((p) => mustIds.includes(p.id)).length;
     const legacyRouting =
       draft.visitTiming !== "flexible" ||
       (!!draft.routeContext && draft.routeContext.policyVersion !== 3);
+    const candidateCount = new Set([...draft.rows.map((r) => r.placeId).filter(Boolean), ...draft.unplaced.map((u) => u.id)]).size;
+    const leftOutBox = !!leftOut.length && !legacyRouting && (
+      <LeftOutList
+        trip={trip}
+        items={leftOut}
+        title={`후보 ${candidateCount}곳 중 ${candidateCount - leftOut.length}곳을 넣었어요`}
+        onTighter={() => setTighterOpen(true)}
+        onMapError={() => setError("지도를 열지 못했어요.")}
+      />
+    );
+    const comparison = (
+      <>
+        {keptOld && (
+          <Text accessibilityRole="alert" style={{ fontSize: 16, lineHeight: 23, color: ui.ink, backgroundColor: ui.lemon, padding: 14, borderRadius: 12, marginBottom: 12 }}>
+            새로 짜지 못해서 이전 제안을 그대로 두었어요.
+          </Text>
+        )}
+        {previous && (
+          <View style={{ backgroundColor: ui.lemon, borderRadius: 12, padding: 14, marginBottom: 12 }}>
+            <Text style={{ fontSize: 17, lineHeight: 24, fontWeight: "700", color: ui.ink }}>
+              {`${previous.draft.rows.length}곳에서 ${draft.rows.length}곳으로 ${draft.rows.length > previous.draft.rows.length ? "늘었어요" : draft.rows.length < previous.draft.rows.length ? "줄었어요" : "그대로예요"}`}
+            </Text>
+            <Pressable accessibilityRole="button" onPress={() => restore(previous)} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
+              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink, textDecorationLine: "underline" }}>이전 제안으로 돌아가기</Text>
+            </Pressable>
+          </View>
+        )}
+      </>
+    );
+    const missingMust = draft.unplaced.filter((p) => mustIds.includes(p.id)).length;
     const context = (
       <View
         style={{
@@ -550,45 +667,9 @@ export default function Plan() {
             기존 일정도 변경하지 않았어요.
           </P>
           {context}
-          <View style={{ marginVertical: 12 }}>
-            {draft.unplaced.map((p) => (
-              <View
-                key={p.id}
-                style={{
-                  paddingVertical: 16,
-                  borderBottomWidth: 1,
-                  borderColor: ui.line,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 16,
-                    lineHeight: 24,
-                    fontWeight: "600",
-                    color: ui.ink,
-                  }}
-                >
-                  {placeText(p.name)}
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 16,
-                    lineHeight: 22,
-                    color: ui.muted,
-                    marginTop: 8,
-                  }}
-                >
-                  {legacyRouting
-                    ? "이전 검토 결과예요. 수정된 이동 기준으로 다시 검토해 주세요."
-                    : /자동 배치를 완료하지 못했어요|유효한 날짜.*제안이 없/.test(
-                          p.reason,
-                        )
-                      ? "이전에 저장된 결과에는 구체적인 실패 원인이 남아 있지 않아요. 같은 조건으로 새로 요청할 수 있어요."
-                      : p.reason}
-                </Text>
-              </View>
-            ))}
-          </View>
+          {comparison}
+          {leftOutBox}
+          {tighterSheet}
           <Action
             title="같은 조건으로 다시 만들기"
             tone="primary"
@@ -626,7 +707,10 @@ export default function Plan() {
           기존 일정과 MUST는 그대로예요. 체크한 장소와 아래 식사·휴식·고정
           일정만 추가합니다.
         </P>
+        {comparison}
         {context}
+        {leftOutBox}
+        {tighterSheet}
         <PlanChat
           trip={trip}
           draft={draft}
@@ -640,9 +724,8 @@ export default function Plan() {
         />
         {missingMust > 0 && (
           <P>
-            꼭 가기 장소 중 {missingMust}곳은 이번 일정에 빈자리가 없어 빠졌어요. 이유는 아래
-            "이번에 넣지 못한 장소"에 있어요. 지금 제안은 그대로 적용할 수 있고, 적용한 뒤
-            다시 제안받으면 남은 곳만 빈 시간에 넣어 볼게요.
+            꼭 가기 장소 중 {missingMust}곳이 빠졌어요. 이유는 위 목록에 있어요. 지금 제안은 그대로
+            적용할 수 있고, 적용한 뒤 다시 제안받으면 남은 곳만 빈 시간에 넣어 볼게요.
           </P>
         )}
         {stale && (
@@ -808,44 +891,6 @@ export default function Plan() {
             ))}
           </View>
         )}
-        {!!draft.unplaced.length && (
-          <View style={{ marginVertical: 12 }}>
-            <Text style={s.title}>이번에 넣지 못한 장소</Text>
-            {draft.unplaced.map((p) => (
-              <View
-                key={p.id}
-                style={{
-                  paddingVertical: 14,
-                  borderBottomWidth: 1,
-                  borderColor: ui.line,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 16,
-                    lineHeight: 24,
-                    fontWeight: "600",
-                    color: ui.ink,
-                  }}
-                >
-                  {placeText(p.name)}
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 16,
-                    lineHeight: 22,
-                    color: ui.muted,
-                    marginTop: 6,
-                  }}
-                >
-                  {legacyRouting
-                    ? "이전 검토 결과예요. 수정된 이동 기준으로 다시 검토해 주세요."
-                    : p.reason}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
         {[...new Set(draft.issues.filter((i) => i.endsWith(CHECK_TIME)))].map((notice) => (
           <Text key={notice} style={{ fontSize: 16, lineHeight: 23, color: ui.ink, backgroundColor: ui.lemon, padding: 14, borderRadius: 12, marginBottom: 12 }}>
             {notice}
@@ -901,11 +946,11 @@ export default function Plan() {
               marginBottom: 12,
             }}
           >
-            <Text style={s.title}>대중교통 시간 확인이 필요한 배치안</Text>
+            <Text style={s.title}>이동 시간 확인이 필요한 배치안</Text>
             <P>
-              아래 구간은 위치를 기준으로 배치했어요. 이동 공간 30분은
-              검토용으로 비워둔 자리이며 실제 소요시간이 아니에요. 경로를 확인한
-              뒤 임시 일정으로 추가할 수 있어요.
+              아래 구간은 위치를 기준으로 배치했어요. 이동에 비워 둔 시간은
+              검토용이며 실제 소요시간이 아니에요. 경로를 확인한 뒤 임시 일정으로
+              추가할 수 있어요.
             </P>
             {chosenPending.map((leg, i) => (
               <View key={i} style={{ paddingVertical: 8 }}>
@@ -913,7 +958,7 @@ export default function Plan() {
                   {placeText(leg.fromName)} → {placeText(leg.toName)}
                 </Text>
                 <Action
-                  title="대중교통 경로 확인 ↗"
+                  title="지도에서 경로 확인 ↗"
                   tone="link"
                   onPress={() =>
                     Linking.openURL(
@@ -986,6 +1031,7 @@ export default function Plan() {
   }
   return (
     <Page resetKey={`form-${step}-${feedbackKey}`}>
+      {tighterSheet}
       {focus ? (
         <>
           <Label>{cityLabel(trip)}</Label>
@@ -1076,7 +1122,9 @@ export default function Plan() {
             Google에서 이동 시간을 조회하고 {active.length}곳의 방문 날짜와
             시간을 정하고 있어요. 기존 일정은 그대로 유지해요.
           </P>
-          {progress && progress.total > 1 && (
+          {checkingLegs ? (
+            <P>일정을 다 짰어요. 이어지는 장소 사이의 실제 이동 시간을 확인하고 있어요.</P>
+          ) : progress && progress.total > 1 && (
             <P>
               장소가 많아 며칠씩 나눠 짜고 있어요 ({Math.min(progress.done + 1, progress.total)}/{progress.total} 구간). 구간마다 30초 정도 걸릴 수 있어요.
             </P>

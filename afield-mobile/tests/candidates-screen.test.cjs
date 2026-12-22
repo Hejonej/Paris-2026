@@ -2332,7 +2332,7 @@ test("Tokyo can propose a geographic insertion with unknown transit, but require
   assert.ok(
     visible.includes("Google API는 일본 대중교통 시간을 제공하지 않아요"),
   );
-  assert.ok(visible.includes("대중교통 시간 확인이 필요한 배치안"));
+  assert.ok(visible.includes("이동 시간 확인이 필요한 배치안"));
   assert.ok(visible.includes("실제 소요시간이 아니에요"));
   assert.equal(visible.includes("193분"), false);
   assert.equal(JSON.stringify(view.store.trips[0].days), before);
@@ -3993,4 +3993,85 @@ test("trip home's back leaves the trip; journal steps back to the trip home", as
     assert.equal(typeof nav === "string" ? nav : nav.pathname, to);
     await act(async () => view.tree.unmount());
   }
+});
+
+test("left-out places show grouped reasons, a tighter replan can be undone, and reasons stay in 가고 싶은 곳", async () => {
+  const source = JSON.parse(JSON.stringify(harness({}).load("src/data.ts").trips));
+  const t = source[0];
+  t.start = "2027-02-01";
+  t.end = "2027-02-01";
+  t.days = [{ date: t.start, items: [] }];
+  t.importedPlaces = Array.from({ length: 24 }, (_, i) => ({
+    id: `p${i}`, name: `Gallery ${i}`, query: `${i} Test Road`, category: "관광", area: "Tokyo", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed",
+  }));
+  t.candidates = t.importedPlaces.map((p) => p.id);
+  let fail = false;
+  const sent = [];
+  const asked = { matrix: [], leg: 0 };
+  const fact = (from, to, mode) => ({ from, to, mode, durationSeconds: 300, distanceMeters: 300, retrievedAt: "2026-11-14T00:00:00Z" });
+  const h = harness({ tripId: "paris" }, JSON.stringify(source), {
+    routeFetcher: async (_, o) => {
+      const b = JSON.parse(o.body);
+      const answer = (x) => ({ ok: true, json: async () => ({ provider: "Google Maps", retrievedAt: "2026-11-14T00:00:00Z", ...x }) });
+      if (b.kind === "locate")
+        return answer({ located: Object.fromEntries(b.addresses.map((a) => [a, { lat: 35.6 + parseInt(a) * 0.0005, lng: 139.7 }])) });
+      if (b.kind === "leg") return asked.leg++, answer(fact(b.from, b.to, b.mode));
+      asked.matrix.push(b.addresses.length);
+      return answer({ routes: b.addresses.flatMap((x) => b.addresses.flatMap((y) => b.modes.map((m) => fact(x, y, m)))) });
+    },
+    fetcher: async (_, o) => {
+      if (fail) throw Error("offline");
+      sent.push(JSON.parse(o.body));
+      return { ok: true, json: async () => ({ suggestions: [] }) };
+    },
+  });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
+  await act(async () => tapText(view, "AI로 일정 만들기"));
+  const first = view.store.trips[0].planDraft;
+  const n = first.rows.length;
+  assert.ok(n > 0 && n < 24);
+  assert.ok(Math.max(...asked.matrix) <= 10);
+  assert.ok(n > 10, "a day is not limited to the ten addresses of one map request");
+  assert.ok(asked.leg > 0, "guessed legs are looked up");
+  assert.ok(words(view.tree).includes(`후보 24곳 중 ${n}곳을 넣었어요`));
+  assert.ok(words(view.tree).includes(`빠진 ${24 - n}곳의 이유`));
+  await act(async () => tapText(view, "여행 속도만큼 다 찼어요"));
+  assert.ok(words(view.tree).includes("지금 여행 속도는 하루 13곳이에요"));
+
+  await act(async () => tapText(view, "더 촘촘하게 다시 짜기"));
+  assert.ok(words(view.tree).includes("20:00 → "));
+  await act(async () => tapText(view, "다시 짜기"));
+  const now = view.store.trips[0];
+  assert.equal(now.planning.pace, "active");
+  assert.equal(now.planning.buffer, 15);
+  assert.equal(now.planning.end, "21:00");
+  assert.ok(now.planDraft.rows.length > n, "tighter plan fits more");
+  assert.ok(words(view.tree).includes(`${n}곳에서 ${now.planDraft.rows.length}곳으로 늘었어요`));
+  await act(async () => tapText(view, "이전 제안으로 돌아가기"));
+  assert.equal(view.store.trips[0].planDraft.id, first.id);
+  assert.equal(view.store.trips[0].planning.buffer, 30);
+
+  fail = true;
+  await act(async () => tapText(view, "더 촘촘하게 다시 짜기"));
+  await act(async () => tapText(view, "다시 짜기"));
+  assert.equal(view.store.trips[0].planDraft.id, first.id);
+  assert.equal(view.store.trips[0].planning.pace, "balanced");
+  assert.ok(words(view.tree).includes("이전 제안을 그대로 두었어요"));
+
+  let applied;
+  await act(async () => { applied = view.store.applyDraft("paris", first.rows.map((r) => r.id), true); });
+  assert.equal(applied.ok, true, applied.message);
+  assert.equal(view.store.trips[0].leftOut.items.length, 24 - n);
+  const raw = h.raw;
+  await act(async () => view.tree.unmount());
+
+  const tab = harness({ tripId: "paris" }, raw);
+  const list = await mountScreen(tab, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  assert.ok(words(list.tree).includes(`AI 일정에서 빠진 곳 ${24 - n}`));
+  assert.ok(words(list.tree).includes("일정에 없음 · 하루 곳 수 참"));
+  await act(async () => tapText(list, "이유 보기"));
+  assert.ok(words(list.tree).includes("여행 속도만큼 다 찼어요"));
+  await act(async () => tapText(list, "더 촘촘하게 다시 짜기"));
+  assert.equal(tab.navigation.at(-1).params.tighter, "1");
+  await act(async () => list.tree.unmount());
 });
