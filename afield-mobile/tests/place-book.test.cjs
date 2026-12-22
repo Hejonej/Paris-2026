@@ -96,3 +96,13 @@ test("hand-picked chapters win, are kept per place name, and can be undone", () 
   assert.equal(o.chapters.higherground, undefined);
   assert.deepEqual(plain(book.buildBook([a], inbox.emptyInbox(), o)[0].chapters), ["meal"]);
 });
+
+test("two places of one name in a trip both count, and each place is found once", () => {
+  const a = trip("t1", "호주", [place("p1", "Mecca Coffee", { note: "브런치" }), place("p2", "mecca coffee"), place("p3", "Chin Chin", { note: "저녁" })]);
+  const all = book.buildBook([a], inbox.emptyInbox(), book.setOverride(book.emptyOverrides(), "Mecca Coffee", ["cafe", "meal"]));
+  assert.equal(all.length, a.candidates.length);
+  assert.equal(new Set(all.map((e) => e.key)).size, 3);
+  assert.ok(all.filter((e) => e.picked).length === 2);
+  assert.equal(book.findEntries(all).length, 3);
+  assert.deepEqual(plain(book.kindsInOrder("Mecca Coffee", ["meal", "cafe"])), ["cafe", "meal"]);
+});

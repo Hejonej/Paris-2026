@@ -1896,7 +1896,8 @@ test("transport controls independently toggle and keep at least one mode", async
     "src/app/trip/[tripId]/plan.tsx",
   );
   await advancePlanner(view, 2);
-  // Transport opens from its 이동 row (one-screen planning).
+  // Transport opens from its 이동 row, under 세부 조건.
+  await act(async () => tapText(view, "세부 조건"));
   await act(async () => tapText(view, "이동"));
   const control = (mode) =>
     view.tree.root.findAll(
@@ -2369,8 +2370,18 @@ test("AI planning is one screen: setting rows show their values, places open in 
   const view = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
   const before = JSON.stringify(view.store.trips[0].days);
   assert.ok(words(view.tree).includes("AI로 일정 짜기"));
-  for (const label of ["장소", "기간", "하루 시간", "식사·휴식", "이동", "장소 사이 여유", "추가 요청", "숙소", "항공편", "예약"])
+  // What changes from plan to plan is out in the open, 추가 요청 as a box to write in at once.
+  for (const label of ["기간", "장소", "여행 속도", "추가 요청", "세부 조건"])
     assert.ok(words(view.tree).includes(`"${label}"`), label);
+  assert.ok(view.tree.root.findAll((n) => n.props.accessibilityLabel === "AI에게 전할 여행 요청").length);
+  // The rest waits folded, with its main values on the row.
+  const folded = ["하루 시간", "식사·휴식", "이동", "장소 사이 여유", "숙소", "항공편", "예약"];
+  for (const label of folded) assert.equal(words(view.tree).includes(`"${label}"`), false, label);
+  assert.match(words(view.tree), /\d\d:\d\d–\d\d:\d\d/);
+  await act(async () => tapText(view, "세부 조건"));
+  for (const label of folded) assert.ok(words(view.tree).includes(`"${label}"`), label);
+  // The button is not part of the scrolling page.
+  assert.equal(view.tree.root.findAllByType("ScrollView").some((x) => x.findAll((n) => n.type === "Text" && n.children.includes("AI로 일정 만들기")).length), false);
   // No hidden steps, no 자세히, one button.
   assert.equal(words(view.tree).includes("자세히"), false);
   assert.equal(words(view.tree).includes("이전 단계"), false);
@@ -3772,6 +3783,7 @@ test("a booking saved on its own screen shows on the AI plan screen below and it
   const v = await mountScreen(h, "src/app/trip/[tripId]/plan.tsx");
   const trip = () => v.store.trips.find((t) => t.id === "paris");
   // Opening the row saves the conditions; the 예약 screen then saves the booking on top of them.
+  await act(async () => tapText(v, "세부 조건"));
   await act(async () => tapText(v, "예약"));
   await act(async () => v.store.savePlanning("paris", { ...trip().planning, fixed: [booking] }));
   assert.ok(v.tree.root.findAll((n) => n.props.accessibilityLabel === "예약 1개 고치기").length);
@@ -3890,9 +3902,9 @@ test("AI plan: a whole-trip period offers every city by tab, and select-all touc
   const v = await australia({ planning: { rangeEnd: "2026-12-28" } });
   await act(async () => tapText(v, "장소"));
   assert.deepEqual(boxes(v), ["Dukes Coffee", "Good Measure"]);
-  assert.ok(words(v.tree).includes("새로 넣을 장소 5곳"));
+  assert.ok(v.tree.root.findAll((n) => n.props.accessibilityLabel === "장소 5곳 고르기").length);
   await act(async () => tapText(v, "모두 해제"));
-  assert.ok(words(v.tree).includes("새로 넣을 장소 3곳"));
+  assert.ok(v.tree.root.findAll((n) => n.props.accessibilityLabel === "장소 3곳 고르기").length > 0);
   await pressA11y(v, "Sydney 2곳");
   assert.deepEqual(boxes(v), ["Mamak", "Restaurant Hubert"]);
   await act(async () => v.tree.unmount());
@@ -3993,4 +4005,64 @@ test("trip home's back leaves the trip; journal steps back to the trip home", as
     assert.equal(typeof nav === "string" ? nav : nav.pathname, to);
     await act(async () => view.tree.unmount());
   }
+});
+
+test("저장한 곳 lists each place once in the 가고 싶은 곳 look, by city and 종류, and a changed 종류 shows at once", async () => {
+  const seed = harness({}), source = JSON.parse(JSON.stringify(seed.load("src/data.ts").trips));
+  const t = source[0];
+  t.city = "Sydney";
+  t.segments = [
+    { id: "s1", city: "Sydney", country: "Australia", start: t.start, end: t.start },
+    { id: "s2", city: "Melbourne", country: "Australia", start: t.start, end: t.end },
+  ];
+  const place = (id, name, query, note) => ({ id, name, note, category: "맛집·카페", area: "", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed", query, address: query });
+  t.importedPlaces = [
+    place("wong", "mr. wong", "3 Bridge Ln, Sydney NSW 2000", "광동요리 식당"),
+    place("mecca", "mecca coffee alexandria", "26 Bourke Rd, Alexandria NSW 2015", "브런치도 갈끔하게 잘함"),
+    place("lune", "Lune Croissanterie", "119 Rose St, Fitzroy VIC 3065"),
+    place("lune2", "Lune Croissanterie", "Collins St, Melbourne VIC 3000"),
+  ];
+  t.candidates = t.importedPlaces.map((p) => p.id);
+  const h = harness({ trip: t.id }, JSON.stringify(source));
+  const v = await mountScreen(h, "src/app/places.tsx");
+  const rows = () => v.tree.root.findAll((n) => n.type === "Pressable" && String(n.props.accessibilityLabel).endsWith(" 열기")).map((n) => n.props.accessibilityLabel.replace(" 열기", ""));
+  // Same count as the trip's own list, and a café with 브런치 is one row, not two.
+  assert.equal(rows().length, t.candidates.length);
+  assert.ok(words(v.tree).includes("전체 4"));
+  assert.ok(words(v.tree).includes("카페, 식사 · Sydney"));
+  assert.equal(words(v.tree).includes("목차"), false);
+  assert.equal(words(v.tree).includes(t.name), false);
+  await act(async () => tapText(v, "식사 2"));
+  assert.deepEqual(rows(), ["mr. wong", "mecca coffee alexandria"]);
+  // A 종류 with nothing in the next city falls back to everything there.
+  await act(async () => tapText(v, "Melbourne 2"));
+  assert.equal(rows().length, 2);
+  await act(async () => tapText(v, "전체 4"));
+  await act(async () => tapText(v, "mr. wong"));
+  assert.deepEqual({ ...h.navigation.at(-1).params }, { tripId: t.id, placeId: "wong" });
+  // 종류 changed from another screen: one shared copy, so the list follows.
+  const { usePlaceBookOverrides } = h.load("src/placeBookStore.ts");
+  let other;
+  const Probe = () => { other = usePlaceBookOverrides(); return null; };
+  let probe;
+  await act(async () => { probe = create(React.createElement(Probe)); });
+  await act(async () => other.pick("mr. wong", ["bar"]));
+  assert.ok(words(v.tree).includes("바·펍 1"));
+  await act(async () => { probe.unmount(); v.tree.unmount(); });
+});
+
+test("the place screen changes a saved place's 종류", async () => {
+  const seed = harness({}), source = JSON.parse(JSON.stringify(seed.load("src/data.ts").trips));
+  const t = source[0];
+  t.importedPlaces = [{ id: "ind", name: "Industry Beans", category: "카페", area: "", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed", query: "Paris", address: "Paris" }];
+  t.candidates = ["ind"];
+  const v = await mountScreen(harness({ tripId: t.id, placeId: "ind" }, JSON.stringify(source)), "src/app/trip/[tripId]/place/[placeId].tsx");
+  assert.ok(words(v.tree).includes("카페 ✓"));
+  await act(async () => tapText(v, "카페 ✓"));
+  assert.ok(words(v.tree).includes("하나 이상"));
+  await act(async () => tapText(v, "식사"));
+  assert.ok(words(v.tree).includes("식사 ✓"));
+  await act(async () => tapText(v, "자동 분류로 되돌리기"));
+  assert.equal(words(v.tree).includes("식사 ✓"), false);
+  await act(async () => v.tree.unmount());
 });

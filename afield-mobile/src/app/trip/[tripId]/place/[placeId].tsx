@@ -22,6 +22,9 @@ import { RevisitButton } from "../../../../revisitUI";
 import { placeNoteFromPost } from "../../../../instagram";
 import { COMMON_TIMES, TimeFields } from "../../../../timeField";
 import { ui } from "../../../../theme";
+import { KindPicker } from "../../../../kindPicker";
+import { guessChapters, placeKey } from "../../../../placeBook";
+import { usePlaceBookOverrides } from "../../../../placeBookStore";
 import { PlaceShopping } from "../../../../shoppingUI";
 import { addressProgress, checkingPost, nextToConfirm } from "../../../../addressCheck";
 import { AddressBar, AddressRows } from "../../../../addressCheckUI";
@@ -69,6 +72,7 @@ function Place() {
   // The city chip the traveler tapped while searching.
   const [cityPick, setCityPick] = useState("");
   const [listOpen, setListOpen] = useState(false);
+  const kinds = usePlaceBookOverrides();
   // Arrived here because the previous place was taken out: 되돌리기 sits in the notice.
   const [undo] = useState(() => (notice ? takePendingUndo() : undefined));
   useEffect(() => {
@@ -88,6 +92,7 @@ function Place() {
       </Page>
     );
   const saved = trip.candidates.includes(placeId);
+  const kindsPicked = kinds.overrides.chapters[placeKey(placeText(info.name))];
   const imported = "matchStatus" in info;
   const confirmed = !imported || info.matchStatus === "confirmed";
   const selectedDay = trip.days.find((d) => d.date === date) || trip.days[0];
@@ -492,6 +497,17 @@ function Place() {
         <View style={ps.section}>
           <Text style={ps.sectionTitle}>여기서 살 것</Text>
           <PlaceShopping placeName={info.name} tripId={tripId} />
+        </View>
+      )}
+      {saved && !addressOpen && (
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>종류</Text>
+          <KindPicker
+            kinds={kindsPicked || guessChapters({ name: placeText(info.name), category: info.category, note: savedNote, description: info.description })}
+            picked={!!kindsPicked}
+            onPick={(next) => kinds.pick(placeText(info.name), next)}
+          />
+          {!!kinds.error && <Text accessibilityRole="alert" style={{ fontSize: 16, color: ui.danger }}>{kinds.error}</Text>}
         </View>
       )}
       {confirmed && (

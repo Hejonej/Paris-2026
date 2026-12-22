@@ -40,7 +40,7 @@ function Shell() {
           headerTintColor: ui.ink,
           header: ({ options, route }) => (
             <AppHeader
-              title={options.title || "Afield"}
+              title={options.title ?? "Afield"}
               back={route.name !== "chapters"}
               backContent={options.headerLeft?.({
                 tintColor: ui.ink,
@@ -66,14 +66,14 @@ function Shell() {
         <Stack.Screen name="inbox/[itemId]" options={{ title: "장소 확인" }} />
         <Stack.Screen name="share" options={{ title: "Afield에 저장" }} />
         <Stack.Screen name="backup" options={{ title: "백업·옮기기" }} />
-        <Stack.Screen name="places" options={{ title: "저장한 곳" }} />
+        <Stack.Screen name="places" options={{ title: "" }} />
         <Stack.Screen
           name="trip/[tripId]/(tabs)"
           options={{ headerShown: false }}
         />
         <Stack.Screen
           name="trip/[tripId]/plan"
-          options={{ title: "AI 여행 계획" }}
+          options={{ title: "" }}
         />
         <Stack.Screen
           name="trip/[tripId]/replan"
