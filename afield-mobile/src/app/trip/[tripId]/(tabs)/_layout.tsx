@@ -23,6 +23,8 @@ export default function TripTabs() {
   const returningPlan = returnTo === "plan" && pathname.endsWith("/candidates");
   const returning =
     returnTo === "itinerary" && pathname.endsWith("/candidates");
+  // Other tabs step back to the trip's home; only home leaves the trip (to 여행 목록).
+  const onHome = !/\/(itinerary|candidates|journal)$/.test(pathname);
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   const { trips } = useTrips();
@@ -59,7 +61,9 @@ export default function TripTabs() {
                 ? "AI 계획으로 돌아가기"
                 : returning
                   ? "일정으로 돌아가기"
-                  : "여행 목록으로"
+                  : onHome
+                    ? "여행 목록으로"
+                    : "여행 홈으로"
             }
             onPress={() =>
               returningPlan
@@ -72,7 +76,9 @@ export default function TripTabs() {
                       pathname: "/trip/[tripId]/itinerary",
                       params: { tripId, date, returnTo: "" },
                     })
-                  : router.dismissTo("/chapters")
+                  : onHome
+                    ? router.dismissTo("/chapters")
+                    : router.navigate({ pathname: "/trip/[tripId]", params: { tripId } })
             }
             style={{
               paddingHorizontal: 16,
@@ -85,7 +91,9 @@ export default function TripTabs() {
                 ? "‹ AI 계획"
                 : returning
                   ? "‹ 일정"
-                  : "‹ 여행 목록"}
+                  : onHome
+                    ? "‹ 여행 목록"
+                    : "‹ 홈"}
             </Text>
           </Pressable>
         ),

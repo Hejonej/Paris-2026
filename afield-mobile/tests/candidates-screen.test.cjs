@@ -2009,13 +2009,13 @@ test("post list opened from itinerary returns to its date while direct tab acces
       .props.screenOptions.headerLeft();
     assert.equal(
       header.props.accessibilityLabel,
-      fromItinerary ? "일정으로 돌아가기" : "여행 목록으로",
+      fromItinerary ? "일정으로 돌아가기" : "여행 홈으로",
     );
     await act(async () => header.props.onPress());
     if (fromItinerary) {
       assert.equal(h.navigation.at(-1).pathname, "/trip/[tripId]/itinerary");
       assert.equal(h.navigation.at(-1).params.date, "2026-11-13");
-    } else assert.equal(h.navigation.at(-1), "/chapters");
+    } else assert.equal(h.navigation.at(-1).pathname, "/trip/[tripId]");
     await act(async () => view.tree.unmount());
   }
 });
@@ -3980,4 +3980,17 @@ test("가고 싶은 곳 list can be copied or shared as text, only what is shown
   await act(async () => press("보이는 2곳 목록 공유"));
   assert.equal(options.sharedText, options.copied);
   await act(async () => v.tree.unmount());
+});
+
+test("trip home's back leaves the trip; journal steps back to the trip home", async () => {
+  for (const [path, label, to] of [["/trip/paris", "여행 목록으로", "/chapters"], ["/trip/paris/journal", "여행 홈으로", "/trip/[tripId]"]]) {
+    const h = harness({ tripId: "paris" }, null, { pathname: path });
+    const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/_layout.tsx");
+    const header = view.tree.root.findByType("Tabs").props.screenOptions.headerLeft();
+    assert.equal(header.props.accessibilityLabel, label);
+    await act(async () => header.props.onPress());
+    const nav = h.navigation.at(-1);
+    assert.equal(typeof nav === "string" ? nav : nav.pathname, to);
+    await act(async () => view.tree.unmount());
+  }
 });
