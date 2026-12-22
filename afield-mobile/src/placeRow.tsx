@@ -58,7 +58,7 @@ export function PlaceRowBody({
             borderRadius: 12,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: tone === "unconfirmed" ? "#FFF4E5" : tone === "scheduled" ? ui.blueSoft : ui.subtle,
+            backgroundColor: tone === "unconfirmed" ? "#FFF4E5" : ui.subtle,
           }}
         >
           <Ionicons name={KIND_ICON[kind]} size={24} color={tone === "unconfirmed" ? "#B54708" : ui.ink} />
@@ -103,7 +103,7 @@ export function PlaceRowBody({
                 flexShrink: 1,
                 fontSize: 16,
                 lineHeight: 22,
-                color: tone === "unconfirmed" ? "#B54708" : tone === "scheduled" ? ui.lemonInk : ui.muted,
+                color: tone === "unconfirmed" ? "#B54708" : tone === "scheduled" ? ui.ink : ui.muted,
                 fontWeight: tone === "plain" ? "400" : "600",
               }}
             >

@@ -105,7 +105,7 @@ export function CapturePanel({
         {busy ? (
           <Text style={{ fontSize: 16, color: ui.muted }}>{busy}</Text>
         ) : (
-          <View style={little ? { padding: 16, borderRadius: 16, backgroundColor: ui.lemon } : undefined}>
+          <View style={little ? { padding: 16, borderRadius: 16, backgroundColor: ui.subtle } : undefined}>
             {little && (
               <Text style={{ fontSize: 17, lineHeight: 24, fontWeight: "700", color: ui.ink, marginBottom: 4 }}>
                 {isVideo ? "영상 속 글은 아직 못 읽었어요" : "사진 속 글은 아직 못 읽었어요"}

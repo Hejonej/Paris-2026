@@ -296,7 +296,7 @@ export default function Itinerary() {
               <Ionicons name="restaurant-outline" size={20} color={ui.ink} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.slotTitle}>{t.meal}</Text>
-                <Text style={styles.slotHint}>장소를 끌어오거나 눌러서 고르기</Text>
+                <Text style={styles.slotHint}>끌어오거나 고르기</Text>
               </View>
             </Pressable>
             <Pressable
@@ -308,7 +308,7 @@ export default function Itinerary() {
               hitSlop={6}
               style={styles.slotSkip}
             >
-              <Ionicons name="square-outline" size={20} color={ui.ink} />
+              <Ionicons name="square-outline" size={18} color={ui.muted} />
               <Text style={styles.slotSkipText}>Skip</Text>
             </Pressable>
           </View>
@@ -662,10 +662,10 @@ export default function Itinerary() {
                 accessibilityRole="button"
                 accessibilityLabel={`${placeText(nextUp.name)} 완료`}
                 onPress={() => toggleVisit(nextUp)}
-                style={[styles.nextButton, { backgroundColor: ui.lemon, borderColor: ui.ink }]}
+                style={[styles.nextButton, { backgroundColor: ui.ink, borderColor: ui.ink }]}
               >
-                <Ionicons name="checkmark" size={16} color={ui.ink} />
-                <Text style={[styles.nextButtonText, { color: ui.ink }]}>완료</Text>
+                <Ionicons name="checkmark" size={16} color="#fff" />
+                <Text style={[styles.nextButtonText, { color: "#fff" }]}>완료</Text>
               </Pressable>
             </View>
           )}
@@ -1005,7 +1005,7 @@ export default function Itinerary() {
                           flexDirection: "row",
                           alignItems: "center",
                           gap: 4,
-                          backgroundColor: ui.lemon,
+                          backgroundColor: ui.subtle,
                           paddingHorizontal: 8,
                           paddingVertical: 4,
                           borderRadius: 6,
@@ -1374,15 +1374,15 @@ export default function Itinerary() {
                                 styles.mode,
                                 {
                                   backgroundColor:
-                                    option === mode ? ui.accent : "transparent",
+                                    option === mode ? ui.surface : "transparent",
                                 },
                               ]}
                             >
                               <Text
                                 style={{
-                                  color: option === mode ? "white" : ui.muted,
+                                  color: option === mode ? ui.ink : ui.muted,
                                   fontSize: 16,
-                                  fontWeight: "600",
+                                  fontWeight: option === mode ? "700" : "500",
                                 }}
                               >
                                 {modeLabels[option]}
@@ -1527,7 +1527,7 @@ export default function Itinerary() {
               onPress={openFootprints}
               style={styles.footRow}
             >
-              <View style={[styles.footIcon, { backgroundColor: ui.lemon }]}>
+              <View style={styles.footIcon}>
                 <Ionicons name="footsteps" size={18} color={ui.blue} />
               </View>
               <Text style={styles.footText}>{footprintTitle}</Text>
@@ -1737,7 +1737,7 @@ export default function Itinerary() {
           onPress={runSort}
           style={[styles.chatBar, { backgroundColor: ui.ink, borderColor: ui.ink, justifyContent: "center", opacity: sortPick.size < 2 ? 0.4 : 1 }]}
         >
-          <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: "#fff" }}>
             {sortBusy ? "정렬하는 중…" : `고른 ${sortPick.size}곳 가까운 순으로`}
           </Text>
         </Pressable>
@@ -1755,7 +1755,7 @@ export default function Itinerary() {
             }}
             style={styles.addButton}
           >
-            <Ionicons name="add" size={26} color="white" />
+            <Ionicons name="add" size={24} color="white" />
           </Pressable>
         )}
         <Pressable
@@ -1766,7 +1766,7 @@ export default function Itinerary() {
         >
           <Ionicons name="chatbubble-ellipses-outline" size={18} color={ui.muted} />
           <Text style={styles.chatBarText} numberOfLines={1}>
-            말로 고치기 · "점심은 브런치로 바꿔줘"
+            말로 고치기
           </Text>
         </Pressable>
       </View>
@@ -1790,7 +1790,7 @@ export default function Itinerary() {
           }}
           style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: "center" }}
         >
-          <Text style={{ color: ui.lemon, fontSize: 16, fontWeight: "700" }}>사진 한 장 남기기</Text>
+          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>사진 한 장 남기기</Text>
         </Pressable>
       </View>
     )}
@@ -1825,7 +1825,7 @@ export default function Itinerary() {
           }}
           style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: "center" }}
         >
-          <Text style={{ color: ui.lemon, fontSize: 16, fontWeight: "700" }}>되돌리기</Text>
+          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>되돌리기</Text>
         </Pressable>}
       </View>
     )}
@@ -1844,11 +1844,13 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 12,
     paddingHorizontal: 14,
-    borderRadius: 12,
-    backgroundColor: ui.blueSoft,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: ui.line,
+    backgroundColor: ui.surface,
     marginBottom: 12,
   },
-  nextLabel: { fontSize: 16, fontWeight: "700", color: ui.lemonInk },
+  nextLabel: { fontSize: 16, fontWeight: "600", color: ui.muted },
   nextName: { fontSize: 17, fontWeight: "700", color: ui.ink, marginTop: 2 },
   nextButton: {
     flexDirection: "row",
@@ -1885,14 +1887,12 @@ const styles = StyleSheet.create({
   menuGroup: { fontSize: 16, fontWeight: "700", color: ui.muted, marginTop: 12, marginBottom: 2 },
   mealTag: {
     marginTop: 10,
-    paddingHorizontal: 7,
+    paddingHorizontal: 4,
     paddingVertical: 3,
     borderRadius: 8,
-    backgroundColor: ui.lemon,
-    borderWidth: 1.5,
-    borderColor: ui.ink,
+    backgroundColor: ui.subtle,
   },
-  mealTagText: { color: ui.ink, fontSize: 16, fontWeight: "800" },
+  mealTagText: { color: ui.ink, fontSize: 16, fontWeight: "700" },
   slot: {
     flexDirection: "row",
     alignItems: "center",
@@ -1902,17 +1902,17 @@ const styles = StyleSheet.create({
     paddingLeft: 14,
     paddingRight: 10,
     minHeight: 58,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: 20,
+    borderWidth: 1,
     borderStyle: "dashed",
-    borderColor: ui.ink,
+    borderColor: ui.slotLine,
     backgroundColor: ui.lemon,
   },
   slotBody: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
-  slotTitle: { color: ui.ink, fontSize: 17, fontWeight: "800" },
+  slotTitle: { color: ui.ink, fontSize: 17, fontWeight: "700" },
   slotHint: { color: ui.muted, fontSize: 16, marginTop: 1 },
   slotSkip: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44, paddingHorizontal: 4 },
-  slotSkipText: { color: ui.ink, fontSize: 16, fontWeight: "700" },
+  slotSkipText: { color: ui.muted, fontSize: 16, fontWeight: "600" },
   slotSkipped: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1921,7 +1921,7 @@ const styles = StyleSheet.create({
     marginVertical: 4,
     paddingHorizontal: 14,
     minHeight: 36,
-    borderRadius: 10,
+    borderRadius: 18,
     borderWidth: 1,
     borderStyle: "dashed",
     borderColor: ui.line,
@@ -1935,9 +1935,11 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingHorizontal: 14,
     borderRadius: 14,
-    backgroundColor: ui.blueSoft,
+    borderWidth: 1,
+    borderColor: ui.line,
+    backgroundColor: ui.surface,
   },
-  footIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+  footIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center" },
   footText: { flex: 1, fontSize: 16, fontWeight: "700", color: ui.ink },
   footCount: { fontSize: 16, color: ui.blue, fontWeight: "600" },
   bottomBar: {
@@ -1950,22 +1952,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   addButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: ui.ink,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
   },
   chatBar: {
     flex: 1,
-    minHeight: 48,
-    borderRadius: 24,
+    minHeight: 44,
+    borderRadius: 22,
     paddingHorizontal: 16,
     flexDirection: "row",
     alignItems: "center",
@@ -1974,10 +1971,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: ui.line,
     shadowColor: "#000",
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
   chatBarText: { fontSize: 16, color: ui.muted, flex: 1 },
   photoAsk: {
@@ -2020,9 +2017,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     marginBottom: 4,
     borderRadius: 99,
-    backgroundColor: ui.lemon,
-    borderWidth: 1.5,
-    borderColor: ui.ink,
+    backgroundColor: ui.subtle,
   },
   description: { fontSize: 16, color: ui.muted, lineHeight: 22, marginTop: 3 },
   location: { fontSize: 16, lineHeight: 22, color: ui.accent, marginTop: 5 },
@@ -2043,13 +2038,13 @@ const styles = StyleSheet.create({
     borderRadius: 5,
   },
   smallButton: {
-    minHeight: 44,
+    minHeight: 40,
     justifyContent: "center",
-    paddingHorizontal: 11,
+    paddingHorizontal: 14,
     backgroundColor: ui.surface,
     borderWidth: 1,
     borderColor: ui.line,
-    borderRadius: 8,
+    borderRadius: 20,
   },
   textButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
   link: { fontSize: 16, fontWeight: "600", color: ui.blue },
@@ -2077,24 +2072,25 @@ const styles = StyleSheet.create({
     color: ui.muted,
     marginBottom: 6,
   },
-  modes: { flexDirection: "row", gap: 2, flexWrap: "wrap" },
+  modes: { flexDirection: "row", gap: 2, flexWrap: "wrap", marginBottom: 8 },
   mode: {
     minHeight: 34,
     paddingHorizontal: 12,
     justifyContent: "center",
-    borderRadius: 8,
+    borderRadius: 17,
   },
   duration: { fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 6 },
+  // Buttons come in three levels: filled ink (완료), white with a thin line (길찾기), text only (장소 변경).
   routeButton: {
-    minHeight: 44,
+    minHeight: 40,
     justifyContent: "center",
     alignSelf: "flex-start",
-    paddingHorizontal: 11,
-    marginTop: 8,
+    paddingHorizontal: 14,
+    marginTop: 10,
     borderWidth: 1,
     borderColor: ui.line,
     backgroundColor: ui.surface,
-    borderRadius: 8,
+    borderRadius: 20,
   },
 });
 // The tappable visit mark beside a stop: its order number in the day, a bed for a stay

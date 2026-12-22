@@ -28,10 +28,10 @@ export function Chip({
         borderRadius: 6,
         borderWidth: 1,
         borderColor: selected ? ui.ink : ui.line,
-        backgroundColor: selected ? ui.ink : ui.surface,
+        backgroundColor: selected ? ui.lemon : ui.surface,
       }}
     >
-      <Text style={{ fontSize: 16, color: selected ? ui.surface : ui.ink }}>{label}</Text>
+      <Text style={{ fontSize: 16, fontWeight: selected ? "700" : "400", color: ui.ink }}>{label}</Text>
     </Pressable>
   );
 }

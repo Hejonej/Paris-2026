@@ -13,7 +13,7 @@ export function postState(trip: Trip | undefined, postId: string): PostState {
 // 안 봄 / 보는 중 (some places saved) / 완료 (marked done): one look tells where a post stands.
 export function PostStatus({ status }: { status: PostState }) {
   const look = {
-    new: { text: "안 봄", bg: ui.blueSoft, fg: ui.blue },
+    new: { text: "안 봄", bg: ui.subtle, fg: ui.blue },
     seen: { text: "보는 중", bg: ui.subtle, fg: ui.ink },
     done: { text: "완료 ✓", bg: ui.ink, fg: "#fff" },
   }[status];

@@ -81,7 +81,7 @@ export function PlanPaste({
           accessibilityRole="checkbox"
           accessibilityState={{ checked: replace }}
           onPress={() => setReplace(!replace)}
-          style={styles.option}
+          style={[styles.option, replace && { backgroundColor: ui.lemon, borderColor: ui.ink }]}
         >
           <Tick on={replace} />
           <Text style={[styles.body, { flex: 1, color: ui.ink }]}>예전에 AI가 넣은 {old}곳은 빼고 넣기</Text>
@@ -113,7 +113,7 @@ const styles = StyleSheet.create({
   body: { fontSize: 16, lineHeight: 24, color: ui.muted },
   error: { fontSize: 16, lineHeight: 24, color: ui.danger },
   input: { minHeight: 120, maxHeight: 200, borderWidth: 1, borderColor: ui.line, borderRadius: 12, padding: 14, fontSize: 16, color: ui.ink, textAlignVertical: "top" },
-  option: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingHorizontal: 14, borderRadius: 12, backgroundColor: ui.lemon, marginBottom: 18 },
+  option: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: ui.line, backgroundColor: ui.surface, marginBottom: 18 },
   day: { borderBottomWidth: 1, borderColor: ui.line, paddingBottom: 16, marginBottom: 16, gap: 6 },
   date: { fontSize: 18, fontWeight: "700", color: ui.ink },
   line: { fontSize: 16, fontWeight: "600", color: ui.ink },
