@@ -72,7 +72,7 @@ export function normalizePostReading(raw: unknown, mediaIds: string[]) {
       place,
       // A shop the model named that is not one of the places stays as plain "where" text.
       where: clip(r.where, 80) || (place ? "" : clip(r.place, 80)),
-      note: clipLines(r.note, 500),
+      note: clipLines(r.note, 1000),
       imageIds: Array.isArray(r.imageIds)
         ? [...new Set(r.imageIds.filter((x): x is string => typeof x === "string" && mediaIds.includes(x)))].slice(0, 6)
         : [],

@@ -363,7 +363,7 @@ function ShoppingForm({
           <Field accessibilityLabel="파는 곳" placeholder="파는 곳 · 매장, 도시" value={v.where} onChangeText={(where) => set({ where })} maxLength={80} style={small} />
         </View>
       </View>
-      <Field accessibilityLabel="메모" placeholder="메모 (가격, 색상, 선물용 등)" value={v.note} onChangeText={(note) => set({ note })} maxLength={500} multiline style={small} />
+      <Field accessibilityLabel="메모" placeholder="메모 (가격, 색상, 선물용 등)" value={v.note} onChangeText={(note) => set({ note })} maxLength={1000} multiline style={small} />
       {live.length > 0 && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 4 }}>
           <Chip label="여행 미정" selected={!v.tripId} onPress={() => set({ tripId: "" })} />
