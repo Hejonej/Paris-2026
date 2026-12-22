@@ -280,7 +280,7 @@ export default function InboxItemScreen() {
             ].map(([label, n]) => (
               <View key={label} style={st.count}>
                 <Text style={{ fontSize: 22, fontWeight: "800", color: ui.ink }}>{n}</Text>
-                <Text style={{ fontSize: 15, fontWeight: "600", color: ui.lemonInk }}>{label}</Text>
+                <Text style={{ fontSize: 15, fontWeight: "600", color: ui.muted }}>{label}</Text>
               </View>
             ))}
           </View>
@@ -423,7 +423,7 @@ export default function InboxItemScreen() {
                   }}
                   style={{ minHeight: 40, paddingHorizontal: 16, justifyContent: "center", borderRadius: 10, backgroundColor: ui.ink }}
                 >
-                  <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>넣기</Text>
+                  <Text style={{ fontSize: 16, fontWeight: "700", color: "#fff" }}>넣기</Text>
                 </Pressable>
               </View>
             ))}
@@ -476,7 +476,7 @@ export default function InboxItemScreen() {
         {total > 0 ? (
           <>
             <Pressable accessibilityRole="button" disabled={!!busy} onPress={save} style={[st.btn, !!busy && st.btnOff]}>
-              <Text style={[st.btnText, { color: ui.lemon }]}>{targetName}에 저장</Text>
+              <Text style={[st.btnText, { color: "#fff" }]}>{targetName}에 저장</Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={() => setPicking(true)} style={{ paddingTop: 12, alignItems: "center" }}>
               <Text style={{ fontSize: 16, color: ui.muted }}>
@@ -490,7 +490,7 @@ export default function InboxItemScreen() {
             onPress={() => router.replace({ pathname: "/inbox/[itemId]", params: { itemId: nextItem.id } })}
             style={st.btn}
           >
-            <Text style={[st.btnText, { color: ui.lemon }]}>다음 게시물 확인</Text>
+            <Text style={[st.btnText, { color: "#fff" }]}>다음 게시물 확인</Text>
           </Pressable>
         ) : (
           <Pressable accessibilityRole="button" onPress={() => router.back()} style={[st.btn, { backgroundColor: ui.surface, borderWidth: 1, borderColor: ui.line }]}>
@@ -555,7 +555,7 @@ function AddLine({ placeholder, value, onChange, onAdd }: { placeholder: string;
         onPress={onAdd}
         style={{ minHeight: 46, paddingHorizontal: 16, justifyContent: "center", borderRadius: 10, backgroundColor: ui.ink, opacity: value.trim() ? 1 : 0.3 }}
       >
-        <Text style={{ fontSize: 16, fontWeight: "700", color: ui.lemon }}>추가</Text>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: "#fff" }}>추가</Text>
       </Pressable>
     </View>
   );
@@ -605,8 +605,8 @@ const st = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     elevation: 1,
   },
-  count: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12, backgroundColor: ui.lemon },
-  pick: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 52, borderRadius: 14, backgroundColor: ui.lemon },
+  count: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12, backgroundColor: ui.subtle },
+  pick: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: ui.line, backgroundColor: ui.surface },
   more: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 50, marginTop: 14, paddingHorizontal: 4 },
   bar: {
     position: "absolute",

@@ -88,7 +88,7 @@ function DragRow({
         paddingHorizontal: 12,
         borderBottomWidth: 1,
         borderColor: ui.line,
-        backgroundColor: active ? ui.blueSoft : ui.surface,
+        backgroundColor: active ? ui.lemon : ui.surface,
         zIndex: active ? 20 : 0,
         transform: active ? [{ translateY: Animated.add(dy, offset) }] : [],
       }}
@@ -672,7 +672,7 @@ export default function EditItinerary() {
                     padding: 12,
                     borderRadius: 8,
                     backgroundColor:
-                      d.date === target.date ? ui.blueSoft : ui.subtle,
+                      d.date === target.date ? ui.lemon : ui.subtle,
                   }}
                 >
                   <Text>{dateLabel(d.date)}</Text>

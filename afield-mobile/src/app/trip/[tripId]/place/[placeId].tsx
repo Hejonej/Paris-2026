@@ -731,12 +731,14 @@ function Place() {
                   style={[
                     s.chip,
                     {
-                      backgroundColor: selected === d.date ? ui.ink : ui.subtle,
+                      backgroundColor: selected === d.date ? ui.lemon : ui.subtle,
+                      borderWidth: 1,
+                      borderColor: selected === d.date ? ui.ink : ui.subtle,
                     },
                   ]}
                 >
                   <Text
-                    style={{ color: selected === d.date ? "white" : ui.ink }}
+                    style={{ color: ui.ink, fontWeight: selected === d.date ? "700" : "400" }}
                   >
                     {dateLabel(d.date)}
                   </Text>
@@ -851,7 +853,7 @@ function BarButton({
       accessibilityLabel={label || title}
       accessibilityState={checked === undefined ? undefined : { checked }}
       onPress={onPress}
-      style={[ps.big, primary && { backgroundColor: ui.ink, borderColor: ui.ink }]}
+      style={[ps.big, primary && ps.primary, !!checked && { backgroundColor: ui.subtle }]}
     >
       <Ionicons name={icon} size={18} color={color} />
       <Text style={[ps.bigText, { color }]}>{title}</Text>
@@ -875,11 +877,12 @@ const ps = StyleSheet.create({
   more: { width: 44, height: 44, marginTop: -4, marginRight: -8, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   infoRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, minHeight: 44, paddingVertical: 10 },
   value: { fontSize: 16, lineHeight: 24, color: ui.ink },
+  primary: { backgroundColor: ui.ink, borderColor: ui.ink },
   bigText: { fontSize: 16, fontWeight: "700", color: ui.ink },
   section: { paddingVertical: 18, borderTopWidth: 1, borderColor: ui.line },
   sectionTitle: { fontSize: 20, fontWeight: "800", color: ui.ink, marginBottom: 10 },
   source: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: ui.subtle, gap: 2 },
   picked: { padding: 16, borderRadius: 14, borderWidth: 1.5, borderColor: ui.ink, backgroundColor: ui.lemon, marginBottom: 18 },
-  notice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 12, backgroundColor: ui.lemon, marginBottom: 14 },
+  notice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 12, backgroundColor: ui.subtle, marginBottom: 14 },
   menuRow: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 14, borderBottomWidth: 1, borderColor: ui.line },
 });
