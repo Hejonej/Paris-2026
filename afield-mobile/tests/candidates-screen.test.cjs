@@ -180,6 +180,7 @@ function harness(params, initialRaw = null, options = {}) {
         };
       if (name === "@expo/vector-icons") return { Ionicons: "Icon" };
       if (name === "react-native") return native;
+      if (name === "react-native-maps") return { __esModule: true, default: "MapView", Marker: "Marker", Polyline: "Polyline" };
       if (name === "react-native-safe-area-context")
         return {
           useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -846,7 +847,7 @@ test("an imported candidate requires explicit location confirmation before sched
     ).length,
     0,
   );
-  await act(async () => tapText(detail, "일정에 추가"));
+  await act(async () => tapText(detail, "일정에 넣기"));
   await act(async () => tapText(detail, "날짜와 시간이 정해졌어요"));
   await act(async () =>
     detail.tree.root
@@ -1311,7 +1312,7 @@ test("manual place entry goes directly to location confirmation without silently
       .parent.props.onPress(),
   );
   assert.equal(words(detail.tree).includes("언제 방문할까요?"), false);
-  await act(async () => tapText(detail, "일정에 추가"));
+  await act(async () => tapText(detail, "일정에 넣기"));
   assert.equal(words(detail.tree).includes("언제 방문할까요?"), true);
   assert.equal(
     detail.tree.root
@@ -1730,7 +1731,7 @@ test("in-app place search fills the selected address without creating a timed vi
     "confirmed",
   );
   assert.equal(JSON.stringify(detail.store.trips[0].days), before);
-  await act(async () => tapText(detail, "일정에 추가"));
+  await act(async () => tapText(detail, "일정에 넣기"));
   assert.ok(words(detail.tree).includes("아직 미정 · AI가 배치"));
   assert.equal(
     detail.tree.root.findAll(
@@ -1750,7 +1751,7 @@ test("default date and suggested time add without editing; a conflict is visible
   );
   const count = plain.store.trips[0].days[0].items.length;
   await act(async () => openMore(plain));
-  await act(async () => tapText(plain, "일정에 추가"));
+  await act(async () => tapText(plain, "일정에 넣기"));
   await act(async () => tapText(plain, "날짜와 시간이 정해졌어요"));
   await act(async () =>
     plain.tree.root
@@ -1773,7 +1774,7 @@ test("default date and suggested time add without editing; a conflict is visible
     "src/app/trip/[tripId]/place/[placeId].tsx",
   );
   await act(async () => openMore(detail));
-  await act(async () => tapText(detail, "일정에 추가"));
+  await act(async () => tapText(detail, "일정에 넣기"));
   await act(async () => tapText(detail, "날짜와 시간이 정해졌어요"));
   const field = () =>
     detail.tree.root
@@ -4138,6 +4139,9 @@ test("the place screen changes a saved place's 종류", async () => {
   t.importedPlaces = [{ id: "ind", name: "Industry Beans", category: "카페", area: "", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed", query: "Paris", address: "Paris" }];
   t.candidates = ["ind"];
   const v = await mountScreen(harness({ tripId: t.id, placeId: "ind" }, JSON.stringify(source)), "src/app/trip/[tripId]/place/[placeId].tsx");
+  // The row shows the 종류 in use; the choices open from it.
+  assert.equal(words(v.tree).includes("카페 ✓"), false);
+  await act(async () => tapLabel(v, "종류 바꾸기"));
   assert.ok(words(v.tree).includes("카페 ✓"));
   await act(async () => tapText(v, "카페 ✓"));
   assert.ok(words(v.tree).includes("하나 이상"));
@@ -4146,4 +4150,51 @@ test("the place screen changes a saved place's 종류", async () => {
   await act(async () => tapText(v, "자동 분류로 되돌리기"));
   assert.equal(words(v.tree).includes("식사 ✓"), false);
   await act(async () => v.tree.unmount());
+});
+
+test("place screen: photo or 종류 icon on top, small map once located, 일정에 넣기 fixed at the bottom", async () => {
+  const seed = harness({}), source = JSON.parse(JSON.stringify(seed.load("src/data.ts").trips));
+  const t = source[0];
+  const place = { id: "ind", name: "Industry Beans", category: "카페", area: "", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed", query: "3 Rose St, Paris", address: "3 Rose St, Paris" };
+  t.importedPlaces = [place];
+  t.candidates = ["ind"];
+  const file = "src/app/trip/[tripId]/place/[placeId].tsx";
+  const count = (v, type) => v.tree.root.findAll((n) => n.type === type).length;
+  let lookups = 0;
+  const routeFetcher = async (_url, config) => {
+    const body = JSON.parse(config.body);
+    assert.equal(body.kind, "locate");
+    lookups++;
+    return { ok: true, json: async () => ({ located: { "3 Rose St, Paris": { lat: 48.85, lng: 2.35 } } }) };
+  };
+  const h = harness({ tripId: t.id, placeId: "ind" }, JSON.stringify(source), { routeFetcher });
+  const v = await mountScreen(h, file);
+  await act(async () => new Promise((r) => setTimeout(r, 20)));
+  assert.equal(count(v, "Image"), 0);
+  assert.equal(count(v, "MapView"), 1);
+  assert.equal(lookups, 1);
+  // Hours are never made up: the row only points to Google Maps.
+  await act(async () => tapText(v, "운영시간"));
+  assert.match(h.openedUrls.at(-1), /google.com\/maps\/search/);
+  const footer = v.tree.root.findAll((n) => typeof n.type === "function" && n.type.name === "Page")[0].props.footer;
+  assert.ok(footer);
+  await act(async () => tapText(v, "일정에 넣기"));
+  assert.ok(words(v.tree).includes("언제 방문할까요?"));
+  await act(async () => v.tree.unmount());
+  // Opened again: the position is remembered, nothing is asked again.
+  const again = await mountScreen(h, file);
+  await act(async () => new Promise((r) => setTimeout(r, 20)));
+  assert.equal(count(again, "MapView"), 1);
+  assert.equal(lookups, 1);
+  await act(async () => again.tree.unmount());
+
+  // A photo that fails to load gives way to the icon; without a position there is no map.
+  place.image = "https://example.com/a.jpg";
+  const w = await mountScreen(harness({ tripId: t.id, placeId: "ind" }, JSON.stringify(source), { routeFetcher: async () => ({ ok: true, json: async () => ({ located: {} }) }) }), file);
+  await act(async () => new Promise((r) => setTimeout(r, 20)));
+  assert.equal(count(w, "MapView"), 0);
+  const image = w.tree.root.findAll((n) => n.type === "Image")[0];
+  await act(async () => image.props.onError());
+  assert.equal(count(w, "Image"), 0);
+  await act(async () => w.tree.unmount());
 });
