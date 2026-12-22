@@ -1,0 +1,113 @@
+const test = require("node:test"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  path = require("node:path"),
+  vm = require("node:vm"),
+  ts = require("typescript");
+const cache = new Map();
+function load(file) {
+  file = path.resolve(file);
+  if (cache.has(file)) return cache.get(file);
+  const m = { exports: {} };
+  cache.set(file, m.exports);
+  vm.runInNewContext(
+    ts.transpileModule(fs.readFileSync(file, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    {
+      module: m,
+      exports: m.exports,
+      require: (n) => (n.startsWith(".") ? load(path.resolve(path.dirname(file), n + ".ts")) : require(n)),
+      URL, AbortController, setTimeout, clearTimeout, console,
+    },
+  );
+  cache.set(file, m.exports);
+  return m.exports;
+}
+const { parsePlan, pastePlan } = load("src/planPaste.ts");
+const { applyChatDays, editSnapshot } = load("src/manualEditing.ts");
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const D1 = "2027-03-01", D2 = "2027-03-02";
+const place = (id, name) => ({ id, name, category: "", area: "", description: "", image: "", query: `${name}, 1 Test St`, sourcePostIds: [], matchStatus: "confirmed" });
+const trip = () => ({
+  id: "t", city: "테스트", candidates: ["p1", "p2"], importedPlaces: [place("p1", "Cafe One"), place("p2", "Shop Two"), place("p3", "Bar Three")],
+  planning: { stays: [], flights: [], fixed: [{ id: "f", name: "저녁 약속", date: D1, time: "18:00", duration: 120 }] },
+  days: [
+    { date: D1, items: [
+      { id: "flight", time: "13:00", name: "도착", origin: "ai", anchorKey: "flight-x", tag: "transport" },
+      { id: "ai1", time: "15:00", name: "Cafe One", origin: "ai", placeId: "p1" },
+      { id: "ai2", time: "16:00", name: "Bar Three", origin: "ai", placeId: "p3" },
+      { id: "aiMust", time: "16:30", name: "꼭", origin: "ai", must: true },
+      { id: "seen", time: "17:00", name: "본 곳", origin: "ai", visitedOn: D1 },
+      { id: "fixed", time: "18:00", name: "저녁 약속", origin: "ai" },
+      { id: "mine", time: "20:00", name: "내가 넣은 곳" },
+    ] },
+    { date: D2, items: [{ id: "other", time: "09:00", name: "다음 날", origin: "ai" }] },
+  ],
+});
+const block = (days) => JSON.stringify({ afieldPlan: 1, days });
+
+test("reads a copied block, even with words around it", () => {
+  const r = parsePlan(`일정\n${block([{ date: D1, items: [{ time: "9:05", name: " A ", tag: "nope", meal: "점심" }] }])}\n끝`);
+  assert.equal(r.ok, true);
+  assert.deepEqual(plain(r.plan), [{ date: D1, items: [{ time: "09:05", name: "A", meal: "점심" }] }]);
+});
+
+test("refuses anything that is not a whole plan", () => {
+  const good = block([{ date: D1, items: [{ time: "10:00", name: "A" }] }]);
+  for (const raw of ["", "안녕", good.slice(0, -4), '{"a":1}', block([]), block([{ date: "3월", items: [] }]),
+    block([{ date: D1, items: [{ time: "25:00", name: "A" }] }]), block([{ date: D1, items: [{ time: "10:00", name: "" }] }])]) {
+    const r = parsePlan(raw);
+    assert.equal(r.ok, false, raw);
+    assert.ok(r.message);
+  }
+});
+
+test("keeps bookings, visited, must and own stops; replaces old AI stops on pasted dates only", () => {
+  const t = trip();
+  const before = plain(t);
+  const r = pastePlan(t, [{ date: D1, items: [
+    { time: "14:00", name: "카페", place: "p1", note: "라떼" },
+    { time: "15:30", name: "상점", saved: "shop two" },
+    { time: "18:00", name: "저녁 약속" },
+    { time: "21:00", name: "산책", query: "River Walk" },
+  ] }], { replace: true, now: 1 });
+  assert.deepEqual([...r.days[0].items.map((e) => e.name)], ["도착", "카페", "상점", "꼭", "본 곳", "저녁 약속", "내가 넣은 곳", "산책"]);
+  assert.equal(r.days[1], t.days[1]);
+  const [cafe, shop] = [r.days[0].items[1], r.days[0].items[2]];
+  assert.equal(cafe.placeId, "p1");
+  assert.equal(cafe.note, "라떼");
+  assert.equal(cafe.location.query, "Cafe One, 1 Test St");
+  assert.equal(shop.placeId, "p2");
+  assert.equal(r.days[0].items[7].location.query, "River Walk");
+  assert.deepEqual([...r.changes[0].already], ["저녁 약속"]);
+  // p1 is in the new plan, so only p3 counts as taken out.
+  assert.deepEqual([...r.removed.map((e) => e.id)], ["ai2"]);
+  assert.deepEqual(plain(t), before);
+});
+
+test("can add without taking anything out, and pasting twice adds nothing", () => {
+  const t = trip();
+  const plan = [{ date: D1, items: [{ time: "11:00", name: "상점", place: "p2" }] }];
+  const once = pastePlan(t, plan, { replace: false, now: 1 });
+  assert.equal(once.days[0].items.length, 8);
+  assert.equal(once.removed.length, 0);
+  const twice = pastePlan({ ...t, days: once.days }, plan, { replace: true, now: 2 });
+  assert.equal(twice.changes[0].added.length, 0);
+});
+
+test("dates outside the trip are reported, not added", () => {
+  const r = pastePlan(trip(), [{ date: "2027-04-01", items: [{ time: "11:00", name: "A" }] }], { replace: true, now: 1 });
+  assert.deepEqual([...r.outside], ["2027-04-01"]);
+  assert.equal(r.changes.length, 0);
+});
+
+test("saves through the itinerary edit: saved places stay, a removed stop goes back to the list", () => {
+  const t = trip();
+  const r = pastePlan(t, [{ date: D1, items: [{ time: "14:00", name: "카페", place: "p1" }] }], { replace: true, now: 1 });
+  const saved = applyChatDays([t], "t", r.days, editSnapshot(t), r.removed);
+  assert.equal(saved.ok, true);
+  assert.deepEqual([...saved.trips[0].candidates], ["p1", "p2", "p3"]);
+  assert.equal(saved.trips[0].importedPlaces.length, 3);
+  assert.deepEqual(plain(saved.trips[0].planning), plain(t.planning));
+});

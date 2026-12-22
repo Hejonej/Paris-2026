@@ -5,6 +5,7 @@ import { MEALS, type Meal, type Token, dayMeals, dayTokens, dropToken, slotId, s
 import { moveItem, nearestOrder, pinnedTime, reorderedDays } from "../../../../dayReorder";
 import { locatePlaces } from "../../../../liveRoutes";
 import { QuickAdd } from "../../../../quickAddUI";
+import { PlanPaste } from "../../../../planPasteUI";
 import { ChatBox } from "../../../../planChatUI";
 import { askItineraryChat } from "../../../../itineraryChat";
 import { editSnapshot } from "../../../../manualEditing";
@@ -87,6 +88,7 @@ export default function Itinerary() {
   const [editNotice, setEditNotice] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
   // Fix the 아침/점심/오후/저녁/밤 label by hand (order and times stay).
   const [mealFor, setMealFor] = useState<Entry | null>(null);
   const [slotFor, setSlotFor] = useState<Meal | null>(null);
@@ -182,15 +184,20 @@ export default function Itinerary() {
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
-  function saveDays(days: Day[], message: string, sendBack = true) {
-    if (!trip) return;
-    const r = applyChatDays(trip.id, days, editSnapshot(trip), sendBack ? removedStops(trip.days, days) : undefined);
-    if (!r.ok) return setError(r.message);
+  /** Saves with 되돌리기 in the toast; returns the problem, or "" when saved. */
+  function saveDays(days: Day[], message: string, sendBack: boolean | Entry[] = true): string {
+    if (!trip) return "";
+    const r = applyChatDays(trip.id, days, editSnapshot(trip), Array.isArray(sendBack) ? sendBack : sendBack ? removedStops(trip.days, days) : undefined);
+    if (!r.ok) {
+      setError(r.message);
+      return r.message;
+    }
     setError("");
     editHaptic();
     setToast(message);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(""), 7000);
+    return "";
   }
   const visibleItems = day?.items.filter((e) => e.id !== arrivalEntry?.id) || [];
   // Meal slots (아침 · 점심 · 저녁): a stop dropped under an empty slot becomes that meal.
@@ -1572,6 +1579,21 @@ export default function Itinerary() {
         </Sheet>
       )}
       {!!trip && (
+        <Sheet visible={pasteOpen} title="복사한 일정 붙여넣기" onClose={() => setPasteOpen(false)}>
+          <PlanPaste
+            key={String(pasteOpen)}
+            trip={trip}
+            onApply={(days, removed, message, firstDate) => {
+              const problem = saveDays(days, message, removed);
+              if (problem) return problem;
+              setPasteOpen(false);
+              setSelection(firstDate);
+              return "";
+            }}
+          />
+        </Sheet>
+      )}
+      {!!trip && (
         <Sheet
           visible={chatOpen}
           title="대화로 일정 고치기"
@@ -1667,6 +1689,7 @@ export default function Itinerary() {
                 "여행 전체",
                 [
                   ["sparkles-outline", "AI로 일정 짜기 · 여행 조건", () => router.push({ pathname: "/trip/[tripId]/plan", params: { tripId } })],
+                  !!trip.days.length && ["clipboard-outline", "복사한 일정 붙여넣기", () => setPasteOpen(true)],
                   !!pendingPosts.length && ["images-outline", `안 본 게시물 ${pendingPosts.length}개 보기`, () =>
                     router.navigate({
                       pathname: "/trip/[tripId]/candidates",
