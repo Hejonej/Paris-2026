@@ -60,14 +60,29 @@ const tip = (o) => ({ id: o.text, kind: "city", city: "Melbourne", addedAt: "x",
 
 test("city tips show in full on arrival day and as a count on later days; prep tips listed", () => {
   const list = [tip({ text: "트램은 컨택리스로", tripId: "aus" }), tip({ text: "멜버른 무료 트램존" }), tip({ text: "시드니 오팔 카드", city: "Sydney" }), tip({ text: "2주 전 예약", kind: "prep", tripId: "aus" })];
-  const arrive = tips.dayTips(list, trip, "2026-12-22");
+  const arrive = tips.dayTips(list, trip, "2026-12-22", "2026-12-10");
   assert.equal(arrive.length, 1);
   assert.equal(arrive[0].arrival, true);
   assert.equal(arrive[0].tips.length, 2);
-  const later = tips.dayTips(list, trip, "2026-12-23");
+  const later = tips.dayTips(list, trip, "2026-12-23", "2026-12-10");
   assert.equal(later[0].arrival, false);
-  assert.equal(tips.dayTips(list, trip, "2026-12-19")[0].tips[0].text, "시드니 오팔 카드");
-  assert.equal(tips.prepTips(list, trip).length, 1);
+  assert.equal(tips.dayTips(list, trip, "2026-12-19", "2026-12-10")[0].tips[0].text, "시드니 오팔 카드");
+  assert.equal(tips.prepTips(list, trip, "2026-12-18").length, 1);
+});
+
+test("once the trip starts, prep tips leave 할 일 and stay readable in their city's tips", () => {
+  const bbq = tip({ text: "공원 BBQ에 갈 때 집게를 챙기세요", kind: "prep", tripId: "aus" });
+  const tram = tip({ text: "트램은 컨택리스로", tripId: "aus" });
+  assert.equal(tips.prepTips([bbq], trip, "2026-12-19").length, 0);
+  assert.equal(tips.prepTips([bbq], trip, "2026-12-22").length, 0);
+  assert.equal(tips.prepTips([bbq], { ...trip, start: "" }, "2026-12-22").length, 1);
+  const both = tips.dayTips([bbq, tram], trip, "2026-12-22", "2026-12-22")[0];
+  assert.equal(both.arrival, true);
+  assert.deepEqual(plain(both.tips.map((t) => t.text)), [tram.text, bbq.text]);
+  const only = tips.dayTips([bbq], trip, "2026-12-22", "2026-12-22")[0];
+  assert.equal(only.arrival, false);
+  assert.equal(only.tips.length, 1);
+  assert.equal(tips.dayTips([bbq], trip, "2026-12-19", "2026-12-22").length, 0);
 });
 
 test("사고 싶은 것 groups by today, later days, unplanned places and anywhere", () => {

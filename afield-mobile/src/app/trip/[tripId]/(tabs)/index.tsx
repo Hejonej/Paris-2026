@@ -69,7 +69,7 @@ export default function Home() {
   if (resumePosts && nextPost) todos.push(<TaskRow key="posts" icon="albums-outline" text={`안 본 게시물 ${review.left.length}`} action="이어서 보기" label={`안 본 게시물 ${review.left.length}개 이어서 보기`} onPress={openNextPost} />);
   if (!past && needsAddress) todos.push(<TaskRow key="addr" icon="location-outline" text={`주소 확인 필요 ${needsAddress}`} action="확인하기" onPress={() => go("candidates")} />);
   if (!past && needsPlan && !trip.planDraft) todos.push(<TaskRow key="plan" icon="sparkles-outline" text={`모은 장소 ${trip.candidates.length}곳으로 일정 만들기`} action="AI 계획" onPress={plan} />);
-  const prep = !past ? prepTips(tipList(inbox.state), trip) : [];
+  const prep = prepTips(tipList(inbox.state), trip, localDate);
   if (prep.length) todos.push(<TaskRow key="prep" icon="bulb-outline" text={`출발 전 챙길 것 ${prep.length}`} action="보기" onPress={() => setPrepOpen(true)} />);
   if (!trip.candidates.length) todos.push(<TaskRow key="ig" icon="logo-instagram" text="가고 싶은 장소 모으기" action="가져오기" onPress={() => router.push({ pathname: "/trip/[tripId]/instagram", params: { tripId } })} />);
   const shortcut = (icon: React.ComponentProps<typeof Ionicons>["name"], label: string, detail: string, onPress: () => void, a11y?: string) => (
