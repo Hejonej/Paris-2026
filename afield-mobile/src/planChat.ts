@@ -418,7 +418,27 @@ export function finalReply(reply: string, notes: string[], changes: string[], sk
 }
 
 /** Sends a chat request to the planner Worker and returns its JSON (2 min limit). */
+/**
+ * The chat route on the app's own AI server: its answer format only allows pipe commands, so the AI
+ * cannot answer with a sentence that changes nothing. The older planning route is the fallback.
+ */
+export const CHAT_ENDPOINT = "https://afield-claude-ai.luckyjungheywon.workers.dev/chat";
+
 export async function postChat(
+  body: unknown,
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+): Promise<unknown> {
+  const strict = await postChatTo(CHAT_ENDPOINT, body, signal, fetcher).catch((e) => {
+    if (signal?.aborted) throw e;
+    return undefined;
+  });
+  if (strict && Array.isArray((strict as { suggestions?: unknown }).suggestions)) return strict;
+  return postChatTo(PLAN_ENDPOINT, body, signal, fetcher);
+}
+
+async function postChatTo(
+  endpoint: string,
   body: unknown,
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
@@ -429,7 +449,7 @@ export async function postChat(
   const timer = setTimeout(abort, 120000);
   try {
     const send = () =>
-      fetcher(PLAN_ENDPOINT, {
+      fetcher(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

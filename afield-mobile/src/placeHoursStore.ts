@@ -64,3 +64,39 @@ export async function withPlanHours(trip: Trip, signal?: AbortSignal): Promise<T
   }
   return withHours(trip, found);
 }
+
+/**
+ * The trip with the hours the itinerary chat needs: the saved places of the city on the days ahead
+ * and the stops already planned. Waits at most a few seconds; what does not arrive is left out.
+ */
+export async function withChatHours(trip: Trip, focusDate?: string, signal?: AbortSignal): Promise<Trip> {
+  const today = localToday();
+  const dates = trip.days.map((d) => d.date).filter((d) => d >= today).slice(0, 7);
+  if (focusDate && !dates.includes(focusDate)) dates.unshift(focusDate);
+  if (!dates.length) return trip;
+  const priority = byPriority(trip);
+  const saved = planPlaces(trip)
+    .filter((p) => trip.candidates.includes(p.id) && datesMatchCity(trip, dates, cityOfPlace(trip, p.id)))
+    .sort((a, b) => priority(a.id, b.id))
+    .slice(0, 40);
+  const targets = saved.flatMap((p) => {
+    const t = hoursTarget(p);
+    return t ? [{ id: p.id, t }] : [];
+  });
+  if (!targets.length) return trip;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    hours.plan(targets.map((x) => x.t)),
+    new Promise<void>((done) => {
+      timer = setTimeout(done, 8000);
+      signal?.addEventListener("abort", () => done());
+    }),
+  ]).catch(() => undefined);
+  clearTimeout(timer);
+  const found: HoursById = {};
+  for (const { id, t } of targets) {
+    const h = hours.get(t);
+    if (h && typeof h === "object") found[id] = h;
+  }
+  return withHours(trip, found);
+}
