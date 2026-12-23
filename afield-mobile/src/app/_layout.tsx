@@ -8,6 +8,7 @@ import { TripProvider, useTrips } from "../store";
 import { InboxProvider } from "../inboxStore";
 import { ShareIntentBridge } from "../shareIntentBridge";
 import { ClipboardPrompt } from "../clipboardPrompt";
+import { TripShareSync } from "../tripShareUI";
 function Shell() {
   const { ready, loadFailed, error } = useTrips();
   if (!ready)
@@ -26,6 +27,7 @@ function Shell() {
     <>
       <StatusBar style="dark" />
       <ShareIntentBridge />
+      <TripShareSync />
       {!!error && (
         <Text
           accessibilityRole="alert"

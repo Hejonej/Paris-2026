@@ -21,6 +21,7 @@ import { tipList } from "../../../../postReading";
 import { prepTips } from "../../../../tips";
 import { TipList } from "../../../../tipsUI";
 import { Sheet } from "../../../../sheet";
+import { TripShareSheet, useTripShare } from "../../../../tripShareUI";
 export default function Home() {
   const { tripId } = useTripParams();
   const router = useRouter();
@@ -29,6 +30,8 @@ export default function Home() {
   const { setVisit } = useTrips();
   const [route, setRoute] = useState(false);
   const [prepOpen, setPrepOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const { share } = useTripShare(tripId);
   const trip = trips.find((t) => t.id === tripId);
   if (!trip) return <Page><H>여행을 찾을 수 없어요</H><Action title="여행 목록" onPress={() => router.replace("/chapters")} /></Page>;
   const state = tripState(trip);
@@ -144,10 +147,14 @@ export default function Home() {
         {shortcut("bookmarks-outline", "저장한 곳", `${trip.candidates.length}곳`, () => router.push({ pathname: "/places", params: { trip: trip.id } }), "저장한 곳 모아보기")}
         {shortcut("bag-handle-outline", "쇼핑", shop.total ? `살 것 ${shop.left}` : "추가하기", openShopping, `쇼핑 리스트 열기, 살 것 ${shop.left}개, 구매완료 ${shop.bought}개`)}
       </View>
+      <View style={{ marginTop: 8 }}>
+        <TaskRow icon="share-outline" text="동행자에게 링크로 보내기" action="" detail={share ? "켜짐" : undefined} label={share ? "동행자에게 링크로 보내기, 링크 켜짐" : "동행자에게 링크로 보내기"} onPress={() => setShareOpen(true)} />
+      </View>
     </View>
     <Sheet visible={prepOpen} title="출발 전 챙길 것" onClose={() => setPrepOpen(false)}>
       <TipList tips={prep} />
     </Sheet>
+    <TripShareSheet trip={trip} visible={shareOpen} onClose={() => setShareOpen(false)} />
   </Page>;
 }
 const styles = StyleSheet.create({
