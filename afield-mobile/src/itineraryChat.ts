@@ -163,6 +163,7 @@ export function buildItineraryChatRequest(
     "Hotel check-in/luggage drop items can be moved with SET when the traveler says when they actually did it; keep them before the day's visits they came before.",
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Do not touch flights, hotel steps, reservations, MUST or visited stops unless the traveler asks about them. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
+    "'A 뒤에 B', 'A 다음에 B', 'A 앞에 B', 'A랑 C 사이에 B': A (and C) are only reference points. ADD B with a time between A and its next stop (a small overlap is fine; the app keeps the order). NEVER SET/ORDER A or any other stop to make room unless the traveler asked. A chain ('A 뒤에 B, B 뒤에 C') means A → B → C, each ADD right after the one before. Names may be Korean nicknames or shortened (듁스 = Dukes, 플린더스 = Flinders, 김렛 = Gimlet): match them by sound against the itinerary and saved places. A saved place that is already on another day can be added again: ADD with its placeId or that stop's entryId. Use ADDNEW only when it is in neither.",
     "Moving a stop to another day: check its `open` for that date first and never move it to a date shown CLOSED; pick an open day that fits the route and say why in REPLY.",
     "If the traveler says the schedule did not change, believe them: compare with the itinerary JSON (the only truth) and send the commands now. Never answer that something is already changed unless the JSON shows it.",
     "Earlier conversation (context only). reallyChanged is what was actually saved; anything an app reply claims beyond it did NOT happen. The app's earlier replies may be OUTDATED or WRONG (older app versions refused past dates and protected stops): never repeat a refusal or a claim from them; check the itinerary JSON instead. " +
@@ -464,6 +465,9 @@ export function applyItineraryChat(
   now = Date.now(),
   message = "",
   noOffer = false,
+  // Days where an asked-for addition failed: moves there are left out, so a stop that was only the
+  // reference point ("Gimlet 뒤에") never moves on its own.
+  holdMovesOn?: Set<string>,
 ): ItineraryChatResult {
   const rescued = rescueOps(trip, data, message);
   // FLIGHT commands are read by rescueOps; they are not words for the traveler.
@@ -509,10 +513,19 @@ export function applyItineraryChat(
     }
     return undefined;
   };
+  // A saved place may be on the itinerary on other days too (one place, several days); an entry id
+  // stands for that entry's place.
   const freePlace = (id: string) => {
     const p = pool.get(id);
-    return p && !usedIds(days).has(p.id) ? p : undefined;
+    if (p) return p;
+    const e = days.flatMap((d) => d.items).find((x) => x.id === id);
+    if (!e) return undefined;
+    const saved = pool.get(e.placeId || e.location?.placeId || "");
+    if (saved) return { ...saved, name: e.name };
+    return (e.location?.query ? { id: e.placeId || e.location.placeId || "", name: e.name, query: e.location.query, category: undefined } : undefined);
   };
+  const failedAdd = new Set<string>();
+  const nameOf = (raw: string) => pool.get(raw)?.name || days.flatMap((d) => d.items).find((e) => e.id === raw)?.name || raw;
   const without = (id: string) =>
     (days = days.map((d) => ({ ...d, items: d.items.filter((e) => e.id !== id) })));
   const insert = (date: string, entry: Entry) =>
@@ -543,10 +556,10 @@ export function applyItineraryChat(
         }
       : {}),
   });
-  const target = (op: string, f: string[]) => {
+  const target = (op: string, f: string[]): { name: string; query: string; placeId?: string; category?: string } | undefined => {
     if (op === "SWAP") {
       const p = freePlace(f[0] || "");
-      return p ? { name: p.name, query: p.query, placeId: p.id, category: p.category } : undefined;
+      return p ? { name: p.name, query: p.query, placeId: p.id || undefined, category: p.category } : undefined;
     }
     const name = cut(f[0], 80),
       query = cut(f[1], 300);
@@ -664,6 +677,7 @@ export function applyItineraryChat(
         skipped.push(action);
         continue;
       }
+      if (holdMovesOn?.has(date) || holdMovesOn?.has(at.date)) continue;
       // Moving a stop to another day only when the traveler asked for it: their message names the
       // day it is on now, or the stop itself (not a bare 점심/저녁/휴식). A pasted tour text is not that.
       if (date !== at.date && message.trim() && !movedOnPurpose(message, at.date, at.entry.name)) {
@@ -703,6 +717,8 @@ export function applyItineraryChat(
       }
       const next = target(op, f.slice(1));
       if (!next) {
+        failedAdd.add(at.date);
+        notes.push(`${at.entry.name} 자리에 넣을 곳(${cut(nameOf(f[1] || ""), 40)})을 찾지 못해 바꾸지 못했어요.`);
         skipped.push(action);
         continue;
       }
@@ -727,6 +743,7 @@ export function applyItineraryChat(
         skipped.push(action);
         continue;
       }
+      if (holdMovesOn?.has(date)) continue;
       const a = minutes(start || ""),
         b = minutes(end || "");
       let times: number[];
@@ -793,6 +810,12 @@ export function applyItineraryChat(
       if (outOfTrip(date)) continue;
       const next = open.has(date) && Number.isFinite(minutes(time)) ? target(op === "ADD" ? "SWAP" : "SWAPNEW", rest) : undefined;
       if (!next) {
+        if (open.has(date)) failedAdd.add(date);
+        notes.push(
+          op === "ADD" && rest[0] && !freePlace(rest[0])
+            ? `${nameOf(rest[0])}: 저장한 곳에서 찾지 못해 넣지 못했어요.`
+            : `${cut(rest[0] || "장소", 40)}: 넣을 날짜나 시각을 읽지 못해 넣지 못했어요.`,
+        );
         skipped.push(action);
         continue;
       }
@@ -876,7 +899,12 @@ export function applyItineraryChat(
     ? [...(changes.length ? [reply || "일부는 바꿨어요."] : []), ...questions].join(" ")
     : finalReply(reply, notes, changes, skipped);
   let offer: ReflowOffer | undefined;
-  if (!questions.length && touched.length && !noOffer) {
+  // An addition that failed: say so, and keep the moves that only made room for it out of the schedule.
+  if (failedAdd.size && !holdMovesOn) {
+    const again = applyItineraryChat(trip, data, today, now, message, true, failedAdd);
+    if (JSON.stringify(again.days) !== JSON.stringify(days)) return again;
+  }
+  if (!questions.length && touched.length && !noOffer && !skipped.length) {
     const first = [...touched].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
     const keep = touched.filter((t) => t.date === first.date && t.id).map((t) => t.id!);
     const candidate = { date: first.date, after: first.time, keep };

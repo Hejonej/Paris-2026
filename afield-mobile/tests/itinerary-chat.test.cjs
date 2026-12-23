@@ -451,3 +451,32 @@ test("the change list says what took whose place and where a stop went; a later 
   assert.equal(r.skipped.length, 0);
   assert.equal(r.days[0].items.find((e) => e.name === "Echo Noodles").location.description, "가볍게 국수");
 });
+
+test("'A 뒤에 B': a place already on another day goes in, the reference stop never moves on its own, a failure is named and offers no re-sequencing", () => {
+  const t = trip();
+  const d0 = t.days[0].date, d1 = t.days[1].date;
+  t.days[0].items = [
+    { id: "gim", time: "12:00", name: "Gimlet", tag: "meal", location: { label: "g", query: "33 Russell St", description: "" } },
+    { id: "fw", time: "14:00", name: "Found Wares", tag: "shopping", location: { label: "f", query: "Royal Arcade", description: "" } },
+  ];
+  t.days[1].items = [{ id: "duke2", time: "09:00", name: "Dukes Coffee", tag: "cafe", placeId: t.candidates[0], location: { label: "d", query: "247 Flinders Ln", description: "", placeId: t.candidates[0] } }];
+  const msg = "김렛 뒤에 듁스 추가, 듁스 뒤에 플린더스 포토 추가";
+  const ok = chat.applyItineraryChat(t, { suggestions: [
+    { action: `ADD|${d0}|13:00|20|duke2` },
+    { action: `ADDNEW|${d0}|13:30|10|Flinders 포토|Flinders St, Melbourne` },
+  ] }, d0, Date.now(), msg);
+  assert.equal(ok.days[0].items.map((e) => e.name).join(), "Gimlet,Dukes Coffee,Flinders 포토,Found Wares");
+  assert.equal(ok.skipped.length, 0);
+  // One addition fails and the AI also moved Gimlet to make room: Gimlet stays, the failure is named.
+  const bad = chat.applyItineraryChat(t, { suggestions: [
+    { action: `SET|gim|${d0}|14:30|60` },
+    { action: `ADD|${d0}|13:00|20|nope` },
+    { action: `ADDNEW|${d0}|13:30|10|Flinders 포토|Flinders St, Melbourne` },
+    { action: "REPLY|둘 다 넣었어요." },
+  ] }, d0, Date.now(), msg);
+  assert.equal(bad.days[0].items.find((e) => e.id === "gim").time, "12:00");
+  assert.ok(bad.days[0].items.some((e) => e.name === "Flinders 포토"));
+  assert.ok(bad.reply.startsWith("일부만 바꿨어요") && bad.reply.includes("nope") && bad.reply.includes("넣지 못했어요"), bad.reply);
+  assert.ok(!bad.offer && !bad.reply.includes("다시 배치할까요"));
+  assert.ok(!bad.changes.some((c) => c.startsWith("Gimlet")));
+});
