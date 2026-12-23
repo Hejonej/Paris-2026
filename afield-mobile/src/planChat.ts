@@ -410,7 +410,13 @@ export function finalReply(reply: string, notes: string[], changes: string[], sk
   if (!changes.length && skipped.length)
     text += ` (AI가 낸 수정 ${skipped.length}개는 일정에 맞지 않아 적용하지 못했어요. 다르게 말해 주시면 다시 해 볼게요.)`;
   // The AI says it changed something but sent no command that did: say so, don't claim it.
-  else if (!changes.length && reply && /(했어요|했습니다|바꿨|옮겼|넣었|뺐|표시했|정했|두었|뒀어요|추가했|수정했)/.test(reply))
+  // (An answer that explains why nothing changed, e.g. "모두 휴무라 추가하지 않았어요", stays as it is.)
+  else if (
+    !changes.length &&
+    reply &&
+    /(했어요|했습니다|바꿨|옮겼|넣었|뺐|표시했|정했|두었|뒀어요|추가했|수정했)/.test(reply) &&
+    !/(않았|않아|못\s?했|못\s?해|없어|없습니다|휴무|닫|그대로)/.test(reply)
+  )
     text = `말씀하신 내용이 일정에 반영되지 않았어요. 아무것도 바뀌지 않았어요. (AI 답: ${reply.slice(0, 120)})`;
   else if (!changes.length && !reply)
     text += " (AI가 일정을 바꾸는 명령을 보내지 않아 아무것도 바뀌지 않았어요. 장소 이름이나 주소를 함께 말해 주시거나, 일정 탭 아래 + 버튼으로 바로 넣을 수 있어요.)";

@@ -372,3 +372,16 @@ test("a stop added with + keeps its one-line description, with or without an add
   assert.equal(e.note, undefined);
   assert.equal(e.location.description, "물");
 });
+
+test("chat uses the strict /chat route and falls back to the old route", async () => {
+  const urls = [];
+  const fetcher = async (u) => {
+    urls.push(u);
+    if (u.endsWith("/chat")) return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, json: async () => ({ suggestions: [{ action: "DROP|park" }, { action: "REPLY|뺐어요 ([site](https://x.y))" }] }) };
+  };
+  const r = await chat.askItineraryChat(trip(), "하이드파크 빼줘", [], "2027-02-02", undefined, fetcher);
+  assert.ok(urls[0].endsWith("/chat") && urls[1].endsWith("/plan"));
+  assert.ok(!r.days[1].items.some((e) => e.id === "park"));
+  assert.ok(r.reply.startsWith("뺐어요") && !r.reply.includes("https"));
+});

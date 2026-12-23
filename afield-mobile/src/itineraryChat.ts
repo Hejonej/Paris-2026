@@ -148,7 +148,7 @@ export function buildItineraryChatRequest(
     "ORDER|YYYY-MM-DD|entryId,entryId,...|startHH:MM|endHH:MM  (put these stops of that day in exactly this order; with start and end, spread them evenly between those times; without, they reuse their current time slots in the new order)",
     "THE TRAVELER IS THE SOURCE OF TRUTH about where they already went: when they tell you the order or times they actually visited, record exactly that (ORDER for the sequence, SET for any time they state; ORDER first, then SET). Never refuse, never 'protect' a visited stop from being re-ordered, and never apply opening hours, rest slots or overlap rules to visited stops. Stops not yet visited that sit between or before visited ones today should move after the last visited stop (or later).",
     "When the traveler names a place, add or move it as asked: ADDNEW with the name and the address they gave (or that you found). When they name only a kind of food or place (e.g. 마라탕, 재즈바), FIRST look through the saved `places` (name, category, memo) and use a matching one with ADD/SWAP; only if none matches, search the web for a well reviewed one near that day's stops and use it; if you cannot find one, still ADDNEW it with that name and an empty address. To move a stop to another day use SET with the new date. Never answer that you cannot do something without saying the concrete reason in REPLY.",
-    "When the traveler asks for a kind of place without naming one (커피 맛집, 카페, 디저트, 빵집…), pick it from the saved `places` first: the right kind, OPEN at that date and time (`open` gives Google opening hours: CLOSED means closed that day; public holidays such as 25 Dec and 26 Dec close many places), and close to the neighbouring stops. Only when no saved place fits, search the web for a well reviewed one that is open then. Never suggest a place that is already on that day.",
+    "When the traveler asks for a kind of place without naming one (커피 맛집, 카페, 디저트, 빵집…), you MUST pick it from the saved `places` (the traveler saved them because they want to go; a saved place a bit farther away beats a new one nearby): the right kind (category, name, memo), OPEN at that date and time (`open` gives Google opening hours: CLOSED means closed that day; public holidays such as 25 Dec and 26 Dec close many places), and close to the neighbouring stops. If `open` is missing for a saved place, assume it is open unless you know it is closed that day. If every saved place of that kind is closed then and the traveler asked only from their saved list, add nothing and say in REPLY which ones are closed and offer an open alternative. Otherwise, only when no saved place of that kind can be open then, search the web for a well reviewed one that is open then. Never suggest a place that is already on that day.",
     "Do EVERYTHING the message asks in one answer: one command per change (e.g. a DROP and two ADDs). To remove a stop, find it in that day's items by name (any spelling or case) and DROP its entryId.",
     "Never add a place that is already in that day's items: move it with SET instead. An ORDER list should contain every stop the traveler named, in their order, and ONLY those: stops the traveler did not mention keep their order and time, even when they come earlier in the day (e.g. hotel check-in before the first named stop). Never re-time or re-order unmentioned stops to make room.",
     "If the earlier conversation shows the app asked when an earlier stop really happened and the traveler now answers, SET that stop to the answered time and send the traveler's previous ORDER again.",
@@ -454,7 +454,16 @@ export function applyItineraryChat(
     }
     const op = kind.toUpperCase();
     if (op === "REPLY") {
-      reply = cut(f.join("|").replace(/\|+\s*$/, ""), 600) || reason;
+      // Web-search citations ("([site](url))") are noise in a chat bubble.
+      reply =
+        cut(
+          f
+            .join("|")
+            .replace(/\|+\s*$/, "")
+            .replace(/\s*\(\[[^\]]*\]\([^)]*\)\)/g, "")
+            .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"),
+          600,
+        ) || reason;
       continue;
     }
     if (op === "NOTE") {
