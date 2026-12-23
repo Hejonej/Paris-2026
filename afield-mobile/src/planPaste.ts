@@ -1,6 +1,8 @@
 // "일정 붙여넣기": a plan written somewhere else (a Claude chat, a page) comes in as one copied text block.
 // Only the dates in the block change. Bookings, flights, visited stops, 꼭 갈 곳 and stops the traveler
 // added stay; stops an earlier AI plan left are taken out unless the traveler keeps them.
+// A block with afieldPlan 2 only corrects a plan pasted before: it swaps or moves the stops it names, and
+// leaves alone anything the traveler has changed since.
 import type { ActivityTag, Day, Entry, ImportedPlace, Trip } from "./data";
 import { lockReason } from "./manualEditing";
 import { MEALS } from "./mealSlots";
@@ -16,13 +18,32 @@ export type PastedStop = {
   note?: string;
   tag?: ActivityTag;
   meal?: string;
+  /** Correction: this stop takes the place of one already on that day. */
+  replaces?: StopRef;
+  /** Correction: only move the stop, and only if it is still at this time. */
+  was?: string;
+  /** Correction: with was, the note goes along only if the old one is still there. */
+  wasNote?: string;
+  /** Correction: a new stop next to what is there. */
+  add?: boolean;
 };
+type StopRef = Pick<PastedStop, "name" | "place" | "saved">;
 export type PastedPlan = { date: string; items: PastedStop[] }[];
 
 const TAGS: ActivityTag[] = ["shopping", "sightseeing", "meal", "cafe", "stay", "transport", "other"];
 const NOT_A_PLAN = "복사한 내용에서 일정을 찾지 못했어요. 일정 페이지에서 복사 버튼을 다시 눌러 주세요.";
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const norm = (v: string) => v.normalize("NFKC").toLowerCase().replace(/[\s\u200b]+/g, "");
+
+const clockTime = (v: unknown) => {
+  const at = /^(\d{1,2}):(\d{2})$/.exec(text(v, 5));
+  return at && +at[1] < 24 && +at[2] < 60 ? `${at[1].padStart(2, "0")}:${at[2]}` : "";
+};
+const ref = (x: any): StopRef => ({
+  name: text(x?.name, 80),
+  place: text(x?.place, 200) || undefined,
+  saved: text(x?.saved, 200) || undefined,
+});
 
 export function parsePlan(raw: string): { ok: true; plan: PastedPlan } | { ok: false; message: string } {
   const fail = (message: string) => ({ ok: false as const, message });
@@ -35,24 +56,31 @@ export function parsePlan(raw: string): { ok: true; plan: PastedPlan } | { ok: f
   } catch {
     return fail("일정이 중간에 잘렸어요. 처음부터 끝까지 다시 복사해 주세요.");
   }
-  if (data?.afieldPlan !== 1 || !Array.isArray(data.days)) return fail(NOT_A_PLAN);
+  if (![1, 2].includes(data?.afieldPlan) || !Array.isArray(data.days)) return fail(NOT_A_PLAN);
   const byDate = new Map<string, PastedStop[]>();
   for (const d of data.days) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d?.date) || !Array.isArray(d.items)) return fail("날짜를 읽지 못한 부분이 있어요.");
     const items = byDate.get(d.date) || [];
     for (const x of d.items) {
-      const name = text(x?.name, 80);
-      const at = /^(\d{1,2}):(\d{2})$/.exec(text(x?.time, 5));
-      if (!name || !at || +at[1] > 23 || +at[2] > 59) return fail(`이름이나 시각을 읽지 못한 곳이 있어요${name ? ` (${name})` : ""}.`);
+      const { name, place, saved } = ref(x);
+      const time = clockTime(x?.time);
+      const replaces = x?.replaces ? ref(x.replaces) : undefined;
+      const was = x?.was ? clockTime(x.was) : undefined;
+      // A correction says which stop it is about; anything else would be added next to the old plan.
+      if (data.afieldPlan === 2 ? !replaces?.name && !was && x?.add !== true : replaces || was) return fail(NOT_A_PLAN);
+      if (!name || !time) return fail(`이름이나 시각을 읽지 못한 곳이 있어요${name ? ` (${name})` : ""}.`);
       items.push({
-        time: `${at[1].padStart(2, "0")}:${at[2]}`,
+        time,
         name,
-        place: text(x.place, 200) || undefined,
-        saved: text(x.saved, 200) || undefined,
+        place,
+        saved,
         query: text(x.query, 300) || undefined,
         note: text(x.note, 500) || undefined,
         tag: TAGS.includes(x.tag) ? x.tag : undefined,
         meal: (MEALS as readonly string[]).includes(x.meal) ? x.meal : undefined,
+        ...(replaces ? { replaces } : {}),
+        ...(was ? { was, wasNote: text(x.wasNote, 500) || undefined } : {}),
+        ...(x.add === true ? { add: true } : {}),
       });
     }
     byDate.set(d.date, items);
@@ -68,28 +96,58 @@ export type PasteDay = {
   already: string[];
   removed: Entry[];
   kept: Entry[];
+  moved: { entry: Entry; from: string }[];
+  /** Corrections left out because the traveler already changed or removed that stop. */
+  skipped: string[];
 };
 export type PasteResult = { days: Day[]; changes: PasteDay[]; outside: string[]; removed: Entry[] };
+
+export const isCorrection = (plan: PastedPlan) => plan.some((d) => d.items.some((s) => s.replaces || s.was || s.add));
 
 /** A stop an earlier AI plan put there that nothing else depends on. */
 const replaceable = (trip: Trip, date: string, e: Entry) => e.origin === "ai" && !lockReason(trip, date, e);
 
 export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: boolean; now: number }): PasteResult {
   const saved = trip.importedPlaces || [];
-  const find = (s: PastedStop): ImportedPlace | undefined =>
+  const find = (s: StopRef): ImportedPlace | undefined =>
     saved.find((p) => p.id === s.place) || (s.saved ? saved.find((p) => norm(p.name) === norm(s.saved!)) : undefined);
+  const same = (e: Entry, s: StopRef) => {
+    const place = find(s);
+    return !!(place && (e.placeId === place.id || e.location?.placeId === place.id)) || norm(e.name) === norm(s.name);
+  };
+  const correcting = isCorrection(plan);
   const changes: PasteDay[] = [];
   let seq = 0;
   const days = trip.days.map((day) => {
     const stops = plan.find((d) => d.date === day.date)?.items;
     if (!stops) return day;
-    const removed = options.replace ? day.items.filter((e) => replaceable(trip, day.date, e)) : [];
-    const kept = day.items.filter((e) => !removed.includes(e));
+    const removed = options.replace && !correcting ? day.items.filter((e) => replaceable(trip, day.date, e)) : [];
+    let kept = day.items.filter((e) => !removed.includes(e));
+    const moved: PasteDay["moved"] = [],
+      skipped: string[] = [];
     const added: Entry[] = [],
       already: string[] = [];
     for (const s of stops) {
       const place = find(s);
-      const twin = kept.some((e) => (place && (e.placeId === place.id || e.location?.placeId === place.id)) || norm(e.name) === norm(s.name));
+      const target = s.replaces || (s.was ? s : undefined);
+      const old = target && kept.find((e) => same(e, target) && !lockReason(trip, day.date, e));
+      if (s.was) {
+        if (old?.time === s.was) {
+          const entry = { ...old, time: s.time, ...(s.note && s.wasNote && old.note === s.wasNote ? { note: s.note } : {}) };
+          kept = kept.map((e) => (e === old ? entry : e));
+          moved.push({ entry, from: s.was });
+        } else if (old?.time !== s.time) skipped.push(s.name);
+        continue;
+      }
+      const twin = kept.some((e) => same(e, s));
+      if (s.replaces && !old) {
+        if (!twin) skipped.push(s.name);
+        continue;
+      }
+      if (old) {
+        kept = kept.filter((e) => e !== old);
+        removed.push(old);
+      }
       if (twin) {
         already.push(s.name);
         continue;
@@ -108,7 +166,7 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
         ...(s.meal && day.mealsSet ? { meal: s.meal } : {}),
       });
     }
-    changes.push({ date: day.date, added, already, removed, kept });
+    changes.push({ date: day.date, added, already, removed, kept, moved, skipped });
     // Stable: a stop already there comes before a pasted one at the same time.
     const items = [...kept, ...added].sort((a, b) => a.time.localeCompare(b.time));
     return { ...day, items };
@@ -120,6 +178,8 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
     days,
     changes,
     outside: plan.map((d) => d.date).filter((d) => !inTrip.has(d)),
-    removed: changes.flatMap((c) => c.removed).filter((e) => !e.placeId || !placed.has(e.placeId)),
+    removed: changes.flatMap((c) => c.removed)
+      // A corrected stop that was never a saved place is simply gone, not saved as a new one.
+      .filter((e) => (e.placeId ? !placed.has(e.placeId) : !correcting)),
   };
 }

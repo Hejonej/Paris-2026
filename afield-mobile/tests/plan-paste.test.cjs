@@ -111,3 +111,61 @@ test("saves through the itinerary edit: saved places stay, a removed stop goes b
   assert.equal(saved.trips[0].importedPlaces.length, 3);
   assert.deepEqual(plain(saved.trips[0].planning), plain(t.planning));
 });
+
+const fix = (items) => JSON.stringify({ afieldPlan: 2, days: [{ date: D1, items }] });
+const fixed = (t, items) => pastePlan(t, parsePlan(fix(items)).plan, { replace: true, now: 5 });
+
+test("a correction swaps and moves only the stops it names", () => {
+  const t = trip();
+  t.days[0].items.push({ id: "p", time: "10:00", name: "닫은 곳", location: { label: "닫은 곳", query: "x", description: "" } }, { id: "q", time: "11:00", name: "산책" });
+  const r = fixed(t, [
+    { time: "10:30", name: "상점", place: "p2", replaces: { name: "닫은 곳" } },
+    { time: "11:30", name: "산책", was: "11:00" },
+  ]);
+  const names = [...r.days[0].items.map((e) => e.name)];
+  assert.ok(names.includes("상점") && !names.includes("닫은 곳"));
+  assert.ok(names.includes("Bar Three"), "old AI stops are not touched by a correction");
+  assert.equal(r.days[0].items.find((e) => e.id === "q").time, "11:30");
+  assert.equal(r.days[0].items.length, t.days[0].items.length);
+  // Never a saved place, so it is not saved as one now.
+  assert.equal(r.removed.length, 0);
+  // Pasting it again does nothing.
+  const again = fixed({ ...t, days: r.days }, [
+    { time: "10:30", name: "상점", place: "p2", replaces: { name: "닫은 곳" } },
+    { time: "11:30", name: "산책", was: "11:00" },
+  ]);
+  assert.deepEqual(plain(again.days), plain(r.days));
+  assert.equal(again.changes[0].skipped.length, 0);
+});
+
+test("a correction leaves what the traveler changed, visited or booked", () => {
+  const t = trip();
+  t.days[0].items.unshift({ id: "q", time: "12:15", name: "산책" });
+  const r = fixed(t, [
+    { time: "11:30", name: "산책", was: "11:00" },
+    { time: "10:30", name: "상점", place: "p2", replaces: { name: "지운 곳" } },
+    { time: "17:10", name: "다른 곳", replaces: { name: "본 곳" } },
+    { time: "18:10", name: "다른 저녁", replaces: { name: "저녁 약속" } },
+  ]);
+  assert.deepEqual(plain(r.days), plain(t.days));
+  assert.deepEqual([...r.changes[0].skipped], ["산책", "상점", "다른 곳", "다른 저녁"]);
+});
+
+test("a correction must say which stop it is about", () => {
+  assert.equal(parsePlan(fix([{ time: "10:00", name: "A" }])).ok, false);
+});
+
+test("a correction can add a stop, and updates a note only if it was not rewritten", () => {
+  const t = trip();
+  t.days[0].items.unshift({ id: "a", time: "10:00", name: "시장", note: "점심" }, { id: "b", time: "11:00", name: "공원", note: "내가 쓴 메모" });
+  const r = fixed(t, [
+    { time: "12:00", name: "식당", add: true },
+    { time: "08:00", name: "시장", was: "10:00", wasNote: "점심", note: "아침" },
+    { time: "09:00", name: "공원", was: "11:00", wasNote: "산책", note: "달리기" },
+  ]);
+  const by = (n) => r.days[0].items.find((e) => e.name === n);
+  assert.equal(by("식당").time, "12:00");
+  assert.equal(by("시장").note, "아침");
+  assert.equal(by("공원").note, "내가 쓴 메모");
+  assert.equal(by("공원").time, "09:00");
+});

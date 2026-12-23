@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { dateLabel } from "./data";
 import type { Day, Entry, Trip } from "./data";
-import { parsePlan, pastePlan, type PastedPlan } from "./planPaste";
+import { isCorrection, parsePlan, pastePlan, type PastedPlan } from "./planPaste";
 import { placeText } from "./placeText";
 import { ui } from "./theme";
 import { Tick } from "./tick";
@@ -27,7 +27,7 @@ export function PlanPaste({
   const result = useMemo(() => (plan ? pastePlan(trip, plan, { replace, now }) : null), [trip, plan, replace, now]);
   // What an earlier AI plan left on these days, whether or not it is ticked to go.
   const old = useMemo(
-    () => (plan ? pastePlan(trip, plan, { replace: true, now }).changes.reduce((n, c) => n + c.removed.length, 0) : 0),
+    () => (plan && !isCorrection(plan) ? pastePlan(trip, plan, { replace: true, now }).changes.reduce((n, c) => n + c.removed.length, 0) : 0),
     [trip, plan, now],
   );
 
@@ -73,7 +73,8 @@ export function PlanPaste({
       </View>
     );
 
-  const total = result.changes.reduce((n, c) => n + c.added.length, 0);
+  const total = result.changes.reduce((n, c) => n + c.added.length + c.moved.length, 0);
+  const correcting = isCorrection(plan);
   return (
     <View>
       {!!old && (
@@ -90,8 +91,13 @@ export function PlanPaste({
       {result.changes.map((c) => (
         <View key={c.date} style={styles.day}>
           <Text style={styles.date}>{dateLabel(c.date)}</Text>
-          <Text style={styles.line}>{c.added.length}곳 넣기</Text>
-          <Text style={styles.body}>{c.added.map((e) => `${e.time} ${placeText(e.name)}`).join("\n")}</Text>
+          {!!c.added.length && <Text style={styles.line}>{c.added.length}곳 넣기</Text>}
+          {!!c.added.length && <Text style={styles.body}>{c.added.map((e) => `${e.time} ${placeText(e.name)}`).join("\n")}</Text>}
+          {!!c.moved.length && <Text style={styles.line}>{c.moved.length}곳 시각 바꾸기</Text>}
+          {!!c.moved.length && (
+            <Text style={styles.body}>{c.moved.map((m) => `${placeText(m.entry.name)} ${m.from}에서 ${m.entry.time}으로`).join("\n")}</Text>
+          )}
+          {!!c.skipped.length && <Text style={styles.body}>직접 바꾼 곳이라 건드리지 않음: {c.skipped.map(placeText).join(", ")}</Text>}
           {!!c.already.length && <Text style={styles.body}>이미 있어서 안 넣음: {c.already.map(placeText).join(", ")}</Text>}
           {!!c.kept.length && <Text style={styles.body}>그대로 둠: {c.kept.map((e) => placeText(e.name)).join(", ")}</Text>}
           {!!c.removed.length && <Text style={styles.body}>뺌: {c.removed.map((e) => placeText(e.name)).join(", ")}</Text>}
@@ -102,9 +108,9 @@ export function PlanPaste({
       )}
       {!!error && <Text accessibilityLiveRegion="polite" style={[styles.error, { marginBottom: 14 }]}>{error}</Text>}
       <Action
-        title={total ? `일정에 ${total}곳 넣기` : "넣을 곳이 없어요"}
+        title={total ? (correcting ? `${total}곳 바꾸기` : `일정에 ${total}곳 넣기`) : correcting ? "바꿀 곳이 없어요" : "넣을 곳이 없어요"}
         disabled={!total}
-        onPress={() => setError(onApply(result.days, result.removed, `일정에 ${total}곳을 넣었어요.`, result.changes[0].date))}
+        onPress={() => setError(onApply(result.days, result.removed, correcting ? `일정에서 ${total}곳을 바꿨어요.` : `일정에 ${total}곳을 넣었어요.`, result.changes[0].date))}
       />
     </View>
   );
