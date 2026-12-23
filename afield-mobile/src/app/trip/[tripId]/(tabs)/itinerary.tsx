@@ -19,7 +19,7 @@ import { localToday } from "../../../../planner";
 import { exactTime, partOfDay, whenLabel } from "../../../../timeOfDay";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
-import { routeMode, timedFlights } from "../../../../planner";
+import { routeMode } from "../../../../planner";
 import { inspirationProgress } from "../../../../inspirationProgress";
 import { ActivityButton } from "../../../../activityUI";
 import { entryActivity } from "../../../../activities";
@@ -28,6 +28,7 @@ import {
   missingPlacePrompt,
   isMaraisWalk,
 } from "../../../../journey";
+import { dayArrival, stopNumbers } from "../../../../dayStops";
 import { flightStep, sameFlight } from "../../../../flightStep";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -169,25 +170,9 @@ export default function Itinerary() {
           .map((_, i) => journeyStop(trip, day, i))
           .filter((stop) => !!stop.location)
       : [];
-  const dayFlights = timedFlights(trip?.planning?.flights || []).filter((f) => f.date === day?.date);
-  const firstArrival = dayFlights
-    .filter((f) => f.kind === "arrival")
-    .sort((a, b) => a.time.localeCompare(b.time))[0];
-  // The arrival card sits on top only when the day starts with landing. On a travel day (check out,
-  // fly out, land) the arrival is an ordinary stop in its place, and it can be dragged like any other.
-  const arrivalFlight =
-    firstArrival &&
-    !dayFlights.some((f) => f.kind === "departure" && f.time <= firstArrival.time) &&
-    !day?.items.some(
-      (e) => e.anchorKey !== `flight-${firstArrival.id}-${day.date}` && e.time < firstArrival.time,
-    )
-      ? firstArrival
-      : undefined;
-  const arrivalEntry =
-    arrivalFlight &&
-    day?.items.find(
-      (e) => e.anchorKey === `flight-${arrivalFlight.id}-${day.date}`,
-    );
+  // The arrival card sits on top only when the day starts with landing.
+  const { flight: arrivalFlight, entry: arrivalEntry } = dayArrival(trip, day);
+  const numbers = day ? stopNumbers(trip, day, arrivalEntry?.id) : undefined;
   const airportNext = arrivalFlight
     ? locatedStops.find(
         (stop) =>
@@ -608,7 +593,7 @@ export default function Itinerary() {
             }}
           >
             <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
             >
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text
@@ -637,6 +622,19 @@ export default function Itinerary() {
                     : ""}
                 </Text>
               </View>
+              {!sortPick && locatedStops.length > 0 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="이 날 동선 지도에서 보기"
+                  onPress={() =>
+                    router.push({ pathname: "/trip/[tripId]/day-map", params: { tripId, date: day.date } })
+                  }
+                  style={styles.sortChip}
+                >
+                  <Ionicons name="map-outline" size={16} color={ui.ink} />
+                  <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>지도</Text>
+                </Pressable>
+              )}
               {day.items.filter(sortable).length >= 2 && (
                 <Pressable
                   accessibilityRole="button"
@@ -916,15 +914,7 @@ export default function Itinerary() {
             if (item.id === arrivalEntry?.id) return null;
             const flight = trip ? flightStep(item, trip) : undefined;
             const kind = flight ? "flight" : entryActivity(item, trip);
-            const stopNumber = kind === "stay" || kind === "transport"
-              ? undefined
-              : day.items
-                  .slice(0, index + 1)
-                  .filter((e) => {
-                    if (e.id === arrivalEntry?.id) return false;
-                    const k = entryActivity(e, trip);
-                    return k !== "stay" && k !== "transport";
-                  }).length;
+            const stopNumber = numbers?.get(item.id);
             const stop = journeyStop(trip!, day, index);
             const location = stop.location;
             const next = day.items[index + 1];
