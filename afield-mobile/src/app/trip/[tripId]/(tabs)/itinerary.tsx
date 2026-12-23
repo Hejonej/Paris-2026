@@ -1,3 +1,4 @@
+import { TripShareSheet } from "../../../../tripShareUI";
 import { dayVisits, visitEligible } from "../../../../visits";
 import { Sheet } from "../../../../sheet";
 import { LiveRow, StaticRow, useLiveReorder } from "../../../../liveReorder";
@@ -92,6 +93,7 @@ export default function Itinerary() {
   const [editNotice, setEditNotice] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   // Fix the 아침/점심/오후/저녁/밤 label by hand (order and times stay).
   const [mealFor, setMealFor] = useState<Entry | null>(null);
@@ -1751,6 +1753,8 @@ export default function Itinerary() {
               [
                 "여행 전체",
                 [
+                  // The menu has to be gone before the next sheet can open (iOS shows one at a time).
+                  ["share-outline", "동행자에게 링크로 보내기", () => setTimeout(() => setShareOpen(true), 400)],
                   ["sparkles-outline", "AI로 일정 짜기 · 여행 조건", () => router.push({ pathname: "/trip/[tripId]/plan", params: { tripId } })],
                   !!trip.days.length && ["clipboard-outline", "복사한 일정 붙여넣기", () => setPasteOpen(true)],
                   !!pendingPosts.length && ["images-outline", `안 본 게시물 ${pendingPosts.length}개 보기`, () =>
@@ -1786,6 +1790,7 @@ export default function Itinerary() {
           })}
         </Sheet>
       )}
+      {!!trip && <TripShareSheet trip={trip} visible={shareOpen} onClose={() => setShareOpen(false)} />}
       <View style={{ height: 72 }} />
     </Page>
     {!!trip?.days.length && !!sortPick && (
