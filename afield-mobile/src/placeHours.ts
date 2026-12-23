@@ -111,6 +111,7 @@ export function openNow(h: PlaceHours, now = Date.now()): string {
 
 const PART_SPANS: Record<string, [number, number]> = {
   아침: [300, 660],
+  오전: [540, 720],
   점심: [660, 870],
   오후: [870, 1050],
   저녁: [1050, 1260],

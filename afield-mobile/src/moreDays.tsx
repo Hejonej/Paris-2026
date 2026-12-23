@@ -1,48 +1,57 @@
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { Trip } from "./data";
+import type { Entry, Trip } from "./data";
 import { placeDates, datesText } from "./savedSearch";
 import { citiesOn } from "./segments";
 import { localToday } from "./planner";
 import { suggestedVisitTime } from "./planning";
-import { whenLabel } from "./timeOfDay";
+import { shownWhen } from "./moveDay";
 import { TimeFields } from "./timeField";
 import { Action, Label, P } from "./ui";
 import { ui } from "./theme";
 
-/** The days this place is on, each opening that day, and a way to add it to more of them. */
-export function PlaceVisits({ trip, placeId, onOpen, onMore }: {
+/** When this place is on the schedule: each visit can be moved right here, and visited once more. */
+export function PlaceVisits({ trip, visits, onOpen, onMove, onMore }: {
   trip: Trip;
-  placeId: string;
+  visits: { date: string; entry: Entry }[];
   onOpen: (date: string) => void;
+  onMove: (date: string, entryId: string) => void;
   /** Missing while the place can't be added (its address is not checked yet). */
   onMore?: () => void;
 }) {
-  const visits = trip.days.flatMap((d) =>
-    d.items.filter((e) => (e.placeId || e.location?.placeId) === placeId).map((e) => ({ date: d.date, entry: e })),
-  );
   return (
     <View>
-      {visits.map(({ date, entry }) => (
-        <Pressable
-          key={date + entry.id}
-          accessibilityRole="button"
-          accessibilityLabel={`${datesText([date])} 일정 보기`}
-          onPress={() => onOpen(date)}
-          style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, borderBottomWidth: 1, borderColor: ui.line }}
-        >
-          <Text style={{ flex: 1, fontSize: 17, fontWeight: "600", color: ui.ink }}>{datesText([date])}</Text>
-          <Text style={{ fontSize: 16, color: ui.muted }}>
-            {entry.visitedOn ? "다녀옴" : whenLabel(trip, date, entry)}
-          </Text>
-          <Text style={{ fontSize: 22, color: ui.muted }}>›</Text>
-        </Pressable>
-      ))}
-      {!!onMore && (
-        <View style={{ marginTop: 12 }}>
-          <Action title="다른 날에도 추가" tone="secondary" onPress={onMore} />
-        </View>
-      )}
+      {visits.map(({ date, entry }, i) => {
+        const when = entry.visitedOn ? "다녀옴" : shownWhen(trip, date, entry);
+        return (
+          <View
+            key={date + entry.id}
+            style={{ minHeight: 60, flexDirection: "row", alignItems: "center", gap: 10, borderBottomWidth: i < visits.length - 1 ? 1 : 0, borderColor: ui.line }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${datesText([date])} 일정 보기`}
+              onPress={() => onOpen(date)}
+              style={{ flex: 1, minHeight: 44, justifyContent: "center" }}
+            >
+              <Text style={{ fontSize: 17, fontWeight: "600", color: ui.ink }}>
+                {datesText([date])} <Text style={{ fontSize: 16, fontWeight: "400", color: ui.muted }}>{when}</Text>
+              </Text>
+            </Pressable>
+            {!entry.visitedOn && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${datesText([date])} ${when}, 날짜 변경`}
+                onPress={() => onMove(date, entry.id)}
+                style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderRadius: 10, borderWidth: 1, borderColor: ui.line, backgroundColor: ui.surface }}
+              >
+                <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>날짜 변경</Text>
+              </Pressable>
+            )}
+          </View>
+        );
+      })}
+      {!!onMore && <Action title="＋ 다른 날에 한 번 더 가기" tone="link" onPress={onMore} />}
     </View>
   );
 }
@@ -100,7 +109,7 @@ export function MoreDays({ trip, placeId, city, onAdd }: {
   );
   return (
     <View>
-      <P>지금 {datesText([...on])}에 있어요. 더 가고 싶은 날을 모두 고르세요.</P>
+      <P>{datesText([...on])} 일정은 그대로 두고 더 넣어요. 더 가고 싶은 날을 모두 고르세요.</P>
       {!free.length && <P>남은 날에 모두 들어 있어요.</P>}
       {chips(here)}
       {!!elsewhere.length && (

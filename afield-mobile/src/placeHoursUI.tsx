@@ -9,7 +9,7 @@ import type { DayHours, HoursState, HoursTarget, PlaceHours } from "./placeHours
 import { ui } from "./theme";
 
 const loaded = (s: HoursState): PlaceHours | undefined => (s && typeof s === "object" ? s : undefined);
-const useHours = (target?: HoursTarget) => useSyncExternalStore(hours.subscribe, () => (target ? hours.get(target) : undefined));
+export const useHours = (target?: HoursTarget) => useSyncExternalStore(hours.subscribe, () => (target ? hours.get(target) : undefined));
 
 /** Asks for the hours of a short list (a day's stops), once it has stayed on screen for a moment. */
 export function useHoursList(targets: HoursTarget[]) {

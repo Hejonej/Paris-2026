@@ -2573,7 +2573,9 @@ test("visit check persists, can undo, protects completed manual edits and day re
       )[0]
       .props.onPress(),
   );
-  await act(async () => tapText(resumed, "다른 날로 옮기기 · 시간 바꾸기"));
+  await act(async () => tapText(resumed, "장소 날짜 변경"));
+  await act(async () => new Promise((r) => setTimeout(r, 450)));
+  await act(async () => tapText(resumed, "여러 곳 한꺼번에 고치기"));
   assert.equal(h2.navigation.at(-1).pathname, "/trip/[tripId]/edit-itinerary");
   assert.equal(h2.navigation.at(-1).params.date, "2026-11-13");
   await act(async () => resumed.tree.unmount());
@@ -4416,7 +4418,7 @@ test("a scheduled place can be added to several other days at once, and every da
 
   const ph = harness({ tripId: "paris", placeId: pid }, seed.raw);
   const view = await mountScreen(ph, "src/app/trip/[tripId]/place/[placeId].tsx");
-  await act(async () => tapText(view, "다른 날에도 추가"));
+  await act(async () => tapText(view, "＋ 다른 날에 한 번 더 가기"));
   await act(async () => tapLabel(view, "11월 14일 (토)에 추가"));
   await act(async () => tapLabel(view, "11월 16일 (월)에 추가"));
   await act(async () => tapText(view, "2일에 추가"));
@@ -4428,4 +4430,71 @@ test("a scheduled place can be added to several other days at once, and every da
   const list = await mountScreen(harness({ tripId: "paris" }, ph.raw), "src/app/trip/[tripId]/(tabs)/candidates.tsx");
   assert.ok(words(list.tree).includes("일정에 있음 · 11월 13일 (금), 14일 (토), 16일 (월)"));
   await act(async () => list.tree.unmount());
+});
+
+test("날짜 변경 on the place screen moves that visit in one step and goes back to its new day", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  await act(async () => base.store.addManualPlace("paris", "로열 가든", "1 Rue Test, Paris", "관광"));
+  const pid = base.store.trips[0].importedPlaces.find((p) => p.name === "로열 가든").id;
+  await act(async () => assert.equal(base.store.place("paris", pid, "로열 가든", "2026-11-13", "09:10").ok, true));
+  const before = JSON.stringify(base.store.trips[0].days);
+  const id = base.store.trips[0].days.flatMap((d) => d.items).find((e) => e.placeId === pid).id;
+  await act(async () => base.tree.unmount());
+
+  const h = harness({ tripId: "paris", placeId: pid, date: "2026-11-13" }, seed.raw);
+  const view = await mountScreen(h, "src/app/trip/[tripId]/place/[placeId].tsx");
+  await act(async () => tapLabel(view, "11월 13일 (금) 오전, 날짜 변경"));
+  assert.ok(words(view.tree).includes("옮길 날을 골라 주세요"));
+  await act(async () => tapLabel(view, "11월 14일 (토)"));
+  await act(async () => tapLabel(view, "오후"));
+  await act(async () => tapText(view, "11월 14일 (토) 오후로 옮기기"));
+  const on = view.store.trips[0].days.filter((d) => d.items.some((e) => e.id === id));
+  assert.deepEqual([...on.map((d) => d.date)], ["2026-11-14"]);
+  const time = on[0].items.find((e) => e.id === id).time;
+  assert.equal(on[0].items.filter((e) => e.time === time).length, 1);
+  const nav = h.navigation.at(-1);
+  assert.equal(nav.pathname, "/trip/[tripId]/itinerary");
+  assert.equal(nav.params.date, "2026-11-14");
+  assert.equal(nav.params.movedNote, "11월 13일 (금) 오전에서 14일 (토) 오후로 옮겼어요.");
+  await act(async () => assert.equal(view.store.undoManualEdit("paris").ok, true));
+  assert.equal(JSON.stringify(view.store.trips[0].days), before);
+  await act(async () => view.tree.unmount());
+
+  const list = await mountScreen(harness(nav.params, h.raw), "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  assert.ok(words(list.tree).includes(nav.params.movedNote));
+  await act(async () => list.tree.unmount());
+});
+
+test("moving a stop keeps its identity, drops a stale visit mark and never doubles a place or a start time", async () => {
+  const h = harness({ tripId: "paris" });
+  const v = await mount(h);
+  const { moveStop } = h.load("src/moveDay.ts");
+  const stop = (id, time, extra = {}) => ({ id, time, name: id, note: "", ...extra });
+  const days = [
+    { date: "2027-01-01", items: [stop("a", "09:00", { placeId: "p", visitedOn: "2027-01-01", part: "아침", must: true }), stop("b", "10:00", { placeId: "q" })] },
+    { date: "2027-01-02", items: [stop("c", "15:00", { placeId: "q" }), stop("d", "16:00")] },
+  ];
+  const t = { ...v.store.trips[0], start: "2027-01-01", end: "2027-01-02", planning: undefined, days };
+  const r = moveStop(t, "a", "2027-01-02", "오후");
+  const a = r.days[1].items.find((e) => e.id === "a");
+  assert.equal(a.visitedOn, undefined);
+  assert.equal(a.part, undefined);
+  assert.equal(a.must, true);
+  assert.equal(new Set(r.days[1].items.map((e) => e.time)).size, 3);
+  assert.equal(r.days[0].items.length, 1);
+  // What the schedule shows afterwards is what was picked, for every choice and also on a full day.
+  const { shownWhen, mealTaken } = h.load("src/moveDay.ts");
+  const busy = { ...t, days: [days[0], { date: "2027-01-02", items: ["09:00", "10:30", "12:30", "15:00", "18:30", "20:30"].map((time, i) => stop("x" + i, time)) }] };
+  for (const when of ["아침", "오전", "점심", "오후", "저녁", "밤"]) {
+    const out = moveStop(busy, "a", "2027-01-02", when);
+    const now = { ...busy, days: out.days };
+    assert.equal(shownWhen(now, "2027-01-02", out.days[1].items.find((e) => e.id === "a")), when);
+    assert.ok(out.message.includes(`2일 (토) ${when}`), out.message);
+    assert.equal(new Set(out.days[1].items.map((e) => e.time)).size, 7);
+    if (when === "저녁") assert.equal(mealTaken(now, "c", "2027-01-02", "저녁").id, "a");
+  }
+  assert.equal(moveStop(t, "b", "2027-01-02", "아침"), undefined);
+  assert.equal(moveStop(t, "gone", "2027-01-02", "아침"), undefined);
+  await act(async () => v.tree.unmount());
 });

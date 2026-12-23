@@ -1,7 +1,7 @@
 import { placeText } from "../../../../placeText";
 import { cityName, searchCities } from "../../../../segments";
 import { multiCity, placeCity } from "../../../../tripCity";
-import { whenLabel } from "../../../../timeOfDay";
+import { shownWhen } from "../../../../moveDay";
 import React, { useEffect, useMemo, useState } from "react";
 import { Text, View, FlatList, Pressable, Linking, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -9,6 +9,9 @@ import { useRouter } from "expo-router";
 import { Page, H, P, Label, Action, Field, s } from "../../../../ui";
 import { Sheet } from "../../../../sheet";
 import { MoreDays, PlaceVisits } from "../../../../moreDays";
+import { MoveDay } from "../../../../moveDayUI";
+import { editSnapshot } from "../../../../manualEditing";
+import { editHaptic } from "../../../../haptics";
 import { datesText, placeDates } from "../../../../savedSearch";
 import { PlaceSearch } from "../../../../placeSearch";
 import { ActivityBadge } from "../../../../activityUI";
@@ -56,7 +59,7 @@ function Place() {
     notice,
   } = useTripParams();
   const router = useRouter();
-  const { trips, saveCandidate, place, confirmPlace, setPlaceNote, removeCandidate, restoreCandidate, setVisit, setEntryLine } =
+  const { trips, saveCandidate, place, confirmPlace, setPlaceNote, removeCandidate, restoreCandidate, setVisit, setEntryLine, applyChatDays } =
     useTrips();
   const trip = trips.find((t) => t.id === tripId);
   // A stop with no saved place behind it: the same screen, filled from the stop itself.
@@ -72,6 +75,8 @@ function Place() {
   const [message, setMessage] = useState("");
   const [addOpen, setAddOpen] = useState(addToDay === "1");
   const [moreOpen, setMoreOpen] = useState(false);
+  // The visit whose day is being changed.
+  const [moveFor, setMoveFor] = useState<{ date: string; id: string } | null>(null);
   const [addressOpen, setAddressOpen] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
@@ -120,7 +125,7 @@ function Place() {
   const isHere = (e: { id: string; placeId?: string; location?: { placeId?: string } }) =>
     (e.placeId || e.location?.placeId) === placeId || `entry:${e.id}` === placeId || (!!entryId && e.id === entryId);
   const scheduled = trip.days.filter((d) => d.items.some(isHere));
-  const placedDays = placeDates(trip, placeId);
+  const visits = trip.days.flatMap((d) => d.items.filter(isHere).map((entry) => ({ date: d.date, entry })));
   const sources = stop
     ? stopPosts.posts
     : imported
@@ -325,7 +330,7 @@ function Place() {
   const meta = [
     city ? cityName(city) : "도시 미정",
     hereDay && hereEntry
-      ? `${dateLabel(hereDay.date)} ${whenLabel(trip, hereDay.date, hereEntry)}`
+      ? `${dateLabel(hereDay.date)} ${shownWhen(trip, hereDay.date, hereEntry)}`
       : scheduled.length
         ? `일정 · ${datesText(scheduled.map((d) => d.date))}`
         : confirmed
@@ -358,8 +363,9 @@ function Place() {
   };
   const menu = (
     [
-      hereEntry && hereDay && ["calendar-outline", "다른 날로 옮기기 · 시간 바꾸기", () =>
-        router.push({ pathname: "/trip/[tripId]/edit-itinerary", params: { tripId, date: hereDay.date, entryId: hereEntry.id } })],
+      hereEntry && hereDay && !hereEntry.visitedOn && ["calendar-outline", "날짜 변경", () =>
+        // The menu has to be gone before the next sheet can open (iOS shows one at a time).
+        setTimeout(() => setMoveFor({ date: hereDay.date, id: hereEntry.id }), 400)],
       hereEntry && hereDay && canFallThrough(trip, hereDay.date, hereEntry) && ["close-circle-outline", "못 가게 됐어요 · 대안 보기", () =>
         router.dismissTo({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date: hereDay.date, cantGo: hereEntry.id } })],
       hereEntry && hereDay && ["swap-horizontal-outline", "다른 장소로 바꾸기", () =>
@@ -543,14 +549,15 @@ function Place() {
       {!!info.description && !imported && (
         <Text style={{ fontSize: 16, lineHeight: 24, color: ui.ink, marginBottom: 16 }}>{info.description}</Text>
       )}
-      {!stop && !!placedDays.length && (
+      {!!visits.length && (
         <View style={ps.section}>
           <Text style={ps.sectionTitle}>일정</Text>
           <PlaceVisits
             trip={trip}
-            placeId={placeId}
+            visits={visits}
             onOpen={(date) => router.dismissTo({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date } })}
-            onMore={confirmed ? () => { setMessage(""); setMoreOpen(true); } : undefined}
+            onMove={(date, id) => { setMessage(""); setMoveFor({ date, id }); }}
+            onMore={confirmed && !stop ? () => { setMessage(""); setMoreOpen(true); } : undefined}
           />
         </View>
       )}
@@ -677,8 +684,28 @@ function Place() {
       >
         {editor}
       </Sheet>
-      <Sheet visible={moreOpen} title="다른 날에도 추가" onClose={() => setMoreOpen(false)}>
+      <Sheet visible={moreOpen} title="다른 날에 한 번 더 가기" onClose={() => setMoreOpen(false)}>
         <MoreDays trip={trip} placeId={placeId} city={city} onAdd={addDays} />
+      </Sheet>
+      <Sheet visible={!!moveFor} title="날짜 변경" onClose={() => setMoveFor(null)}>
+        {!!moveFor && (
+          <MoveDay
+            key={moveFor.id}
+            trip={trip}
+            date={moveFor.date}
+            entryId={moveFor.id}
+            target={photoTarget(info, confirmed)}
+            onMove={(days, movedNote, to) => {
+              const r = applyChatDays(tripId, days, editSnapshot(trip));
+              if (!r.ok) return r.message;
+              editHaptic();
+              setMoveFor(null);
+              // Back on the schedule, at the new day, with what moved and 되돌리기.
+              router.dismissTo({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date: to, movedNote } });
+              return "";
+            }}
+          />
+        )}
       </Sheet>
       <Sheet
         visible={addOpen && confirmed}

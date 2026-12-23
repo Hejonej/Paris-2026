@@ -65,11 +65,13 @@ import { withChatHours } from "../../../../placeHoursStore";
 import { photoTarget } from "../../../../placePhotos";
 import { CantGo } from "../../../../cantGoUI";
 import { canFallThrough } from "../../../../cantGo";
+import { MoveDay } from "../../../../moveDayUI";
+import { shownWhen } from "../../../../moveDay";
 import { useInbox } from "../../../../inboxStore";
 import { DayTips } from "../../../../tipsUI";
 import { placeShopping, shoppingList } from "../../../../shopping";
 export default function Itinerary() {
-  const { tripId, date, updatedEntry, addedPlace, planApplied, manualEdited, cantGo } =
+  const { tripId, date, updatedEntry, addedPlace, planApplied, manualEdited, cantGo, movedNote } =
     useTripParams();
   const {
     trips,
@@ -107,6 +109,8 @@ export default function Itinerary() {
   const [addOpen, setAddOpen] = useState(false);
   // 못 가게 됐어요: the stop's id, or "" to pick the stop first.
   const [cantGoFor, setCantGoFor] = useState<string | null>(null);
+  // 날짜 변경: the stop's id, or "" to pick the stop first.
+  const [moveFor, setMoveFor] = useState<string | null>(null);
   const [error, setError] = useState("");
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -201,6 +205,18 @@ export default function Itinerary() {
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
+  function showToast(message: string) {
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 7000);
+  }
+  // A stop's day was changed on the place screen: show its new day and what moved.
+  useEffect(() => {
+    if (!movedNote) return;
+    if (date) setSelection(date);
+    showToast(movedNote);
+    router.setParams({ movedNote: "" });
+  }, [movedNote]);
   /** Saves with 되돌리기 in the toast; returns the problem, or "" when saved. */
   function saveDays(days: Day[], message: string, sendBack: boolean | Entry[] = true, moved?: MoveHistory): string {
     if (!trip) return "";
@@ -211,9 +227,7 @@ export default function Itinerary() {
     }
     setError("");
     editHaptic();
-    setToast(message);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(""), 7000);
+    showToast(message);
     return "";
   }
   const visibleItems = day?.items.filter((e) => e.id !== arrivalEntry?.id) || [];
@@ -397,8 +411,8 @@ export default function Itinerary() {
   const isToday = day?.date === localToday();
   // Opening hours only where they still matter: stops ahead, at places with a confirmed address.
   const savedPlaces = new Map(tripPlaces(trip).map((p) => [p.id, p]));
-  const hoursOf = (e: Entry) => {
-    const p = savedPlaces.get(entryLocation(e)?.placeId || e.placeId || "");
+  const hoursOf = (e?: Entry) => {
+    const p = e && savedPlaces.get(entryLocation(e)?.placeId || e.placeId || "");
     if (!p || !trip || !day || !canFallThrough(trip, day.date, e)) return undefined;
     return photoTarget(p, !("matchStatus" in p) || p.matchStatus === "confirmed");
   };
@@ -1739,6 +1753,48 @@ export default function Itinerary() {
             ))}
         </Sheet>
       )}
+      {!!trip && !!day && (
+        <Sheet
+          visible={moveFor !== null}
+          title={moveFor ? "날짜 변경" : "어떤 곳의 날짜를 바꿀까요?"}
+          onClose={() => setMoveFor(null)}
+        >
+          {moveFor === "" && (
+            <>
+              {day.items.filter((e) => !e.visitedOn).map((e) => (
+                <Pressable key={e.id} accessibilityRole="button" onPress={() => setMoveFor(e.id)} style={styles.menuRow}>
+                  <Text style={styles.menuText} numberOfLines={1}>{placeText(e.name)}</Text>
+                  <Text style={styles.slotHint}>{shownWhen(trip, day.date, e)}</Text>
+                </Pressable>
+              ))}
+              <Action
+                title="여러 곳 한꺼번에 고치기"
+                tone="link"
+                onPress={() => {
+                  setMoveFor(null);
+                  manualEdit();
+                }}
+              />
+            </>
+          )}
+          {!!moveFor && (
+            <MoveDay
+              key={moveFor}
+              trip={trip}
+              date={day.date}
+              entryId={moveFor}
+              target={hoursOf(day.items.find((e) => e.id === moveFor))}
+              onMove={(days, message, to) => {
+                const problem = saveDays(days, message, false);
+                if (problem) return problem;
+                setMoveFor(null);
+                setSelection(to);
+                return "";
+              }}
+            />
+          )}
+        </Sheet>
+      )}
       {!!trip && (
         <Sheet visible={menuOpen} title={day ? dateLabel(day.date) : "일정"} onClose={() => setMenuOpen(false)}>
           {(
@@ -1746,7 +1802,7 @@ export default function Itinerary() {
               [
                 "이 날",
                 [
-                  day && ["calendar-outline", "다른 날로 옮기기 · 시간 바꾸기", () => manualEdit()],
+                  !!day?.items.length && ["calendar-outline", "장소 날짜 변경", () => setTimeout(() => setMoveFor(""), 400)],
                   !!trip && day?.items.some((e) => canFallThrough(trip, day.date, e)) && ["close-circle-outline", "못 가게 된 곳, 대안 보기", () => setTimeout(() => setCantGoFor(""), 400)],
                   day && !!visits?.remaining.length && ["git-branch-outline", "못 간 곳, 남은 날짜에 나눠 넣기", () =>
                     router.push({ pathname: "/trip/[tripId]/replan", params: { tripId, date: day.date } })],
