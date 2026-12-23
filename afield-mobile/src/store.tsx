@@ -12,7 +12,7 @@ import { applyManualEdit, applyChatDays, editSnapshot } from "./manualEditing";
 import type { EditOptions } from "./manualEditing";
 import type { Day, Entry, MoveHistory } from "./data";
 import { saveJournal, deleteJournal, validJournalEntry } from "./journal";
-import {
+import { clock,
   savePlanning,
   savePlanningPart,
   defaultConditions,
@@ -58,6 +58,7 @@ import React, {
   useState,
 } from "react";
 import { addCandidate, addToPlan } from "./planning";
+import { type WhenPick, insertStop } from "./moveDay";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ExtractedCandidate, Trip, trips, makeDays, places, tripPlaces } from "./data";
 type Result = {
@@ -210,7 +211,8 @@ type Store = {
     placeId: string,
     name: string,
     date: string,
-    time: string,
+    /** HH:MM, or a part of the day and the stop it follows. */
+    when: string | WhenPick,
   ) => Result;
 };
 
@@ -843,13 +845,16 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           "가고 싶은 곳에 저장했어요. 하단 ‘가고 싶은 곳’에서 볼 수 있어요. 일정 추가는 별도로 선택해 주세요.",
       };
     },
-    place: (id, p, name, date, time) => {
+    place: (id, p, name, date, when) => {
       const trip = current.current.find((t) => t.id === id);
       const target = tripPlaces(trip).find((place) => place.id === p);
       if (!target) return { ok: false, message: "장소를 찾을 수 없어요." };
       if ("matchStatus" in target && target.matchStatus !== "confirmed")
         return { ok: false, message: "실제 장소 위치를 먼저 확인해 주세요." };
-      const result = addToPlan(current.current, id, p, target.name, date, time);
+      const old = trip?.days.find((d) => d.date === date)?.items || [];
+      // With a part of the day the order decides; any free minute will do until the stop is put there.
+      const free = Array.from({ length: old.length + 1 }, (_, i) => clock(12 * 60 + i)).find((t) => !old.some((e) => e.time === t))!;
+      const result = addToPlan(current.current, id, p, target.name, date, typeof when === "string" ? when : free);
       if (result.ok && "matchStatus" in target) {
         result.trips = result.trips.map((t) =>
           t.id === id
@@ -878,6 +883,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
               }
             : t,
         );
+      }
+      if (result.ok && typeof when !== "string") {
+        const added = result.trips.find((t) => t.id === id)?.days.find((d) => d.date === date)?.items.find((e) => !old.some((x) => x.id === e.id));
+        const days = trip && added && insertStop(trip, date, added, when);
+        if (!days) return { ok: false, message: "이 자리에는 넣지 못했어요. 다른 때를 골라 주세요." };
+        result.trips = result.trips.map((t) => (t.id === id ? { ...t, days } : t));
       }
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };

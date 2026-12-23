@@ -956,15 +956,6 @@ async function reflowDay(
   return r;
 }
 
-/** Suggested time for a stop added on the spot: right after the day's last stop, or now on today. */
-export function quickAddTime(day: Day, now = new Date(), today = localToday()) {
-  const last = day.items.reduce((m, e) => Math.max(m, minutes(e.time) || 0), -1);
-  const current = day.date === today ? now.getHours() * 60 + now.getMinutes() : -1;
-  let t = Math.max(last >= 0 ? last + 30 : 10 * 60, current);
-  t = Math.min(23 * 60 + 55, Math.ceil(t / 5) * 5);
-  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
-}
-
 /** A place found while travelling, added straight to a day (no AI, no rules). */
 export function addQuickEntry(
   trip: Trip,

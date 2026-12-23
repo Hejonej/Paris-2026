@@ -17,7 +17,6 @@ import { PlaceSearch } from "../../../../placeSearch";
 import { ActivityBadge } from "../../../../activityUI";
 import { inferActivity } from "../../../../activities";
 import { localToday } from "../../../../planner";
-import { suggestedVisitTime } from "../../../../planning";
 import { navigationUrl, placePageUrl } from "../../../../routing";
 import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
@@ -27,7 +26,8 @@ import { useTrips } from "../../../../store";
 import { setPendingUndo, takePendingUndo } from "../../../../candidateUndo";
 import { RevisitButton } from "../../../../revisitUI";
 import { placeNoteFromPost } from "../../../../instagram";
-import { COMMON_TIMES, TimeFields } from "../../../../timeField";
+import { WhenPicker } from "../../../../whenPicker";
+import { type WhenPick, defaultWhen } from "../../../../moveDay";
 import { ui } from "../../../../theme";
 import { canFallThrough } from "../../../../cantGo";
 import { KindPicker } from "../../../../kindPicker";
@@ -70,8 +70,7 @@ function Place() {
     addToDay === "1" ? "fixed" : "ai",
   );
   const [date, setDate] = useState(initialDate || "");
-  const [time, setTime] = useState("");
-  const [timeEdited, setTimeEdited] = useState(false);
+  const [visitPick, setVisitPick] = useState<WhenPick>();
   const [message, setMessage] = useState("");
   const [addOpen, setAddOpen] = useState(addToDay === "1");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -120,7 +119,9 @@ function Place() {
   const confirmed = !imported || info.matchStatus === "confirmed";
   const selectedDay = trip.days.find((d) => d.date === date) || trip.days[0];
   const selected = selectedDay?.date;
-  const visitTime = timeEdited ? time : suggestedVisitTime(selectedDay);
+  const visitWhen = visitPick || { when: selected ? defaultWhen(trip, selected) : "오전" };
+  // What would be added, for the times of day that suit this place.
+  const draft = { id: "new-stop", time: "12:00", name: info.name, placeId };
   // Opened from a stop: that very stop, even when it is not linked to this saved place yet.
   const isHere = (e: { id: string; placeId?: string; location?: { placeId?: string } }) =>
     (e.placeId || e.location?.placeId) === placeId || `entry:${e.id}` === placeId || (!!entryId && e.id === entryId);
@@ -186,16 +187,12 @@ function Place() {
       params: { tripId, returnTo, date: initialDate },
     });
   function add() {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(visitTime)) {
-      setMessage("방문 시간을 골라 주세요.");
-      return;
-    }
     const result = place(
       tripId,
       placeId,
       info!.name,
       selected || "",
-      visitTime,
+      visitWhen,
     );
     setMessage(result.message);
     if (result.ok) {
@@ -206,15 +203,9 @@ function Place() {
       });
     }
   }
-  function addDays(visits: { date: string; time: string }[]) {
-    // Check every day first, so either all of them are added or none.
+  function addDays(visits: { date: string; pick: WhenPick }[]) {
     for (const v of visits) {
-      const clash = trip!.days.find((d) => d.date === v.date)?.items.find((e) => e.time === v.time);
-      if (!v.time) return `${datesText([v.date])} 방문 시간을 골라 주세요.`;
-      if (clash) return `${datesText([v.date])} ${v.time}에는 ‘${placeText(clash.name)}’이 있어요. 다른 시간을 골라 주세요.`;
-    }
-    for (const v of visits) {
-      const r = place(tripId, placeId, info!.name, v.date, v.time);
+      const r = place(tripId, placeId, info!.name, v.date, v.pick);
       if (!r.ok) return r.message;
     }
     setMoreOpen(false);
@@ -685,7 +676,7 @@ function Place() {
         {editor}
       </Sheet>
       <Sheet visible={moreOpen} title="다른 날에 한 번 더 가기" onClose={() => setMoreOpen(false)}>
-        <MoreDays trip={trip} placeId={placeId} city={city} onAdd={addDays} />
+        <MoreDays trip={trip} entry={draft} placeId={placeId} city={city} onAdd={addDays} />
       </Sheet>
       <Sheet visible={!!moveFor} title="날짜 변경" onClose={() => setMoveFor(null)}>
         {!!moveFor && (
@@ -718,12 +709,12 @@ function Place() {
             {
               id: "ai",
               label: "아직 미정 · AI가 배치",
-              description: "방문 날짜와 시간은 AI가 자동으로 정해요",
+              description: "방문 날짜와 때는 AI가 자동으로 정해요",
             },
             {
               id: "fixed",
-              label: "날짜와 시간이 정해졌어요",
-              description: "예약한 시간에 직접 추가해요",
+              label: "날짜를 직접 고를게요",
+              description: "날짜와 오전·오후·밤, 순서를 골라 추가해요",
             },
           ] as const
         ).map((option) => (
@@ -818,6 +809,7 @@ function Place() {
                   accessibilityState={{ selected: selected === d.date }}
                   onPress={() => {
                     setDate(d.date);
+                    setVisitPick(undefined);
                     setMessage("");
                   }}
                   style={[
@@ -837,24 +829,19 @@ function Place() {
                 </Pressable>
               )}
             />
-            <TimeFields
-              items={[
-                {
-                  label: "방문 시간",
-                  value: visitTime,
-                  onChange: (v) => {
-                    setTime(v);
-                    setTimeEdited(true);
-                    setMessage("");
-                  },
-                  quick: COMMON_TIMES,
-                },
-              ]}
-            />
-            <P>
-              {selected ? dateLabel(selected) : "날짜 미정"} ·{" "}
-              {visitTime || "방문 시간을 골라 주세요"}
-            </P>
+            {!!selected && (
+              <WhenPicker
+                trip={trip}
+                date={selected}
+                entry={draft}
+                pick={visitWhen}
+                label="하루 중 언제 갈까요?"
+                onPick={(next) => {
+                  setVisitPick(next);
+                  setMessage("");
+                }}
+              />
+            )}
             {!!message && (
               <Text
                 accessibilityRole="alert"
@@ -869,7 +856,7 @@ function Place() {
               </Text>
             )}
             <Action
-              title="이 날짜와 시간에 일정 추가"
+              title="이 날 일정에 추가"
               tone="primary"
               onPress={add}
             />

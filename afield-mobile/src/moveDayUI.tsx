@@ -3,8 +3,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Day, Trip } from "./data";
 import { pinnedTime } from "./dayReorder";
 import { entryCity } from "./entryPlace";
-import { alreadyOn, mealTaken, moveStop, shownWhen, toWhen, whenChoices } from "./moveDay";
-import { AFTER, type Meal } from "./mealSlots";
+import { type WhenPick, alreadyOn, moveStop, readPick, shownWhen, stopBefore, toWhen } from "./moveDay";
 import { hoursOn } from "./placeHours";
 import type { HoursTarget } from "./placeHours";
 import { hours } from "./placeHoursStore";
@@ -16,9 +15,10 @@ import { citiesOn } from "./segments";
 import { exactTime } from "./timeOfDay";
 import { TimeFields } from "./timeField";
 import { Action, Label } from "./ui";
+import { WhenPicker } from "./whenPicker";
 import { ui } from "./theme";
 
-/** Pick a day and a part of it, then one button moves the stop. Nothing else to review or save. */
+/** Pick a day, a part of it and the order there, then one button moves the stop. Nothing else to review or save. */
 export function MoveDay({ trip, date, entryId, target, onMove }: {
   trip: Trip;
   /** The day the stop is on now. */
@@ -33,7 +33,8 @@ export function MoveDay({ trip, date, entryId, target, onMove }: {
   const byClock = !!entry && exactTime(trip, date, entry);
   const start = entry ? shownWhen(trip, date, entry) : "";
   const [to, setTo] = useState(date);
-  const [picked, setWhen] = useState<string>(start);
+  // Where it is now; the order stays picked only while the day and the part stay the same.
+  const [pick, setPick] = useState<WhenPick>({ when: start, after: stopBefore(trip, date, entryId) });
   const [error, setError] = useState("");
   const known = useHours(target);
   const query = target?.query;
@@ -48,14 +49,15 @@ export function MoveDay({ trip, date, entryId, target, onMove }: {
   const inCity = (d: Day) => d.date === date || citiesOn(trip, d.date).some((c) => c.city.toLowerCase() === city);
   const here = days.filter(inCity);
   const elsewhere = days.filter((d) => !inCity(d));
-  // A meal that day already has goes to the stretch right after it, and says so.
-  const taken = byClock ? undefined : mealTaken(trip, entryId, to, picked);
-  const when = taken ? AFTER[picked as Meal] : picked;
-  const changed = to !== date || when !== start;
+  const read = byClock ? undefined : readPick(trip, to, entry, pick);
+  const when = read ? read.when : pick.when;
+  const after = read?.spot?.after;
+  const reordered = !byClock && to === date && when === start && after !== stopBefore(trip, date, entryId);
+  const changed = to !== date || when !== start || reordered;
   const twice = alreadyOn(trip, entry, to);
 
   function save() {
-    const r = moveStop(trip, entryId, to, when);
+    const r = moveStop(trip, entryId, to, when, after);
     setError(r ? onMove(r.days, r.message, to) : "옮기지 못했어요. 날짜를 다시 골라 주세요.");
   }
   function press() {
@@ -85,7 +87,10 @@ export function MoveDay({ trip, date, entryId, target, onMove }: {
     <View accessibilityRole="radiogroup" style={st.chips}>
       {list.map((d) => {
         const shut = known && typeof known === "object" && hoursOn(known, d.date).kind === "closed";
-        return chip(d.date, datesText([d.date]), d.date === to, datesText([d.date]), () => setTo(d.date), d.date === date ? "지금" : shut ? "휴무" : "");
+        return chip(d.date, datesText([d.date]), d.date === to, datesText([d.date]), () => {
+          setTo(d.date);
+          setPick({ when: pick.when, ...(d.date === date && pick.when === start ? { after: stopBefore(trip, date, entryId) } : {}) });
+        }, d.date === date ? "지금" : shut ? "휴무" : "");
       })}
     </View>
   );
@@ -101,21 +106,26 @@ export function MoveDay({ trip, date, entryId, target, onMove }: {
           {dayChips(elsewhere)}
         </>
       )}
-      {!byClock && <Label>하루 중 언제?</Label>}
       {byClock ? (
-        <TimeFields items={[{ label: "시각", value: when, onChange: (time) => { setError(""); setWhen(time); } }]} />
+        <TimeFields items={[{ label: "시각", value: when, onChange: (time) => { setError(""); setPick({ when: time }); } }]} />
       ) : (
-        <View accessibilityRole="radiogroup" style={st.chips}>
-          {whenChoices(trip, date, entry).map((p) => chip(p, p, p === when, p, () => setWhen(p)))}
-        </View>
+        <WhenPicker
+          trip={trip}
+          date={to}
+          entry={entry}
+          pick={pick}
+          onPick={(next) => {
+            setError("");
+            setPick(next);
+          }}
+        />
       )}
-      {!!taken && <Text style={st.muted}>{`이날 ${picked}에는 ‘${placeText(taken.name)}’이 있어서 ${toWhen(when)} 넣어요.`}</Text>}
       <StopHours target={target} date={to} when={when} />
       {twice && <Text style={st.muted}>이날에는 이 장소가 이미 있어요. 다른 날을 골라 주세요.</Text>}
       {!!error && <Text accessibilityRole="alert" style={[st.muted, { color: ui.danger }]}>{error}</Text>}
       <View style={{ marginTop: 12 }}>
         <Action
-          title={!changed ? "옮길 날을 골라 주세요" : to === date ? `${toWhen(when)} 옮기기` : `${datesText([to])} ${toWhen(when)} 옮기기`}
+          title={!changed ? "옮길 날을 골라 주세요" : reordered ? "이 순서로 옮기기" : to === date ? `${toWhen(when)} 옮기기` : `${datesText([to])} ${toWhen(when)} 옮기기`}
           tone="primary"
           disabled={!changed || twice || !when}
           onPress={press}

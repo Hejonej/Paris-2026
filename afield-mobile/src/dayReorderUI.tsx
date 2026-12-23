@@ -5,6 +5,7 @@ import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react
 import { Ionicons } from "@expo/vector-icons";
 import type { Day, Entry, Trip } from "./data";
 import { retimeDay, moveItem, reorderedDays } from "./dayReorder";
+import { shownWhen } from "./moveDay";
 import { placeText } from "./placeText";
 import { editHaptic } from "./haptics";
 import { ui } from "./theme";
@@ -44,6 +45,8 @@ export function DayReorder({
   useEffect(() => () => stopAuto(), []);
 
   const rows = useMemo(() => retimeDay(trip, day.date, day.items, order), [trip, day, order]);
+  // Read from the new order, so 오전·오후·밤 follow a stop while it is dragged past lunch or dinner.
+  const shown = useMemo(() => ({ ...trip, days: reorderedDays(trip, day.date, order) }), [trip, day, order]);
   const changed = order.length !== day.items.length || order.some((e, i) => e.id !== day.items[i]?.id);
   const remove = (i: number) => {
     editHaptic();
@@ -127,8 +130,8 @@ export function DayReorder({
   return (
     <View style={{ flex: 1 }}>
       <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginBottom: 10 }}>
-        ≡ 를 잡고 끌어서 순서를 바꾸고, 휴지통으로 지울 수 있어요. 순서는 그대로 두고 첫 시각과 마지막 시각 사이에서 시간만 다시
-        계산해요. 항공·예약 시간은 그대로예요.
+        ≡ 를 잡고 끌어서 순서를 바꾸고, 휴지통으로 지울 수 있어요. 오전·오후·밤은 순서에
+        맞춰 바뀌고, 항공·예약 시간은 그대로예요.
       </Text>
       <View
         ref={listBox}
@@ -149,7 +152,7 @@ export function DayReorder({
               index={i}
               count={rows.length}
               entry={r.entry}
-              oldTime={r.oldTime}
+              when={shownWhen(shown, day.date, r.entry)}
               pinned={r.pinned}
               dragging={drag?.from === i}
               shift={shiftOf(i)}
@@ -219,7 +222,7 @@ function ReorderRow({
   index,
   count,
   entry,
-  oldTime,
+  when,
   pinned,
   dragging,
   shift,
@@ -231,7 +234,7 @@ function ReorderRow({
   index: number;
   count: number;
   entry: Entry;
-  oldTime: string;
+  when: string;
   pinned: boolean;
   dragging: boolean;
   shift: number;
@@ -267,11 +270,10 @@ function ReorderRow({
       onShouldBlockNativeResponder: () => true,
     }),
   ).current;
-  const moved = entry.time !== oldTime;
   return (
     <Animated.View
       accessible
-      accessibilityLabel={`${entry.time} ${placeText(entry.name)}, ${index + 1}번째`}
+      accessibilityLabel={`${when} ${placeText(entry.name)}, ${index + 1}번째`}
       accessibilityActions={[
         { name: "moveUp", label: "위로 옮기기" },
         { name: "moveDown", label: "아래로 옮기기" },
@@ -308,13 +310,8 @@ function ReorderRow({
     >
       <View style={{ width: 52 }}>
         <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink, fontVariant: ["tabular-nums"] }}>
-          {entry.time}
+          {when}
         </Text>
-        {moved && (
-          <Text style={{ fontSize: 16, color: ui.muted, textDecorationLine: "line-through", fontVariant: ["tabular-nums"] }}>
-            {oldTime}
-          </Text>
-        )}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>

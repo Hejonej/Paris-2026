@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Action, Field, Label, P, s } from "../../../ui";
+import { Action, Label, P, s } from "../../../ui";
 import { Sheet } from "../../../sheet";
 import { useTripParams } from "../../../route";
 import { useTrips } from "../../../store";
@@ -21,17 +21,18 @@ import { dateLabel } from "../../../data";
 import {
   editSnapshot,
   reorderSlots,
-  moveToDate,
   validateEdit,
 } from "../../../manualEditing";
 import { placeText } from "../../../placeText";
 import { editHaptic } from "../../../haptics";
-import { COMMON_TIMES, TimeFields } from "../../../timeField";
+import { MoveDay } from "../../../moveDayUI";
+import { moveStop, shownWhen, whereText } from "../../../moveDay";
 import { ui } from "../../../theme";
 const HEIGHT = 88;
 type DragEvent = PanResponderGestureState;
 function DragRow({
   entry,
+  when,
   index,
   locked,
   active,
@@ -49,6 +50,8 @@ function DragRow({
   onUnmust,
 }: {
   entry: Entry;
+  /** 오전·오후·밤 or the meal; the clock only for bookings and flights. */
+  when: string;
   index: number;
   locked: string;
   active: boolean;
@@ -95,7 +98,7 @@ function DragRow({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${entry.name} 시간 수정`}
+        accessibilityLabel={`${entry.name} 때와 순서 바꾸기`}
         disabled={!!locked}
         onPress={onTime}
         style={{ width: 52, minHeight: 44, justifyContent: "center" }}
@@ -108,7 +111,7 @@ function DragRow({
             fontVariant: ["tabular-nums"],
           }}
         >
-          {entry.time}
+          {when}
         </Text>
       </Pressable>
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -209,7 +212,6 @@ export default function EditItinerary() {
   const [target, setTarget] = useState<{
     id: string;
     date: string;
-    time: string;
   } | null>(null);
   const [review, setReview] = useState(false);
   const [removed, setRemoved] = useState<{ date: string; entry: Entry }[]>([]);
@@ -394,16 +396,18 @@ export default function EditItinerary() {
       } else if (g) {
         const to = hit(g);
         if (to && to !== m.date && m.trip) {
-          const r = moveToDate(m.trip, d.before, d.id, to, undefined, true);
-          feedback(r);
-          if (r.ok) {
+          const stop = d.before.flatMap((x) => x.items).find((e) => e.id === d.id)!;
+          const draft = { ...m.trip, days: d.before };
+          const r = moveStop(draft, d.id, to, shownWhen(draft, m.date, stop));
+          if (r) {
+            feedback({ ok: true, ...r });
             setDate(to);
             offset.current = 0;
             scroll.current?.scrollTo({ y: 0, animated: false });
           } else {
             setDays(d.before);
             model.current.days = d.before;
-            setTarget({ id: d.id, date: to, time: "" });
+            setError("이날에는 이 장소가 이미 있어요. 다른 날을 골라 주세요.");
           }
         } else if (to === m.date) {
           setDays(d.before);
@@ -424,15 +428,27 @@ export default function EditItinerary() {
           .filter((o) => o.id === e.id)
           .map((entry) => ({ date: day.date, entry })),
       )[0];
-      const moved = old && (old.date !== d.date || old.entry.time !== e.time);
+      // A few minutes made room for another stop: nothing the traveler sees has changed.
+      const now = trip && { ...trip, days };
+      const was = old && trip ? whereText(trip, old.date, old.entry) : "";
+      const is = now ? whereText(now, d.date, e) : "";
+      const rank = (list: Day[], other: Day[]) => {
+        const ids = new Set(other.find((x) => x.date === d.date)?.items.map((x) => x.id));
+        return list.find((x) => x.date === d.date)?.items.filter((x) => ids.has(x.id)).findIndex((x) => x.id === e.id);
+      };
+      const moved =
+        old && trip && now &&
+        (old.date !== d.date ||
+          shownWhen(trip, old.date, old.entry) !== shownWhen(now, d.date, e) ||
+          (old.entry.time !== e.time && rank(trip.days, days) !== rank(days, trip.days)));
       const unmarked = old && old.entry.must && !e.must;
       return moved || unmarked
         ? [
             {
               entry: e,
-              from: old.date + " " + old.entry.time,
+              from: was,
               to: moved
-                ? d.date + " " + e.time + (unmarked ? " · 꼭 가기 해제" : "")
+                ? is + (unmarked ? " · 꼭 가기 해제" : "")
                 : "꼭 가기 해제",
             },
           ]
@@ -441,7 +457,7 @@ export default function EditItinerary() {
   ).concat(
     removed.map((r) => ({
       entry: r.entry,
-      from: r.date + " " + r.entry.time,
+      from: trip ? whereText(trip, r.date, r.entry) : r.date,
       to: "삭제",
     })),
   );
@@ -467,7 +483,7 @@ export default function EditItinerary() {
       <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
         <Label>수동 편집 · 저장 전까지 원래 일정 유지</Label>
         <P>
-          ≡를 끌어 순서를 바꾸거나 위 날짜에 놓으세요. 시간을 눌러 직접 수정하고,
+          ≡를 끌어 순서를 바꾸거나 위 날짜에 놓으세요. 오전·오후를 눌러 때와 순서를 고르고,
           휴지통으로 지울 수 있어요.
         </P>
         <ScrollView
@@ -575,6 +591,7 @@ export default function EditItinerary() {
             <DragRow
               key={entry.id}
               entry={entry}
+              when={shownWhen({ ...trip, days }, date, entry)}
               index={index}
               locked={original(entry)}
               active={active === entry.id}
@@ -586,11 +603,11 @@ export default function EditItinerary() {
               move={updateDrag}
               end={(g) => finish(g)}
               cancel={() => finish(undefined, true)}
-              onTime={() => setTarget({ id: entry.id, date, time: entry.time })}
+              onTime={() => setTarget({ id: entry.id, date })}
               onDelete={() => removeEntry(entry)}
               onUnmust={() => unmarkMust(entry)}
               onMoveDate={() =>
-                setTarget({ id: entry.id, date, time: entry.time })
+                setTarget({ id: entry.id, date })
               }
               onUp={() => {
                 const prev = day.items
@@ -652,68 +669,22 @@ export default function EditItinerary() {
       </View>
       <Sheet
         visible={!!target}
-        title="날짜와 시간 이동"
+        title="날짜와 순서 바꾸기"
         onClose={() => setTarget(null)}
       >
         {target && (
-          <>
-            <Label>옮길 날짜</Label>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {days.map((d) => (
-                <Pressable
-                  key={d.date}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: d.date === target.date }}
-                  onPress={() =>
-                    setTarget({ ...target, date: d.date, time: "" })
-                  }
-                  style={{
-                    minHeight: 44,
-                    padding: 12,
-                    borderRadius: 8,
-                    backgroundColor:
-                      d.date === target.date ? ui.lemon : ui.subtle,
-                  }}
-                >
-                  <Text>{dateLabel(d.date)}</Text>
-                </Pressable>
-              ))}
-            </View>
-            <View style={{ marginTop: 16 }}>
-              <TimeFields
-                // A new day starts over with an automatic time and a closed wheel.
-                key={target.date}
-                items={[
-                  {
-                    label: "옮길 시간",
-                    value: target.time,
-                    onChange: (time) => setTarget({ ...target, time }),
-                    quick: COMMON_TIMES,
-                    emptyLabel: "빈 시간에 자동",
-                  },
-                ]}
-              />
-            </View>
-            <Action
-              title="편집안에 반영"
-              tone="primary"
-              onPress={() => {
-                const r = moveToDate(
-                  trip,
-                  days,
-                  target.id,
-                  target.date,
-                  target.time || undefined,
-                  true,
-                );
-                feedback(r);
-                if (r.ok) {
-                  setDate(target.date);
-                  setTarget(null);
-                }
-              }}
-            />
-          </>
+          <MoveDay
+            key={target.id}
+            trip={{ ...trip, days }}
+            date={target.date}
+            entryId={target.id}
+            onMove={(next, message, to) => {
+              feedback({ ok: true, days: next, message: `${message} 저장해야 반영돼요.` });
+              setDate(to);
+              setTarget(null);
+              return "";
+            }}
+          />
         )}
       </Sheet>
       <Sheet

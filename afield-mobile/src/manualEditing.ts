@@ -65,7 +65,7 @@ export function reorderSlots(
   );
   return {
     ok: true,
-    message: "방문 시간 자리를 교환했어요. 저장 전 시간을 확인하세요.",
+    message: "순서를 바꿨어요. 저장해야 반영돼요.",
     days: days.map((d) =>
       d.date === date
         ? {
@@ -176,6 +176,8 @@ export function validateEdit(
     const { time: _, ...a } = original.entry,
       { time: __, ...b } = r.entry;
     if (free && !b.must) delete a.must, delete b.must;
+    // Another time of day can change the meal it is, and another day clears its visit mark.
+    if (free) for (const x of [a, b]) delete x.meal, delete x.part, delete x.visitedOn;
     if (JSON.stringify(a) !== JSON.stringify(b))
       return "장소 정보와 태그는 그대로 보존해야 해요.";
     if (
@@ -203,7 +205,8 @@ export function validateEdit(
           return `${day.date}: 같은 장소가 두 번 배치돼요.`;
         if (
           a.time === b.time ||
-          (minutes(a.time) <
+          // By hand the traveler picks the order, not clock times: only the order has to hold.
+          (!free && minutes(a.time) <
             minutes(b.time) + reservedMinutes(b, trip, day.date) &&
             minutes(a.time) + reservedMinutes(a, trip, day.date) >
               minutes(b.time))

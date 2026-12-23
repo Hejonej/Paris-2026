@@ -813,7 +813,7 @@ test("an imported candidate requires explicit location confirmation before sched
   assert.equal(
     detail.tree.root.findAll(
       (n) =>
-        n.type === "Text" && n.children.includes("이 날짜와 시간에 일정 추가"),
+        n.type === "Text" && n.children.includes("이 날 일정에 추가"),
     ).length,
     0,
   );
@@ -841,18 +841,18 @@ test("an imported candidate requires explicit location confirmation before sched
   assert.equal(
     detail.tree.root.findAll(
       (n) =>
-        n.type === "Text" && n.children.includes("이 날짜와 시간에 일정 추가"),
+        n.type === "Text" && n.children.includes("이 날 일정에 추가"),
     ).length,
     0,
   );
   await act(async () => tapText(detail, "일정에 넣기"));
-  await act(async () => tapText(detail, "날짜와 시간이 정해졌어요"));
+  await act(async () => tapText(detail, "날짜를 직접 고를게요"));
   await act(async () =>
     detail.tree.root
       .findAll(
         (n) =>
           n.type === "Text" &&
-          n.children.includes("이 날짜와 시간에 일정 추가"),
+          n.children.includes("이 날 일정에 추가"),
       )[0]
       .parent.props.onPress(),
   );
@@ -1734,14 +1734,14 @@ test("in-app place search fills the selected address without creating a timed vi
   assert.equal(
     detail.tree.root.findAll(
       (n) =>
-        n.type === "Pressable" && /^방문 시간 .*바꾸기$/.test(n.props.accessibilityLabel || ""),
+        n.type === "Pressable" && n.props.accessibilityLabel === "오후",
     ).length,
     0,
   );
   await act(async () => detail.tree.unmount());
 });
 
-test("default date and suggested time add without editing; a conflict is visible beside the button", async () => {
+test("the default day and part of the day add without editing; a picked part and order are kept", async () => {
   const plainHarness = harness({ tripId: "paris", placeId: "ofr" });
   const plain = await mountScreen(
     plainHarness,
@@ -1750,13 +1750,13 @@ test("default date and suggested time add without editing; a conflict is visible
   const count = plain.store.trips[0].days[0].items.length;
   await act(async () => openMore(plain));
   await act(async () => tapText(plain, "일정에 넣기"));
-  await act(async () => tapText(plain, "날짜와 시간이 정해졌어요"));
+  await act(async () => tapText(plain, "날짜를 직접 고를게요"));
   await act(async () =>
     plain.tree.root
       .findAll(
         (n) =>
           n.type === "Text" &&
-          n.children.includes("이 날짜와 시간에 일정 추가"),
+          n.children.includes("이 날 일정에 추가"),
       )[0]
       .parent.props.onPress(),
   );
@@ -1773,35 +1773,16 @@ test("default date and suggested time add without editing; a conflict is visible
   );
   await act(async () => openMore(detail));
   await act(async () => tapText(detail, "일정에 넣기"));
-  await act(async () => tapText(detail, "날짜와 시간이 정해졌어요"));
-  const field = () =>
-    detail.tree.root
-      .findAll((n) => typeof n.type === "function" && n.type.name === "TimeFields")[0].props.items[0];
+  await act(async () => tapText(detail, "날짜를 직접 고를게요"));
   const day = detail.store.trips[0].days[0];
   const initialCount = day.items.length;
-  const suggestion = field().value;
-  assert.ok(suggestion);
-  assert.equal(
-    day.items.some((e) => e.time === suggestion),
-    false,
-  );
-  const button = () =>
-    detail.tree.root.findAll(
-      (n) =>
-        n.type === "Text" && n.children.includes("이 날짜와 시간에 일정 추가"),
-    )[0].parent;
-  await act(async () => field().onChange(day.items[0].time));
-  await act(async () => button().props.onPress());
-  assert.equal(detail.store.trips[0].days[0].items.length, initialCount);
-  const visible = words(detail.tree);
-  const errorIndex = visible.indexOf("이미 일정이 있는 시간");
-  assert.ok(
-    errorIndex >= 0 &&
-      errorIndex < visible.indexOf("이 날짜와 시간에 일정 추가"),
-  );
-  await act(async () => field().onChange(suggestion));
-  await act(async () => button().props.onPress());
-  assert.equal(detail.store.trips[0].days[0].items.length, initialCount + 1);
+  assert.ok(!words(detail.tree).includes("방문 시간"));
+  await act(async () => tapLabel(detail, "오전"));
+  await act(async () => tapText(detail, "이 날 일정에 추가"));
+  const after = detail.store.trips[0].days[0];
+  assert.equal(after.items.length, initialCount + 1);
+  const { shownWhen } = h.load("src/moveDay.ts");
+  assert.equal(shownWhen(detail.store.trips[0], after.date, after.items.find((e) => e.placeId === "ofr")), "오전");
   assert.equal(h.navigation.at(-1).params.date, day.date);
   await act(async () => detail.tree.unmount());
 });
@@ -2255,7 +2236,7 @@ test("adding an unverified saved place to a day confirms its address before open
   assert.equal(
     view.tree.root
       .findAllByType("Pressable")
-      .some((n) => /^방문 시간 .*바꾸기$/.test(n.props.accessibilityLabel || "")),
+      .some((n) => n.props.accessibilityLabel === "오후"),
     false,
   );
   await act(async () => tapText(view, "검색에 없으면 주소 직접 입력"));
@@ -2269,7 +2250,7 @@ test("adding an unverified saved place to a day confirms its address before open
   assert.equal(
     view.tree.root
       .findAllByType("Pressable")
-      .some((n) => /^방문 시간 .*바꾸기$/.test(n.props.accessibilityLabel || "")),
+      .some((n) => n.props.accessibilityLabel === "오후"),
     true,
   );
   assert.equal(

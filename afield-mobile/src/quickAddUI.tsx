@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Keyboard, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import type { Day, Trip } from "./data";
+import type { Day, Entry, Trip } from "./data";
 import { citiesOn, cityName, searchCities } from "./segments";
-import { addQuickEntry, quickAddTime } from "./itineraryChat";
+import { inferActivity } from "./activities";
+import { addQuickEntry } from "./itineraryChat";
+import { type WhenPick, defaultWhen, insertStop } from "./moveDay";
 import { findOnGoogle } from "./placeSearch";
 import type { GoogleMatch } from "./matching";
 import { placeText } from "./placeText";
 import { datesText, searchSaved } from "./savedSearch";
 import type { SavedHit } from "./savedSearch";
 import { Action, Field, Label } from "./ui";
-import { COMMON_TIMES, TimeFields } from "./timeField";
+import { WhenPicker } from "./whenPicker";
 import { ui } from "./theme";
 
 const SAVED_SHOWN = 5;
@@ -42,7 +44,7 @@ export function QuickAdd({
   const [google, setGoogle] = useState<{ query: string; city: string; rows: GoogleMatch[] }>();
   const [busy, setBusy] = useState(false);
   const [searchNote, setSearchNote] = useState("");
-  const [time, setTime] = useState(() => quickAddTime(day));
+  const [pick, setPick] = useState<WhenPick>(() => ({ when: defaultWhen(trip, day.date) }));
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const request = useRef(0);
@@ -109,16 +111,26 @@ export function QuickAdd({
     const place = picked?.saved?.place;
     const r = addQuickEntry(trip, day.date, {
       name: picked?.name || q,
-      time: time.trim(),
+      time: "12:00",
       address: picked?.google ? picked.google.query || picked.google.address : place?.query,
       note,
       ...(place ? { place: { id: place.id, category: place.category, description: place.description } } : {}),
     });
     if (r.error) return setError(r.error);
-    const message = onSave(r.days, place && picked?.google ? { placeId: place.id, match: picked.google } : undefined);
+    const added = r.days.find((d) => d.date === day.date)!.items.find((e) => !day.items.some((x) => x.id === e.id))!;
+    const days = insertStop(trip, day.date, added, pick);
+    if (!days) return setError("이 자리에는 넣지 못했어요. 다른 때를 골라 주세요.");
+    const message = onSave(days, place && picked?.google ? { placeId: place.id, match: picked.google } : undefined);
     if (message) setError(message);
   }
   const name = picked?.name || q;
+  // Meals are offered once the place picked is somewhere to eat.
+  const draft: Entry = {
+    id: "new-stop",
+    time: "12:00",
+    name,
+    tag: picked ? inferActivity(picked.name, picked.saved?.place.category) : "other",
+  };
 
   return (
     <View>
@@ -256,18 +268,16 @@ export function QuickAdd({
           )}
         </View>
       )}
-      <TimeFields
-        items={[
-          {
-            label: "방문 시간",
-            value: time,
-            onChange: (v) => {
-              setTime(v);
-              setError("");
-            },
-            quick: COMMON_TIMES,
-          },
-        ]}
+      <WhenPicker
+        trip={trip}
+        date={day.date}
+        entry={draft}
+        pick={pick}
+        label="하루 중 언제 갈까요?"
+        onPick={(next) => {
+          setPick(next);
+          setError("");
+        }}
       />
       <Label>한 줄 설명 · 선택</Label>
       <Field

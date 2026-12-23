@@ -4,9 +4,8 @@ import type { Entry, Trip } from "./data";
 import { placeDates, datesText } from "./savedSearch";
 import { citiesOn } from "./segments";
 import { localToday } from "./planner";
-import { suggestedVisitTime } from "./planning";
-import { shownWhen } from "./moveDay";
-import { TimeFields } from "./timeField";
+import { type WhenPick, defaultWhen, shownWhen } from "./moveDay";
+import { WhenPicker } from "./whenPicker";
 import { Action, Label, P } from "./ui";
 import { ui } from "./theme";
 
@@ -56,16 +55,18 @@ export function PlaceVisits({ trip, visits, onOpen, onMove, onMore }: {
   );
 }
 
-/** Pick one or more other days for a place already on the schedule, each with its own time. */
-export function MoreDays({ trip, placeId, city, onAdd }: {
+/** Pick one or more other days for a place already on the schedule, each with its own part of the day. */
+export function MoreDays({ trip, entry, placeId, city, onAdd }: {
   trip: Trip;
+  /** The visit about to be added, for the times of day that suit it. */
+  entry: Entry;
   placeId: string;
   /** The place's city: days spent elsewhere are marked, not blocked. */
   city?: string;
   /** Returns a problem to show, or "" when every day was added. */
-  onAdd: (visits: { date: string; time: string }[]) => string;
+  onAdd: (visits: { date: string; pick: WhenPick }[]) => string;
 }) {
-  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<Record<string, WhenPick>>({});
   const [error, setError] = useState("");
   const on = new Set(placeDates(trip, placeId));
   const inCity = (date: string) => !city || citiesOn(trip, date).some((c) => c.city.toLowerCase() === city.toLowerCase());
@@ -88,7 +89,7 @@ export function MoreDays({ trip, placeId, city, onAdd }: {
               setError("");
               setPicked((now) => {
                 const { [d.date]: old, ...rest } = now;
-                return old === undefined ? { ...now, [d.date]: suggestedVisitTime(d) } : rest;
+                return old === undefined ? { ...now, [d.date]: { when: defaultWhen(trip, d.date) } } : rest;
               });
             }}
             style={{
@@ -119,18 +120,17 @@ export function MoreDays({ trip, placeId, city, onAdd }: {
         </>
       )}
       {dates.map((date) => (
-        <TimeFields
+        <WhenPicker
           key={date}
-          items={[
-            {
-              label: `${datesText([date])} 방문 시간`,
-              value: picked[date],
-              onChange: (time) => {
-                setError("");
-                setPicked((now) => ({ ...now, [date]: time }));
-              },
-            },
-          ]}
+          trip={trip}
+          date={date}
+          entry={entry}
+          pick={picked[date]}
+          label={`${datesText([date])} 언제 갈까요?`}
+          onPick={(next) => {
+            setError("");
+            setPicked((now) => ({ ...now, [date]: next }));
+          }}
         />
       ))}
       {!!error && (
@@ -140,7 +140,7 @@ export function MoreDays({ trip, placeId, city, onAdd }: {
         title={dates.length > 1 ? `${dates.length}일에 추가` : "이 날에 추가"}
         tone="primary"
         disabled={!dates.length}
-        onPress={() => setError(onAdd(dates.map((date) => ({ date, time: picked[date] }))))}
+        onPress={() => setError(onAdd(dates.map((date) => ({ date, pick: picked[date] }))))}
       />
     </View>
   );

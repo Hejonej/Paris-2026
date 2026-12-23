@@ -165,8 +165,6 @@ test("named places are added even without an address, and quick add works", () =
   assert.equal(q.error, "");
   assert.equal(q.days[1].items.at(-1).location.query, "60 Carrington St, Sydney NSW 2000");
   assert.ok(chat.addQuickEntry(t, "2027-02-02", { name: "X", time: "7pm" }).error);
-  const day = { date: "2027-02-01", items: [{ id: "a", time: "15:52", name: "A" }] };
-  assert.equal(chat.quickAddTime(day, new Date(2027, 1, 1, 9, 0), "2027-02-01"), "16:25");
 });
 test("a prose-only answer says nothing changed", () => {
   const r = chat.applyItineraryChat(trip(), { suggestions: [{ type: "WARNING", action: "변경하지 못함" }] }, "2027-02-01");
