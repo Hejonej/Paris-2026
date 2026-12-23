@@ -2051,7 +2051,8 @@ test("AI omissions are filled by the explicit constraint scheduling pass without
   let calls = 0;
   const requests = [];
   const h = harness({ tripId: "paris" }, JSON.stringify(source), {
-    fetcher: async (_, o) => {
+    fetcher: async (url, o) => {
+      if (url.endsWith("/hours")) throw Error("offline"); // the plan goes on without opening hours
       const r = JSON.parse(o.body);
       requests.push(r);
       calls++;

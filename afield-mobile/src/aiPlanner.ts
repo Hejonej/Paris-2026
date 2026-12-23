@@ -27,6 +27,7 @@ import {
   CARRY_MAX,
 } from "./planBatches";
 import { byPriority, recommendedTimes } from "./recommended";
+import { hasHours, hoursForAi, hoursOf } from "./openHours";
 export const PLAN_ENDPOINT =
   "https://travel-ai.luckyjungheywon.workers.dev/plan";
 export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
@@ -106,6 +107,8 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
         })),
     };
   });
+  const datesFor = (id: string) =>
+    bases.map((b) => b.date).filter((d) => datesMatchCity(trip, [d], cityOfPlace(trip, id)));
   const payload = {
     mode: "mobile_itinerary_draft",
     availability,
@@ -150,6 +153,7 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
       address: p.query,
       category: p.category,
       must: c.mustIds.includes(p.id),
+      ...(hoursForAi(trip, p.id, datesFor(p.id)) ? { open: hoursForAi(trip, p.id, datesFor(p.id)) } : {}),
       ...(recommendedTimes(trip, p.id)
         ? { recommendedByPosts: recommendedTimes(trip, p.id) }
         : {}),
@@ -211,6 +215,14 @@ export function buildPlanRequest(trip: Trip, routeContext?: RouteContext) {
   if (routeContext)
     payload.request +=
       " LIVE ROUTE DATA are attached below as routeContext. Use ONLY these Google route durations/distances (seconds/meters, measured at retrievedAt), choose among allowedModes to reduce backtracking from lodging to visits and back. First follow routeContext.geography groups as neighborhood/day ordering hints, then fit the supplied immutable existing schedule. If allowUnverifiedTransit is true, missing transit may be proposed ONLY when a walking route confirms the two locations; reserve a provisional 30-minute transfer slot PLUS buffer, and never call it a verified transit duration. User approval of pending transit is required before applying. Use each route.minimumGapMinutes EXACTLY as the minimum gap in minutes (it already includes the buffer). Round proposed visit start times UP to the next 5-minute mark. Never floor travel durations. Reserve actual travel minutes PLUS transferBufferMinutes between physical stops, including existing fixed stops. Missing route means unknown/unavailable, never invent a duration. Transit is a query-time estimate, not a confirmed future timetable. These live durations override the earlier no-live-routing instruction only; opening hours remain unverified.";
+  if (hasHours(trip)) {
+    payload.request = payload.request
+      .replace("Do not claim to verify opening hours, reservations,", "Do not claim to verify reservations,")
+      .replace("Opening hours, reservations, weather and prices remain unverified.", "Reservations, weather and prices remain unverified.")
+      .replace(" opening hours remain unverified.", " opening hours are in places[].open.");
+    payload.request +=
+      " OPENING HOURS (Google, holiday hours included) are in places[].open: one value for every date, or 'MM-DD hours' per date. These are hard limits: never place a stop on a date marked CLOSED, arrive after it opens and at least 30 minutes before it closes. Choose each place's date so that closed days are avoided first: places open on only a few of the dates get those dates, places open every day fill the rest. A place without open has unknown hours. Never write opening hours in reasons.";
+  }
   if (routeContext?.points)
     payload.request +=
       " Travel times were looked up only inside each day's nearby group. places[].at is [latitude, longitude]: when a pair has no route, both places may still follow each other. Judge from the coordinates: keep consecutive stops close, leave about 20 minutes per km of straight line up to 1.2 km (on foot), and 20 minutes plus 5 minutes per km beyond that, PLUS the buffer. The app looks up the real time of those legs afterwards. Never state a travel time for them.";
@@ -376,7 +388,9 @@ export function decodePlan(
       /영업|운영|휴무|문을?\s*닫|입장|무료|소요|예약.{0,6}(가능|확인|완료)|open|clos|hours|reserv|booked|minutes|walk|price|cost|weather|\d+\s*분\s*(도보|이동|거리)|도보\s*\d/i.test(
         supplied,
       )
-        ? "입력한 조건을 참고한 배치예요. 실제 영업시간과 이동은 별도 확인해 주세요."
+        ? hoursOf(trip, place.id)
+          ? "입력한 조건을 참고한 배치예요. 실제 이동은 별도 확인해 주세요."
+          : "입력한 조건을 참고한 배치예요. 실제 영업시간과 이동은 별도 확인해 주세요."
         : supplied;
     rawRows.push({
       id: `place-${rawRows.length}-${place.id}`,
@@ -442,9 +456,10 @@ export function decodePlan(
       ...(checked.bases.some((b) => !b.origin || !b.destination)
         ? ["숙소가 없는 날짜는 하루 출발·귀가 위치가 미정이에요."]
         : []),
+      hoursNotice(trip, checked.accepted),
       routeContext
-        ? "Google 조회 시점 이동 시간을 반영했어요. 영업시간·예약·날씨와 여행 날짜의 교통 시간표는 확인이 필요해요."
-        : "영업시간·예약 가능 여부·날씨·실제 이동 시간은 자동 확인하지 않았어요.",
+        ? "Google 조회 시점 이동 시간을 반영했어요. 예약·날씨와 여행 날짜의 교통 시간표는 확인이 필요해요."
+        : "예약 가능 여부·날씨·실제 이동 시간은 자동 확인하지 않았어요.",
       `장소 사이 ${c.buffer}분은 사용자가 설정한 여유이며 실제 이동 시간은 아니에요.`,
     ],
     unplaced: planPlaces(trip)
@@ -474,6 +489,14 @@ export function decodePlan(
                 : "AI가 이 장소를 응답에서 빠뜨렸어요. 날짜·시간은 AI가 정해야 하며 직접 입력할 필요는 없어요."),
       })),
   };
+}
+/** How far the plan's opening hours can be trusted. */
+export function hoursNotice(trip: Trip, rows: PlanRow[]): string {
+  const missing = rows.filter((r) => r.placeId && !hoursOf(trip, r.placeId)).length;
+  if (!hasHours(trip)) return "영업시간은 확인하지 못했어요. 가기 전에 지도에서 봐 주세요.";
+  return missing
+    ? `구글 영업시간에 맞춰 넣었어요. ${missing}곳은 영업시간을 확인하지 못했어요.`
+    : "구글 영업시간에 맞춰 넣었어요.";
 }
 export const PLAN_PAYLOAD_LIMIT = 200000;
 // Above these, the trip is planned in a few days at a time (see planBatches.ts).
@@ -874,7 +897,7 @@ export async function confirmLegs(
     now = {
       ...again,
       recommendations: now.recommendations,
-      issues: now.issues,
+      issues: now.issues.map((i) => (/^(구글 영업시간에 맞춰|영업시간은 확인하지 못했)/.test(i) ? hoursNotice(trip, again.rows) : i)),
       unplaced: again.unplaced.map((u) => ({ ...u, reason: before.get(u.id) || u.reason })),
     };
   }
