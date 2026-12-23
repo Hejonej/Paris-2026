@@ -1,6 +1,6 @@
 // Google opening hours for confirmed places, inside the free amount:
 // - one lookup per place; the app counts them and stops below Google's free 1,000 a month;
-// - lists (the day on screen) stop earlier, so a place the traveler opens still gets its hours;
+// - lists (the day on screen) stop first, then AI plans, so a place the traveler opens still gets its hours;
 // - Google allows keeping only the place id, so hours live in memory until the app closes.
 import { billingMonth } from "./placePhotos";
 import type { PhotoTarget } from "./placePhotos";
@@ -8,6 +8,7 @@ import type { PhotoTarget } from "./placePhotos";
 export const PLACE_HOURS_KEY = "afield:placeHours:v1";
 export const MONTHLY_HOURS = 900;
 export const MONTHLY_HOURS_LISTS = 750;
+export const MONTHLY_HOURS_PLANS = 850;
 const BATCH = 8;
 const TIMEOUT_MS = 10000;
 const RETRY_MS = 60000;
@@ -154,6 +155,7 @@ export function createPlaceHours(io: {
   let saved: Saved = { version: 1, month: "", used: 0, ids: {} };
   let loading: Promise<void> | undefined;
   let opened: HoursTarget[] = [];
+  let planned: HoursTarget[] = [];
   let listed: HoursTarget[] = [];
   let running: Promise<void> | undefined;
 
@@ -186,19 +188,22 @@ export function createPlaceHours(io: {
     await load();
     for (;;) {
       opened = wanted(opened, MONTHLY_HOURS);
+      planned = wanted(planned, MONTHLY_HOURS_PLANS);
       listed = wanted(listed, MONTHLY_HOURS_LISTS);
-      const limit = opened.length ? MONTHLY_HOURS : MONTHLY_HOURS_LISTS;
-      const queue = opened.length ? opened : listed;
+      const [queue, limit] = opened.length
+        ? [opened, MONTHLY_HOURS]
+        : planned.length
+          ? [planned, MONTHLY_HOURS_PLANS]
+          : [listed, MONTHLY_HOURS_LISTS];
       if (!queue.length) return;
       const batch = queue.slice(0, Math.min(BATCH, left(limit)));
       if (!batch.length) {
         queue.forEach((t) => put(t, "limit"));
         tell();
-        if (queue === opened) {
-          opened = [];
-          continue;
-        }
-        return;
+        if (queue === listed) return;
+        if (queue === opened) opened = [];
+        else planned = [];
+        continue;
       }
       batch.forEach((t) => put(t, "loading"));
       tell();
@@ -235,7 +240,10 @@ export function createPlaceHours(io: {
       saved = { ...saved, ids, used: saved.month === month ? Math.max(0, saved.used - unbilled) : saved.used };
       await save();
       tell();
-      if (!replies) return; // offline or slow: asked again the next time it is shown
+      if (!replies) {
+        planned = [];
+        return; // offline or slow: asked again the next time it is shown
+      }
     }
   }
   const start = () => (running ??= run().finally(() => { running = undefined; }));
@@ -249,6 +257,11 @@ export function createPlaceHours(io: {
     /** One place the traveler opened: goes first. */
     open(target: HoursTarget) {
       opened = [target];
+      return start();
+    },
+    /** The places of an AI plan, most wanted first. Done when they are all asked, or it stops working. */
+    plan(targets: HoursTarget[]) {
+      planned = targets;
       return start();
     },
     get: (t: HoursTarget): HoursState => known.get(t.query)?.state,

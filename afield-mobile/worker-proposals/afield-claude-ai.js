@@ -652,7 +652,7 @@ async function geography(input, key) {
   return {
     source: "web_local_geographic_grouping",
     groups,
-    warning: "확인된 위치를 기준으로 가까운 장소를 묶고 방문 순서를 구성했어요. 영업시간과 미확인 교통시간은 별도로 확인해야 해요.",
+    warning: "확인된 위치를 기준으로 가까운 장소를 묶고 방문 순서를 구성했어요. 미확인 교통시간은 별도로 확인해야 해요.",
   };
 }
 

@@ -169,3 +169,12 @@ test("offline is not counted and is asked again later", async () => {
   await s.hours.show(targets(3));
   assert.equal(s.asked.length, 2);
 });
+
+test("an AI plan may use more than the lists, but leaves room for places the traveler opens", async () => {
+  const { MONTHLY_HOURS_PLANS } = load(path.resolve("src/placeHours.ts"));
+  const s = setup({ raw: JSON.stringify({ version: 1, month: billingMonth(T0), used: MONTHLY_HOURS_PLANS - 5, ids: {} }) });
+  await s.hours.plan(targets(9));
+  assert.deepEqual(s.asked.map((b) => b.length), [5]);
+  assert.equal(s.hours.get(targets(9)[8]), "limit");
+  assert.ok(MONTHLY_HOURS_LISTS < MONTHLY_HOURS_PLANS && MONTHLY_HOURS_PLANS < MONTHLY_HOURS);
+});

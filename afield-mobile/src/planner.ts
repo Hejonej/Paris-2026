@@ -1,3 +1,4 @@
+import { shutAt } from "./openHours";
 import { pendingRevisits } from "./duplicates";
 import { reservedMinutes } from "./visitTiming";
 import { routeConflicts, collectPendingTransfers } from "./routeChecks";
@@ -104,7 +105,8 @@ export type PlanDraft = {
   rows: PlanRow[];
   anchors: PlanRow[];
   issues: string[];
-  unplaced: { id: string; name: string; reason: string }[];
+  // hours: worked out while opening hours were at hand (they are not saved): the place is left out because of them.
+  unplaced: { id: string; name: string; reason: string; hours?: string }[];
 };
 export const minutes = (time: string) =>
   /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
@@ -964,11 +966,13 @@ export function validateRows(
               !["stay", "transport"].includes(e.tag || inferActivity(e.name)),
           ).length || 0) + accepted.filter((a) => a.date === row.date).length;
       const window = visitWindow(p.name, p.category);
+      const shut = shutAt(trip, p.id, row.date, t);
       if (window && (t < window[0] || t >= window[1]))
         reason =
           window[0] >= 17 * 60
             ? "펍·바는 저녁 시간(17시 이후)에 배치해 주세요"
             : "브런치·아침 장소는 오전~점심(13:30 전)에 배치해 주세요";
+      else if (shut) reason = shut === "day" ? "그날 쉬는 곳이에요" : "그 시간에는 문을 열지 않아요";
       else if (tag === "meal" && !replaceable)
         reason = "식사 장소는 확보한 점심/저녁 시간에 배치해 주세요";
       else if (count >= DAY_VISIT_CAP)
@@ -1316,7 +1320,7 @@ export function validDraft(x: unknown): x is PlanDraft {
     d.issues.every((v) => typeof v === "string") &&
     Array.isArray(d.unplaced) &&
     d.unplaced.every(
-      (r) => r && [r.id, r.name, r.reason].every((v) => typeof v === "string"),
+      (r) => r && [r.id, r.name, r.reason].every((v) => typeof v === "string") && (r.hours === undefined || typeof r.hours === "string"),
     )
   );
 }

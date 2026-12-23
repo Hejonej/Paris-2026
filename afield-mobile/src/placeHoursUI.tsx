@@ -2,27 +2,12 @@ import React, { useCallback, useEffect, useState, useSyncExternalStore } from "r
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { dateLabel } from "./data";
-import { PLACE_HOURS_KEY, createPlaceHours, hoursOn, hoursProblem, openNow, placeToday, weekAhead } from "./placeHours";
+import { hours } from "./placeHoursStore";
+import { hoursOn, hoursProblem, openNow, placeToday, weekAhead } from "./placeHours";
 import type { DayHours, HoursState, HoursTarget, PlaceHours } from "./placeHours";
 import { ui } from "./theme";
 
-const HOURS_URL = "https://afield-claude-ai.luckyjungheywon.workers.dev/hours";
-const hours = createPlaceHours({
-  ask: async (body, signal) => {
-    const r = await fetch(HOURS_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal,
-    });
-    if (!r.ok) throw Error("hours " + r.status);
-    return r.json();
-  },
-  read: () => AsyncStorage.getItem(PLACE_HOURS_KEY),
-  write: (raw) => AsyncStorage.setItem(PLACE_HOURS_KEY, raw),
-});
 const loaded = (s: HoursState): PlaceHours | undefined => (s && typeof s === "object" ? s : undefined);
 const useHours = (target?: HoursTarget) => useSyncExternalStore(hours.subscribe, () => (target ? hours.get(target) : undefined));
 
