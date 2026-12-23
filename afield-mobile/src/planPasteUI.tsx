@@ -95,8 +95,9 @@ export function PlanPaste({
           {!!c.added.length && <Text style={styles.body}>{c.added.map((e) => (c.slotted.includes(e.id) ? placeText(e.name) : `${e.time} ${placeText(e.name)}`)).join("\n")}</Text>}
           {!!c.moved.length && <Text style={styles.line}>{c.moved.length}곳 옮기기</Text>}
           {!!c.moved.length && (
-            <Text style={styles.body}>{c.moved.map((m) => m.after ? `${placeText(m.entry.name)}: ${placeText(m.after)} 다음으로` : `${placeText(m.entry.name)}: ${m.from}에서 ${m.entry.time}으로`).join("\n")}</Text>
+            <Text style={styles.body}>{c.moved.map((m) => m.fromDate ? `${placeText(m.entry.name)}: ${dateLabel(m.fromDate)}에서 이날 ${m.entry.time}으로` : m.after ? `${placeText(m.entry.name)}: ${placeText(m.after)} 다음으로` : `${placeText(m.entry.name)}: ${m.from}에서 ${m.entry.time}으로`).join("\n")}</Text>
           )}
+          {!!c.sent.length && <Text style={styles.body}>다른 날로 옮김: {c.sent.map((e) => placeText(e.name)).join(", ")}</Text>}
           {!!c.skipped.length && <Text style={styles.body}>직접 바꾼 곳이라 건드리지 않음: {c.skipped.map(placeText).join(", ")}</Text>}
           {!!c.already.length && <Text style={styles.body}>이미 있어서 안 넣음: {c.already.map(placeText).join(", ")}</Text>}
           {!!c.kept.length && <Text style={styles.body}>그대로 둠: {c.kept.map((e) => placeText(e.name)).join(", ")}</Text>}
