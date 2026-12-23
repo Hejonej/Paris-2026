@@ -200,3 +200,24 @@ test("stops at the same minute keep the corrected order", () => {
   const r = fixed(t, [{ name: "장보기", replaces: { name: "식당" } }, { name: "숙소 저녁", add: true, after: { name: "장보기" } }]);
   assert.deepEqual([...r.days[0].items.map((e) => e.name)], ["장보기", "숙소 저녁", "카페"]);
 });
+
+test("a correction can bring a stop from another day, once", () => {
+  const t = trip();
+  t.days[0].items.unshift({ id: "k", time: "07:00", name: "먼 카페", placeId: "p2", meal: "아침", note: "옛 메모" });
+  const raw = JSON.stringify({ afieldPlan: 2, days: [{ date: D2, items: [{ time: "08:45", name: "먼 카페", place: "p2", note: "새 메모", from: [D1] }] }] });
+  const run = (x) => pastePlan(x, parsePlan(raw).plan, { replace: true, now: 5 });
+  const r = run(t);
+  assert.ok(!r.days[0].items.some((e) => e.id === "k"));
+  assert.deepEqual(plain(r.days[1].items[0]), { id: "k", time: "08:45", name: "먼 카페", placeId: "p2", note: "새 메모" });
+  assert.equal(r.days[0].items.length, t.days[0].items.length - 1);
+  assert.equal(r.removed.length, 0);
+  assert.deepEqual([...r.changes[0].sent.map((e) => e.id)], ["k"]);
+  // Again: already there, nothing changes.
+  assert.deepEqual(plain(run({ ...t, days: r.days }).days), plain(r.days));
+  // Deleted by the traveler, or already visited: left alone.
+  const gone = trip();
+  assert.deepEqual([...run(gone).changes[0].skipped], ["먼 카페"]);
+  assert.deepEqual(plain(run(gone).days), plain(gone.days));
+  t.days[0].items[0].visitedOn = D1;
+  assert.deepEqual(plain(run(t).days), plain(t.days));
+});
