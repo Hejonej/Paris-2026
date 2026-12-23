@@ -776,7 +776,14 @@ export function quickAddTime(day: Day, now = new Date(), today = localToday()) {
 export function addQuickEntry(
   trip: Trip,
   date: string,
-  input: { name: string; time: string; address?: string; note?: string },
+  input: {
+    name: string;
+    time: string;
+    address?: string;
+    note?: string;
+    /** The saved place this stop is, so its memo, photo and hours come along. */
+    place?: { id: string; category?: string; description?: string };
+  },
   now = Date.now(),
 ): { days: Day[]; error: string } {
   const name = input.name.trim().slice(0, 80);
@@ -786,14 +793,27 @@ export function addQuickEntry(
     return { days: trip.days, error: "시간을 09:30처럼 적어 주세요." };
   if (!trip.days.some((d) => d.date === date))
     return { days: trip.days, error: "여행 날짜를 다시 골라 주세요." };
+  const placeId = input.place?.id;
+  if (placeId && trip.days.some((d) => d.date === date && d.items.some((e) => (e.placeId || e.location?.placeId) === placeId)))
+    return { days: trip.days, error: "이 날 일정에 이미 있는 곳이에요." };
   const note = (input.note || "").replace(/\s+/g, " ").trim().slice(0, 160);
   const entry: Entry = {
     id: `quick-${now.toString(36)}`,
     time: input.time,
     name,
-    tag: inferActivity(name),
+    tag: inferActivity(name, input.place?.category),
+    ...(placeId ? { placeId } : {}),
     ...(address
-      ? { location: { label: name, query: address, description: note } }
+      ? {
+          location: {
+            label: name,
+            query: address,
+            description: placeId ? input.place?.description || "" : note,
+            ...(placeId ? { placeId } : {}),
+          },
+          // A saved place keeps its own description; the line typed here belongs to this stop.
+          ...(placeId && note ? { note } : {}),
+        }
       : note
         ? { note }
         : {}),

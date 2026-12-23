@@ -13,6 +13,7 @@ import { routeValue } from "../route";
 import { dateLabel, tripState } from "../data";
 import type { Trip } from "../data";
 import { cityName, tripCities } from "../segments";
+import { datesText } from "../savedSearch";
 import { PlaceSearch } from "../placeSearch";
 import type { GoogleMatch } from "../matching";
 import { buildBook, chapterLabel, chapterSections, findEntries, guessChapters, kindsInOrder } from "../placeBook";
@@ -228,7 +229,7 @@ export default function SavedPlaces() {
                   manyTrips && scope === "all" ? [...new Set(e.homes.map((h) => h.tripName))].join(", ") : "",
                   e.library && !e.homes.length ? "내 보관함" : "",
                 ]}
-                status={dates.length ? `일정 ${dates.map((d) => dateLabel(d)).join(", ")}` : e.confirmed ? undefined : "주소 확인 필요"}
+                status={dates.length ? `일정 ${datesText(dates)}` : e.confirmed ? undefined : "주소 확인 필요"}
                 tone={dates.length ? "scheduled" : e.confirmed ? "plain" : "unconfirmed"}
               />
             </Pressable>

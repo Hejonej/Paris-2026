@@ -12,6 +12,23 @@ import { searchPlaceAddress } from "./liveRoutes";
 import { matchPlace } from "./matching";
 import type { GoogleMatch } from "./matching";
 
+/** Google places for a name in a city, trying the second search service when the first one fails. */
+export async function findOnGoogle(city: string, country: string, name: string): Promise<GoogleMatch[]> {
+  try {
+    return await matchPlace(city, country, name);
+  } catch (original) {
+    try {
+      return await searchPlaceAddress(city, country, name);
+    } catch (local) {
+      throw local &&
+        typeof (local as Error).message === "string" &&
+        (local as Error).message.includes("Places API")
+        ? local
+        : original;
+    }
+  }
+}
+
 // Search explicitly, never send captions or follow an external Maps page as if it returned a selection.
 export function PlaceSearch({
   city: defaultCity,
@@ -84,20 +101,7 @@ export function PlaceSearch({
     setMessage("");
     setResults([]);
     try {
-      let rows: GoogleMatch[];
-      try {
-        rows = await matchPlace(city, country, query.trim());
-      } catch (original) {
-        try {
-          rows = await searchPlaceAddress(city, country, query.trim());
-        } catch (local) {
-          throw local &&
-            typeof (local as Error).message === "string" &&
-            (local as Error).message.includes("Places API")
-            ? local
-            : original;
-        }
-      }
+      const rows = await findOnGoogle(city, country, query.trim());
       if (token !== request.current) return;
       setResults(rows);
       if (!rows.length)

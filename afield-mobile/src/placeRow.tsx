@@ -82,28 +82,22 @@ export function PlaceRowBody({
             {note}
           </Text>
         )}
-        <View style={{ flexDirection: "row", marginTop: 4 }}>
+        {/* One running line, so several scheduled days wrap instead of squeezing the 종류 out. */}
+        <Text numberOfLines={3} style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 4 }}>
           {!!times && (
-            <Text
-              accessibilityLabel={`저장한 게시물 ${times}개가 추천`}
-              style={{ fontSize: 16, lineHeight: 22, fontWeight: "700", color: ui.ink }}
-            >
+            <Text accessibilityLabel={`저장한 게시물 ${times}개가 추천`} style={{ fontWeight: "700", color: ui.ink }}>
               {`추천 ${times}번${about || status ? " · " : ""}`}
             </Text>
           )}
           {!!about && (
-            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 22, color: ui.muted }}>
+            <Text>
               {about}
               {status ? " · " : ""}
             </Text>
           )}
           {!!status && (
             <Text
-              numberOfLines={1}
               style={{
-                flexShrink: 1,
-                fontSize: 16,
-                lineHeight: 22,
                 color: tone === "unconfirmed" ? "#B54708" : tone === "scheduled" ? ui.ink : ui.muted,
                 fontWeight: tone === "plain" ? "400" : "600",
               }}
@@ -111,7 +105,7 @@ export function PlaceRowBody({
               {status}
             </Text>
           )}
-        </View>
+        </Text>
       </View>
       <Text style={{ alignSelf: "center", color: ui.muted, fontSize: 22 }}>›</Text>
     </>
