@@ -342,6 +342,9 @@ async function mount(h) {
     },
   };
 }
+// The words of every Text under a node; a Text inside a Text is listed on its own.
+const shownTexts = (node) =>
+  node.findAllByType("Text").map((n) => n.children.filter((c) => typeof c === "string").join(""));
 for (const arrayParams of [false, true])
   test(`detail save refreshes a mounted candidate tab; array params=${arrayParams}`, async () => {
     const h = harness(
@@ -358,9 +361,7 @@ for (const arrayParams of [false, true])
     await act(async () => save.props.onPress());
     const candidate = view.tree.root.findByType("CandidateScreen");
     assert.ok(
-      JSON.stringify(
-        candidate.findAllByType("Text").map((n) => n.children),
-      ).includes("Ofr. Paris"),
+      shownTexts(candidate).includes("Ofr. Paris"),
     );
     assert.equal(view.store.trips[0].candidates.length, 1);
     assert.equal(JSON.stringify(view.store.trips[0].days), before);
@@ -376,12 +377,7 @@ for (const arrayParams of [false, true])
       harness({ tripId: "paris", placeId: "ofr" }, h.raw),
     );
     assert.ok(
-      JSON.stringify(
-        restored.tree.root
-          .findByType("CandidateScreen")
-          .findAllByType("Text")
-          .map((n) => n.children),
-      ).includes("Ofr. Paris"),
+      shownTexts(restored.tree.root.findByType("CandidateScreen")).includes("Ofr. Paris"),
     );
     await act(async () => restored.tree.unmount());
   });
