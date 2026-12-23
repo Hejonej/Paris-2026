@@ -169,3 +169,34 @@ test("a correction can add a stop, and updates a note only if it was not rewritt
   assert.equal(by("공원").note, "내가 쓴 메모");
   assert.equal(by("공원").time, "09:00");
 });
+
+test("a correction can go by order alone, whatever the times are now", () => {
+  const t = trip();
+  const at = (id, time, extra = {}) => ({ id, time, name: id, ...extra });
+  t.days[0].items = [at("바", "14:00"), at("미술관", "15:00"), at("식당", "18:10", { placeId: "p3" }), at("카페", "18:12")];
+  const items = [
+    { name: "장보기", query: "Market", replaces: { name: "x", place: "p3" } },
+    { name: "숙소 저녁", add: true, after: { name: "장보기" } },
+    { name: "바", after: { name: "미술관" } },
+  ];
+  const r = fixed(t, items);
+  assert.deepEqual([...r.days[0].items.map((e) => e.name)], ["미술관", "바", "장보기", "숙소 저녁", "카페"]);
+  const times = [...r.days[0].items.map((e) => e.time)];
+  assert.deepEqual(times, [...times].sort());
+  assert.equal(r.days[0].items.find((e) => e.name === "카페"), t.days[0].items[3]);
+  assert.deepEqual([...r.removed.map((e) => e.id)], ["식당"]);
+  // Pasting it again changes nothing.
+  assert.deepEqual(plain(fixed({ ...t, days: r.days }, items).days), plain(r.days));
+  // Without the stops it is about, nothing is added.
+  const bare = { ...t, days: [{ ...t.days[0], items: [at("카페", "18:12")] }, t.days[1]] };
+  const none = fixed(bare, items);
+  assert.deepEqual([...none.days[0].items.map((e) => e.name)], ["카페"]);
+  assert.deepEqual([...none.changes[0].skipped], ["장보기", "숙소 저녁", "바"]);
+});
+
+test("stops at the same minute keep the corrected order", () => {
+  const t = trip();
+  t.days[0].items = [{ id: "a", time: "18:00", name: "식당" }, { id: "b", time: "18:00", name: "카페" }];
+  const r = fixed(t, [{ name: "장보기", replaces: { name: "식당" } }, { name: "숙소 저녁", add: true, after: { name: "장보기" } }]);
+  assert.deepEqual([...r.days[0].items.map((e) => e.name)], ["장보기", "숙소 저녁", "카페"]);
+});

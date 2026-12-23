@@ -6,8 +6,10 @@
 import type { ActivityTag, Day, Entry, ImportedPlace, Trip } from "./data";
 import { lockReason } from "./manualEditing";
 import { MEALS } from "./mealSlots";
+import { clock, minutes } from "./planner";
 
 export type PastedStop = {
+  /** Empty in a correction that takes its place from replaces or after. */
   time: string;
   name: string;
   /** Saved place (가고 싶은 곳) this stop is, by its id or its saved name. */
@@ -26,6 +28,8 @@ export type PastedStop = {
   wasNote?: string;
   /** Correction: a new stop next to what is there. */
   add?: boolean;
+  /** Correction: put the stop (moved, or new with add) right after this one, whatever the time is. */
+  after?: StopRef;
 };
 type StopRef = Pick<PastedStop, "name" | "place" | "saved">;
 export type PastedPlan = { date: string; items: PastedStop[] }[];
@@ -65,10 +69,11 @@ export function parsePlan(raw: string): { ok: true; plan: PastedPlan } | { ok: f
       const { name, place, saved } = ref(x);
       const time = clockTime(x?.time);
       const replaces = x?.replaces ? ref(x.replaces) : undefined;
+      const after = x?.after ? ref(x.after) : undefined;
       const was = x?.was ? clockTime(x.was) : undefined;
       // A correction says which stop it is about; anything else would be added next to the old plan.
-      if (data.afieldPlan === 2 ? !replaces?.name && !was && x?.add !== true : replaces || was) return fail(NOT_A_PLAN);
-      if (!name || !time) return fail(`이름이나 시각을 읽지 못한 곳이 있어요${name ? ` (${name})` : ""}.`);
+      if (data.afieldPlan === 2 ? !replaces?.name && !was && !after?.name && x?.add !== true : replaces || was || after) return fail(NOT_A_PLAN);
+      if (!name || (!time && !replaces && !after)) return fail(`이름이나 시각을 읽지 못한 곳이 있어요${name ? ` (${name})` : ""}.`);
       items.push({
         time,
         name,
@@ -81,6 +86,7 @@ export function parsePlan(raw: string): { ok: true; plan: PastedPlan } | { ok: f
         ...(replaces ? { replaces } : {}),
         ...(was ? { was, wasNote: text(x.wasNote, 500) || undefined } : {}),
         ...(x.add === true ? { add: true } : {}),
+        ...(after ? { after } : {}),
       });
     }
     byDate.set(d.date, items);
@@ -96,16 +102,26 @@ export type PasteDay = {
   already: string[];
   removed: Entry[];
   kept: Entry[];
-  moved: { entry: Entry; from: string }[];
+  /** from: the old time, or the stop it now comes after. */
+  moved: { entry: Entry; from?: string; after?: string }[];
+  /** Added without a time of its own: it took another stop's place in the order. */
+  slotted: string[];
   /** Corrections left out because the traveler already changed or removed that stop. */
   skipped: string[];
 };
 export type PasteResult = { days: Day[]; changes: PasteDay[]; outside: string[]; removed: Entry[] };
 
-export const isCorrection = (plan: PastedPlan) => plan.some((d) => d.items.some((s) => s.replaces || s.was || s.add));
+export const isCorrection = (plan: PastedPlan) => plan.some((d) => d.items.some((s) => s.replaces || s.was || s.add || s.after));
 
 /** A stop an earlier AI plan put there that nothing else depends on. */
 const replaceable = (trip: Trip, date: string, e: Entry) => e.origin === "ai" && !lockReason(trip, date, e);
+
+/** Halfway to the next stop, so the order holds without shifting anything else. */
+function timeAfter(list: Entry[], anchor: Entry) {
+  const next = list[list.indexOf(anchor) + 1];
+  const from = minutes(anchor.time);
+  return clock(next ? Math.floor((from + Math.max(from, minutes(next.time))) / 2) : Math.min(from + 60, 23 * 60 + 59));
+}
 
 export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: boolean; now: number }): PasteResult {
   const saved = trip.importedPlaces || [];
@@ -122,30 +138,49 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
     const stops = plan.find((d) => d.date === day.date)?.items;
     if (!stops) return day;
     const removed = options.replace && !correcting ? day.items.filter((e) => replaceable(trip, day.date, e)) : [];
-    let kept = day.items.filter((e) => !removed.includes(e));
+    // The day in order; corrections go in at their position, the rest is sorted in by time below.
+    let list = day.items.filter((e) => !removed.includes(e));
     const moved: PasteDay["moved"] = [],
       skipped: string[] = [];
+    const slotted: string[] = [];
     const added: Entry[] = [],
       already: string[] = [];
     for (const s of stops) {
       const place = find(s);
-      const target = s.replaces || (s.was ? s : undefined);
-      const old = target && kept.find((e) => same(e, target) && !lockReason(trip, day.date, e));
+      const target = s.replaces || (s.was || (s.after && !s.add) ? s : undefined);
+      const old = target && list.find((e) => same(e, target) && !lockReason(trip, day.date, e));
       if (s.was) {
         if (old?.time === s.was) {
           const entry = { ...old, time: s.time, ...(s.note && s.wasNote && old.note === s.wasNote ? { note: s.note } : {}) };
-          kept = kept.map((e) => (e === old ? entry : e));
+          list = list.map((e) => (e === old ? entry : e));
           moved.push({ entry, from: s.was });
         } else if (old?.time !== s.time) skipped.push(s.name);
         continue;
       }
-      const twin = kept.some((e) => same(e, s));
+      const anchor = s.after && list.find((e) => same(e, s.after!));
+      if (s.after && !s.add) {
+        if (!old || !anchor || old === anchor) skipped.push(s.name);
+        else if (list[list.indexOf(anchor) + 1] !== old) {
+          list = list.filter((e) => e !== old);
+          const entry = { ...old, time: timeAfter(list, anchor) };
+          list.splice(list.indexOf(anchor) + 1, 0, entry);
+          moved.push({ entry, after: anchor.name });
+        }
+        continue;
+      }
+      const twin = list.some((e) => same(e, s));
       if (s.replaces && !old) {
         if (!twin) skipped.push(s.name);
         continue;
       }
+      if (s.after && !anchor && !twin) {
+        skipped.push(s.name);
+        continue;
+      }
+      const at = old ? list.indexOf(old) : anchor ? list.indexOf(anchor) + 1 : list.length;
+      const time = s.time || old?.time || (anchor ? timeAfter(list, anchor) : "");
       if (old) {
-        kept = kept.filter((e) => e !== old);
+        list = list.filter((e) => e !== old);
         removed.push(old);
       }
       if (twin) {
@@ -153,9 +188,9 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
         continue;
       }
       const query = place ? place.query || place.address || place.name : s.query;
-      added.push({
+      const entry: Entry = {
         id: `paste-${options.now.toString(36)}-${seq++}`,
-        time: s.time,
+        time,
         name: s.name,
         ...(place ? { placeId: place.id } : {}),
         ...(query
@@ -164,11 +199,15 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
         ...(s.note ? { note: s.note } : {}),
         ...(s.tag ? { tag: s.tag } : {}),
         ...(s.meal && day.mealsSet ? { meal: s.meal } : {}),
-      });
+      };
+      added.push(entry);
+      if (!s.time) slotted.push(entry.id);
+      list.splice(at, 0, entry);
     }
-    changes.push({ date: day.date, added, already, removed, kept, moved, skipped });
+    const kept = list.filter((e) => !added.includes(e));
+    changes.push({ date: day.date, added, already, removed, kept, moved, slotted, skipped });
     // Stable: a stop already there comes before a pasted one at the same time.
-    const items = [...kept, ...added].sort((a, b) => a.time.localeCompare(b.time));
+    const items = [...list].sort((a, b) => a.time.localeCompare(b.time));
     return { ...day, items };
   });
   const inTrip = new Set(trip.days.map((d) => d.date));
