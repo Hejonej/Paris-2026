@@ -10,7 +10,7 @@ import { dayMeals, isMeal, withMeals, type Meal } from "./mealSlots";
 import { lockReason } from "./manualEditing";
 import { typedLine } from "./routing";
 import { reservedMinutes } from "./visitTiming";
-import { hoursForAi } from "./openHours";
+import { closedOn, hoursForAi } from "./openHours";
 import { cut, finalReply, onlyProse, postChat, suggestionsOf, type ChatTurn } from "./planChat";
 
 // Generic meal/rest slots the planner added ("점심", "휴식") are suggestions, not bookings.
@@ -89,6 +89,9 @@ export function buildItineraryChatRequest(
 ) {
   const c = trip.planning;
   const used = usedIds(trip.days);
+  const ahead = trip.days.map((d) => d.date).filter((d) => d >= today).slice(0, 7);
+  // A stop's hours on its own day and the days ahead, so the AI never moves it to a day it is closed.
+  const aheadDates = (date: string) => [...new Set([date, ...ahead])];
   const days = trip.days
     .map((d) => ({
       date: d.date,
@@ -101,7 +104,7 @@ export function buildItineraryChatRequest(
         placeId: e.placeId || e.location?.placeId,
         address: e.location?.query,
         memo: typedLine(e) || undefined,
-        open: hoursForAi(trip, e.placeId || e.location?.placeId || "", [d.date]),
+        open: hoursForAi(trip, e.placeId || e.location?.placeId || "", aheadDates(d.date)),
         kind: kindOf(trip, d.date, e),
         visited: e.visitedOn ? true : undefined,
         must: e.must ? true : undefined,
@@ -114,7 +117,6 @@ export function buildItineraryChatRequest(
       const meals = dayMeals(day, day.items, (e) => entryActivity(e, trip));
       return { ...d, items: d.items.map((i) => ({ ...i, meal: meals[i.entryId] })) };
     });
-  const ahead = trip.days.map((d) => d.date).filter((d) => d >= today).slice(0, 7);
   const places = savedPlaces(trip)
     .filter((p) => !used.has(p.id))
     .slice(0, 260)
@@ -160,9 +162,15 @@ export function buildItineraryChatRequest(
     "Hotel check-in/luggage drop items can be moved with SET when the traveler says when they actually did it; keep them before the day's visits they came before.",
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Do not touch flights, hotel steps, reservations, MUST or visited stops unless the traveler asks about them. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
-    "Earlier conversation (context only). The app's earlier replies may be OUTDATED or WRONG (older app versions refused past dates and protected stops): never repeat a refusal or a claim from them; check the itinerary JSON instead. " +
+    "Moving a stop to another day: check its `open` for that date first and never move it to a date shown CLOSED; pick an open day that fits the route and say why in REPLY.",
+    "If the traveler says the schedule did not change, believe them: compare with the itinerary JSON (the only truth) and send the commands now. Never answer that something is already changed unless the JSON shows it.",
+    "Earlier conversation (context only). reallyChanged is what was actually saved; anything an app reply claims beyond it did NOT happen. The app's earlier replies may be OUTDATED or WRONG (older app versions refused past dates and protected stops): never repeat a refusal or a claim from them; check the itinerary JSON instead. " +
       JSON.stringify(
-        history.slice(-8).map((t) => (t.role === "user" ? { traveler: t.text.slice(0, 500) } : { app: t.text.slice(0, 200) })),
+        history.slice(-8).map((t) =>
+          t.role === "user"
+            ? { traveler: t.text.slice(0, 500) }
+            : { app: t.text.slice(0, 200), reallyChanged: t.changes?.length ? t.changes.slice(0, 8) : "nothing" },
+        ),
       ),
     "Traveler message: " + message.slice(0, 1000),
     "ANSWER FORMAT (strict): `action` holds ONLY a pipe command, never a sentence. A new activity that is not a saved place (a run, a walk, a market) is ADDNEW with a short name and the address or area. A saved place that is not on that day yet is ADD with its placeId; one already on the itinerary moves with SET. Always end with one REPLY. Example: {\"suggestions\":[{\"type\":\"ADD\",\"action\":\"ADDNEW|2026-12-20|08:00|60|하이드파크 러닝|Hyde Park, Elizabeth St, Sydney NSW\",\"reason\":\"아침 러닝\"},{\"type\":\"MOVE\",\"action\":\"SET|e7|2026-12-20|09:15|60\",\"reason\":\"러닝 후 빵집\"},{\"type\":\"WARNING\",\"action\":\"REPLY|20일 8시에 하이드파크 러닝을 넣고 A.P. Bakery를 9:15로 옮겼어요.\",\"reason\":\"\"}]}",
@@ -239,9 +247,21 @@ export function movedOnPurpose(message: string, date: string, name: string): boo
   if (message.includes(date) || day.test(message)) return true;
   const bare = name.replace(/[\s·]/g, "");
   if (/^(아침|점심|저녁|휴식|브런치|식사|카페)$/.test(bare) || bare.length < 2) return false;
-  return squash(message).includes(squash(name));
+  const said = squash(message);
+  if (said.includes(squash(name))) return true;
+  // "kohi no deshi" for "Kōhī no Deshi", or one distinctive word of the name ("lune" for "Lune Croissanterie").
+  const generic = /^(the|cafe|caf|coffee|bar|bakery|restaurant|kitchen|house|shop|store|market|and|melbourne|sydney|카페|커피|식당)$/;
+  return name
+    .split(/[\s·・,&()/-]+/)
+    .map(squash)
+    .some((w) => w.length >= 4 && !generic.test(w) && said.includes(w));
 }
-const squash = (v: string) => v.toLowerCase().replace(/[\s·・.,'"()\-]/g, "");
+const squash = (v: string) =>
+  v
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[\s·・.,'"()\-]/g, "");
 /** "18일", "12/18" or "2026-12-18" in a sentence, as a trip date. */
 function dateIn(trip: Trip, text: string) {
   const iso = text.match(/\d{4}-\d{2}-\d{2}/)?.[0];
@@ -345,6 +365,57 @@ export function rescueOps(trip: Trip, data: unknown, message = "") {
       .forEach(addLeg);
   }
   return { ops, legs };
+}
+
+/** The changes a person would notice on the schedule, in plain words. */
+export function describeDiff(trip: Trip, before: Day[], after: Day[]): string[] {
+  const out: string[] = [];
+  const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+  const where = new Map<string, { date: string; e: Entry }>();
+  before.forEach((d) => d.items.forEach((e) => where.set(e.id, { date: d.date, e })));
+  const now = new Map<string, { date: string; e: Entry }>();
+  after.forEach((d) => d.items.forEach((e) => now.set(e.id, { date: d.date, e })));
+  for (const [id, b] of where) if (!now.has(id)) out.push(`${b.e.name} 뺌 (${md(b.date)})`);
+  for (const [id, a] of now) {
+    const b = where.get(id);
+    if (!b) {
+      out.push(`${a.e.name} 넣음 (${md(a.date)} ${partOfDay(a.e.time)})`);
+      continue;
+    }
+    if (b.date !== a.date) out.push(`${a.e.name} ${md(b.date)} → ${md(a.date)} ${partOfDay(a.e.time)}`);
+    else if (partOfDay(b.e.time) !== partOfDay(a.e.time))
+      out.push(`${a.e.name} ${partOfDay(b.e.time)} → ${partOfDay(a.e.time)}`);
+    const kb = entryActivity(b.e, trip),
+      ka = entryActivity(a.e, trip);
+    if (kb !== ka) out.push(`${a.e.name}: 분류 ${activityLabels[ka]}으로 (전: ${activityLabels[kb]})`);
+    const lb = b.e.location?.description || b.e.note || "",
+      la = a.e.location?.description || a.e.note || "";
+    if (lb !== la) out.push(la ? `${a.e.name}: 설명 "${cut(la, 60)}"` : `${a.e.name}: 맞지 않던 설명 지움`);
+  }
+  for (const d of after) {
+    const old = before.find((x) => x.date === d.date);
+    if (!old) continue;
+    const kind = (e: Entry) => entryActivity(e, trip);
+    const mb = dayMeals(old, old.items, kind),
+      ma = dayMeals(d, d.items, kind);
+    for (const e of d.items) {
+      if (mb[e.id] === ma[e.id] || !where.has(e.id)) continue;
+      out.push(ma[e.id] ? `${e.name}: ${ma[e.id]} 칸으로` : `${e.name}: ${mb[e.id]} 칸에서 뺌`);
+    }
+    const skipB = old.skipMeals || [],
+      skipA = d.skipMeals || [];
+    for (const m of skipA) if (!skipB.includes(m)) out.push(`${md(d.date)} ${m} 건너뜀`);
+    for (const m of skipB) if (!skipA.includes(m)) out.push(`${md(d.date)} ${m} 칸 다시 열기`);
+    // A new order of the stops that were there before and are still there.
+    const common = (items: Entry[]) => items.filter((e) => where.get(e.id)?.date === d.date && now.get(e.id)?.date === d.date).map((e) => e.id);
+    const ob = common(old.items),
+      oa = common(d.items);
+    if (ob.join() !== oa.join()) {
+      const names = oa.map((id) => now.get(id)!.e.name);
+      out.push(`${md(d.date)} 순서: ${names.slice(0, 8).join(" → ")}${names.length > 8 ? " …" : ""}`);
+    }
+  }
+  return [...new Set(out)];
 }
 
 export function applyItineraryChat(
@@ -558,6 +629,12 @@ export function applyItineraryChat(
         skipped.push(action);
         continue;
       }
+      const pid = at.entry.placeId || at.entry.location?.placeId;
+      if (date !== at.date && pid && closedOn(trip, pid, date)) {
+        notes.push(`${at.entry.name}은 ${label(date, "").trim() || date}에 문을 닫아서 옮기지 않았어요.`);
+        skipped.push(action);
+        continue;
+      }
       const d = dur(mins);
       without(at.entry.id);
       const { visitedOn: _visited, ...entry } = at.entry;
@@ -746,6 +823,12 @@ export function applyItineraryChat(
       .filter(Boolean))];
     reply = cut(said.slice(0, 3).join(" "), 400);
   }
+  // What the traveler will see is what was saved: the list comes from the days before and after, not
+  // from what the AI said or what each command meant to do. No difference means nothing changed.
+  const same = JSON.stringify(trip.days) === JSON.stringify(days);
+  const seen = same ? [] : describeDiff(trip, trip.days, days);
+  if (same) changes.splice(0, changes.length);
+  else if (seen.length) changes.splice(0, changes.length, ...seen);
   reply = questions.length
     ? [...(changes.length ? [reply || "일부는 바꿨어요."] : []), ...questions].join(" ")
     : finalReply(reply, notes, changes, skipped);

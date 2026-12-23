@@ -79,10 +79,26 @@ export async function withChatHours(trip: Trip, focusDate?: string, signal?: Abo
     .filter((p) => trip.candidates.includes(p.id) && datesMatchCity(trip, dates, cityOfPlace(trip, p.id)))
     .sort((a, b) => priority(a.id, b.id))
     .slice(0, 40);
-  const targets = saved.flatMap((p) => {
-    const t = hoursTarget(p);
-    return t ? [{ id: p.id, t }] : [];
-  });
+  // The stops already on those days too, so a move to another day can be checked against that day's hours.
+  const known = new Map(planPlaces(trip).map((p) => [p.id, p]));
+  const onDays = trip.days
+    .filter((d) => dates.includes(d.date))
+    .flatMap((d) => d.items)
+    .flatMap((e) => {
+      const id = e.placeId || e.location?.placeId;
+      if (!id || saved.some((p) => p.id === id)) return [];
+      const p = known.get(id);
+      const t = p ? hoursTarget(p) : e.location?.query ? hoursTarget({ name: e.name, query: e.location.query }) : undefined;
+      return t ? [{ id, t }] : [];
+    })
+    .slice(0, 30);
+  const targets = [
+    ...onDays,
+    ...saved.flatMap((p) => {
+      const t = hoursTarget(p);
+      return t ? [{ id: p.id, t }] : [];
+    }),
+  ].filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i);
   if (!targets.length) return trip;
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
