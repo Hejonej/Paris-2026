@@ -27,6 +27,7 @@ import { KindPicker } from "../../../../kindPicker";
 import { chapterLabel, guessChapters, placeKey } from "../../../../placeBook";
 import { PlaceHero } from "../../../../placeHero";
 import { photoTarget } from "../../../../placePhotos";
+import { PlaceHoursBlock } from "../../../../placeHoursUI";
 import { PlaceMap } from "../../../../placeMap";
 import { usePlaceBookOverrides } from "../../../../placeBookStore";
 import { PlaceShopping } from "../../../../shoppingUI";
@@ -511,12 +512,15 @@ function Place() {
       {!!savedNote && memo}
       {confirmed && (
         <View style={ps.section}>
+          {/* Hours come first: they decide whether to go. */}
+          <InfoRow icon="time-outline" label="영업시간">
+            <PlaceHoursBlock target={photoTarget(info, confirmed)} name={placeText(info.name)} date={hereDay?.date} />
+            <Pressable accessibilityRole="link" accessibilityLabel={`${placeText(info.name)} 구글 지도에서 보기`} onPress={openMap} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
+              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>구글 지도에서 보기</Text>
+            </Pressable>
+          </InfoRow>
           <InfoRow icon="location-outline" label="주소">
             <Text selectable style={ps.value}>{info.query}</Text>
-          </InfoRow>
-          {/* Opening hours are not looked up by the app, so it points to where they are. */}
-          <InfoRow icon="time-outline" label="운영시간" accessibilityLabel={`${placeText(info.name)} 운영시간, 구글 지도에서 보기`} onPress={openMap}>
-            <Text style={ps.value}>구글 지도에서 보기</Text>
           </InfoRow>
           {kindRow}
           <PlaceMap name={placeText(info.name)} query={info.query} onPress={openMap} />

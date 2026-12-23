@@ -1,5 +1,7 @@
 import { LeftOutList } from "../../../leftOutUI";
-import { explainLeftOut, tighterOptions } from "../../../leftOut";
+import { hoursTarget, withPlanHours } from "../../../placeHoursStore";
+import { HoursSource, StopHours } from "../../../placeHoursUI";
+import { explainLeftOut, markHours, tighterOptions } from "../../../leftOut";
 import type { Tighter } from "../../../leftOut";
 import { recommendedTimes } from "../../../recommended";
 import { Tick } from "../../../tick";
@@ -228,6 +230,12 @@ export default function Plan() {
       setReview(true);
     }
   }, [trip?.planDraft?.id]);
+  const ready = useMemo(() => new Map(trip ? readyPlaces(trip).map((p) => [p.id, p]) : []), [trip]);
+  // Shown from what the plan just looked up; the review itself asks for nothing.
+  const rowHours = (id?: string) => {
+    const p = ready.get(id || "");
+    return p && hoursTarget(p);
+  };
   const leftOut = useMemo(
     () => (review && trip?.planDraft ? explainLeftOut(trip, trip.planDraft, [...selected]) : []),
     [review, trip, selected],
@@ -388,21 +396,24 @@ export default function Plan() {
     setError("");
     controller.current = new AbortController();
     try {
-      const workingTrip = { ...trip!, planning, planDraft: undefined };
-      const routes = await planningRoutes(
-        workingTrip,
-        controller.current.signal,
-      );
+      const bare = { ...trip!, planning, planDraft: undefined };
+      const [routes, workingTrip] = await Promise.all([
+        planningRoutes(bare, controller.current.signal),
+        withPlanHours(bare, controller.current.signal),
+      ]);
       const made = await generatePlan(
-        { ...trip!, planning, planDraft: undefined },
+        workingTrip,
         controller.current.signal,
         fetch,
         routes,
         setProgress,
       );
       setCheckingLegs(true);
-      const proposal = await confirmLegs(workingTrip, made, (facts, legs) =>
-        lookUpLegs(workingTrip, facts, legs, controller.current?.signal),
+      const proposal = markHours(
+        workingTrip,
+        await confirmLegs(workingTrip, made, (facts, legs) =>
+          lookUpLegs(workingTrip, facts, legs, controller.current?.signal),
+        ),
       );
       const saved = store.saveDraft(tripId, proposal);
       if (!saved.ok) setError(saved.message);
@@ -809,6 +820,7 @@ export default function Plan() {
                           {row.edited ? "대화로 바꿈 · " : ""}
                           {row.reason}
                         </Text>
+                        <StopHours target={rowHours(row.placeId)} date={row.date} when={rowWhen(row)} />
                         {!!entryNote(
                           { id: row.id, name: row.name, time: row.time, placeId: row.placeId },
                           trip,
@@ -864,6 +876,7 @@ export default function Plan() {
                 )}
             </View>
           ))}
+        <HoursSource targets={draft.rows.map((r) => rowHours(r.placeId)).filter((t) => !!t)} />
         {!!draft.recommendations?.length && (
           <View style={{ marginVertical: 12 }}>
             <Text style={s.title}>AI가 추천한 새 장소</Text>
@@ -901,7 +914,7 @@ export default function Plan() {
             {notice}
           </Text>
         ))}
-        <P>영업시간·날씨와 여행 날짜의 교통 시간표는 확인이 필요해요.</P>
+        <P>{[draft.issues.find((i) => /^(구글 영업시간에 맞춰|영업시간은 확인하지 못했)/.test(i)), "날씨와 여행 날짜의 교통 시간표는 확인이 필요해요."].filter(Boolean).join(" ")}</P>
         <Action
           title={
             showFailureNotes
@@ -928,7 +941,7 @@ export default function Plan() {
                 <P>{reasonRow.reason}</P>
               </View>
               <P>
-                입력한 여행 조건을 참고한 제안이에요. 영업시간·예약·여행 날짜의
+                입력한 여행 조건을 참고한 제안이에요. 예약·여행 날짜의
                 교통 시간표는 별도 확인이 필요해요.
               </P>
             </>
@@ -2110,7 +2123,7 @@ export default function Plan() {
       </View>
       {step === 2 && !oneScreen && (
         <P>
-          선택한 장소·주소·여행 조건·기존 일정만 AI에 보내요. 영업시간·날씨·실제
+          선택한 장소·주소·영업시간·여행 조건·기존 일정만 AI에 보내요. 날씨·실제
           이동은 별도 확인이 필요해요. 제안을 검토한 뒤 적용합니다.
         </P>
       )}

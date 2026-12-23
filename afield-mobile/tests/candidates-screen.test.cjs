@@ -2051,7 +2051,8 @@ test("AI omissions are filled by the explicit constraint scheduling pass without
   let calls = 0;
   const requests = [];
   const h = harness({ tripId: "paris" }, JSON.stringify(source), {
-    fetcher: async (_, o) => {
+    fetcher: async (url, o) => {
+      if (url.endsWith("/hours")) throw Error("offline"); // the plan goes on without opening hours
       const r = JSON.parse(o.body);
       requests.push(r);
       calls++;
@@ -4211,7 +4212,7 @@ test("못 가게 됐어요 changes the day only after 이대로 바꾸기, shows
   await act(async () => tapLabel(view, "Garden A 못 가게 됐어요, 대안 보기"));
   for (let i = 0; i < 20; i++) await act(async () => new Promise((r) => setTimeout(r, 2)));
   const shown = words(view.tree);
-  for (const text of ["대신 Museum C 가기", "빠짐", "Garden A · 가고 싶은 곳에 남겨 둬요", "추가", "Museum C · 아침", "영업시간은 앱이 확인하지 못해요"])
+  for (const text of ["대신 Museum C 가기", "빠짐", "Garden A · 가고 싶은 곳에 남겨 둬요", "추가", "Museum C · 아침", "지금 여는지 지도에서 한 번 더"])
     assert.ok(shown.includes(text), text);
   assert.deepEqual([...names()], ["Garden A", "Museum B"]);
   await act(async () => tapText(view, "이대로 바꾸기"));
@@ -4243,8 +4244,9 @@ test("place screen: photo or 종류 icon on top, small map once located, 일정�
   assert.equal(count(v, "Image"), 0);
   assert.equal(count(v, "MapView"), 1);
   assert.equal(lookups, 1);
-  // Hours are never made up: the row only points to Google Maps.
-  await act(async () => tapText(v, "운영시간"));
+  // No answer about hours: says so, never made up, and Google Maps is one tap away.
+  assert.ok(words(v.tree).includes("지금은 불러오지 못했어요"));
+  await act(async () => tapText(v, "구글 지도에서 보기"));
   assert.match(h.openedUrls.at(-1), /google.com\/maps\/search/);
   const footer = v.tree.root.findAll((n) => typeof n.type === "function" && n.type.name === "Page")[0].props.footer;
   assert.ok(footer);
@@ -4267,4 +4269,32 @@ test("place screen: photo or 종류 icon on top, small map once located, 일정�
   await act(async () => image.props.onError());
   assert.equal(count(w, "Image"), 0);
   await act(async () => w.tree.unmount());
+});
+
+test("the schedule shows each stop's hours that day and warns when it is closed", async () => {
+  const place = (id, name) => ({ id, name, query: `${name}, Paris`, address: `${name}, Paris`, area: "Paris", category: "관광", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed" });
+  const stop = (id, name, time, more) => ({ id: "e-" + id, name, time, placeId: id, location: { label: name, query: `${name}, Paris`, description: "", placeId: id }, ...more });
+  const trip = {
+    id: "paris", name: "Paris", city: "Paris", start: "2026-11-14", end: "2026-11-14", candidates: [], inspirations: [],
+    importedPlaces: [place("a", "Garden A"), place("b", "Museum B"), place("c", "Done C")],
+    days: [{ date: "2026-11-14", items: [stop("c", "Done C", "09:00", { visitedOn: "2026-11-14" }), stop("a", "Garden A", "10:00"), stop("b", "Museum B", "15:00")] }],
+  };
+  const asked = [];
+  const h = harness({ tripId: "paris", date: "2026-11-14" }, JSON.stringify([trip]), {
+    fetcher: async (url, config) => {
+      if (!String(url).endsWith("/hours")) throw Error("offline");
+      const { places } = JSON.parse(config.body);
+      asked.push(...places.map((p) => p.query));
+      const week = { "Garden A": [[6, 540, 1020]], "Museum B": [[1, 540, 1020]] };
+      return { ok: true, json: async () => ({ hours: places.map((p) => ({ status: "ok", googlePlaceId: "x", name: "", business: "OPERATIONAL", offset: 60, week: week[p.query.split(",")[0]] })) }) };
+    },
+  });
+  const v = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  await act(async () => new Promise((r) => setTimeout(r, 700)));
+  assert.deepEqual(asked, ["Garden A, Garden A, Paris", "Museum B, Museum B, Paris"]);
+  const shown = words(v.tree);
+  assert.ok(shown.includes("영업 09:00–17:00"));
+  assert.ok(shown.includes("이날은 쉬는 날이에요"));
+  assert.ok(shown.includes("영업시간 Google Maps"));
+  await act(async () => v.tree.unmount());
 });

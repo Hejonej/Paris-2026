@@ -10,6 +10,8 @@ import { liveLeg, locatePlaces } from "./liveRoutes";
 import { pickLock } from "./manualEditing";
 import { dayBase, localToday } from "./planner";
 import { placeText } from "./placeText";
+import { StopHours, HoursSource, useHoursList } from "./placeHoursUI";
+import { photoTarget } from "./placePhotos";
 import { entryLocation, placePageUrl } from "./routing";
 import { ui } from "./theme";
 import { whenLabel } from "./timeOfDay";
@@ -106,6 +108,10 @@ function Choices({
     return looking ? all.filter((o) => o.kind !== "swap") : all;
   }, [trip, date, entryId, coords, looking]);
   const option = options.find((o) => o.id === choice) || (looking ? undefined : options[0]);
+  // Stand-ins are confirmed places, so their hours can be shown before one is picked.
+  const hoursOf = (o: CantGoOption) => (o.place ? photoTarget({ ...o.place, address: o.place.query }, true) : undefined);
+  const swapHours = options.map(hoursOf).filter((t) => !!t);
+  useHoursList(swapHours);
   const swaps = options.some((o) => o.kind === "swap");
   const canSpread =
     trip.days.some((d) => d.date > date && d.date > localToday()) && !!entryLocation(lost) && !pickLock(trip, date, lost);
@@ -157,6 +163,7 @@ function Choices({
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={st.optionTitle}>{o.title}</Text>
                   <Text style={st.muted}>{o.detail}</Text>
+                  <StopHours target={hoursOf(o)} date={date} when={whenLabel(trip, date, lost)} />
                 </View>
               </Pressable>
             );
@@ -165,7 +172,8 @@ function Choices({
         {option && <Summary option={option} coords={coords} />}
         {option?.place && (
           <View style={{ marginTop: 10 }}>
-            <Text style={st.body}>영업시간은 앱이 확인하지 못해요. 지금 여는지 지도에서 먼저 봐 주세요.</Text>
+            <HoursSource targets={swapHours} />
+            <Text style={st.body}>가기 전에 지금 여는지 지도에서 한 번 더 봐 주세요.</Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${placeText(option.place.name)} 구글 지도에서 보기`}

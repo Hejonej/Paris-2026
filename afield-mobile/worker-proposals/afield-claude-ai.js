@@ -8,6 +8,7 @@
 //         POST /read-post (one saved post → places, things to buy, tips, in one call),
 //         POST /routes (Google travel times, legs, address search; replaces the Mac dev bridge),
 //         POST /photos (Google place photos for saved places).
+//         POST /hours (Google opening hours, next 7 days and a usual week).
 
 const MAX_IMAGES = 24;
 const MAX_IMAGE_B64 = 1_500_000; // ~1.1MB JPEG; the app sends ~250–400KB per image (2048px long edge)
@@ -651,7 +652,7 @@ async function geography(input, key) {
   return {
     source: "web_local_geographic_grouping",
     groups,
-    warning: "확인된 위치를 기준으로 가까운 장소를 묶고 방문 순서를 구성했어요. 영업시간과 미확인 교통시간은 별도로 확인해야 해요.",
+    warning: "확인된 위치를 기준으로 가까운 장소를 묶고 방문 순서를 구성했어요. 미확인 교통시간은 별도로 확인해야 해요.",
   };
 }
 
@@ -922,7 +923,8 @@ async function googlePlaces(path, key, fields, init = {}) {
   return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
 }
 
-async function placePhoto({ googlePlaceId, query }, width, key) {
+/** The place's details, looked up by id, or by name and address when there is no id or it went out of date. */
+async function findPlace({ googlePlaceId, query }, key, fields) {
   const find = async () => {
     const r = await googlePlaces("places:searchText", key, "places.id", {
       method: "POST",
@@ -931,17 +933,23 @@ async function placePhoto({ googlePlaceId, query }, width, key) {
     if (!r.ok) throw Error("search " + r.status);
     return r.data.places?.[0]?.id;
   };
-  const details = (id) => googlePlaces("places/" + encodeURIComponent(id), key, "id,photos", { method: "GET" });
+  const details = (id) => googlePlaces("places/" + encodeURIComponent(id), key, fields, { method: "GET" });
   let id = googlePlaceId || (await find());
-  if (!id) return { status: "none" };
+  if (!id) return undefined;
   let found = await details(id);
-  // A place id can go out of date; look the place up again by its name and address.
   if (googlePlaceId && query && (found.status === 404 || found.status === 400)) {
     id = await find();
-    if (!id) return { status: "none" };
+    if (!id) return undefined;
     found = await details(id);
   }
   if (!found.ok) throw Error("details " + found.status);
+  return { id, data: found.data };
+}
+
+async function placePhoto(place, width, key) {
+  const found = await findPlace(place, key, "id,photos");
+  if (!found) return { status: "none" };
+  const { id } = found;
   const photo = found.data.photos?.[0];
   if (!photo?.name) return { status: "none", googlePlaceId: id };
   if (++photosServed > PHOTO_LIMIT_PER_ISOLATE) throw Error("photo limit");
@@ -957,16 +965,17 @@ async function placePhoto({ googlePlaceId, query }, width, key) {
   };
 }
 
-async function handlePhotos(request, env) {
+/** Reads { places: [{ query, googlePlaceId? }] } and answers every place on its own; one failure never spoils the rest. */
+async function eachPlace(request, env, one) {
   const key = env.GOOGLE_MAPS_API_KEY;
-  if (!key) return json({ error: "GOOGLE_MAPS_API_KEY missing" }, 503);
+  if (!key) return { error: json({ error: "GOOGLE_MAPS_API_KEY missing" }, 503) };
   let body;
   try {
     const raw = await request.text();
-    if (raw.length > 20000) return json({ error: "too_large" }, 413);
+    if (raw.length > 20000) return { error: json({ error: "too_large" }, 413) };
     body = JSON.parse(raw);
   } catch {
-    return json({ error: "bad_json" }, 400);
+    return { error: json({ error: "bad_json" }, 400) };
   }
   const places = body?.places;
   const text = (v, max) => typeof v === "string" && !!v.trim() && v.length <= max;
@@ -976,17 +985,83 @@ async function handlePhotos(request, env) {
     places.length > PHOTO_BATCH ||
     places.some((p) => !(text(p?.query, 400) || (p?.query === undefined && p?.googlePlaceId)) || (p.googlePlaceId !== undefined && !/^[\w-]{5,300}$/.test(p.googlePlaceId)))
   )
-    return json({ error: "bad_places" }, 400);
-  const width = body.size === "large" ? 1200 : 200;
-  const photos = await Promise.all(
+    return { error: json({ error: "bad_places" }, 400) };
+  const results = await Promise.all(
     places.map((p) =>
-      placePhoto(p, width, key).catch((e) => {
-        console.log("photo failed", String(e?.message || e)); // no place names in the log
+      one(p, key, body).catch((e) => {
+        console.log("place lookup failed", String(e?.message || e)); // no place names in the log
         return { status: "error" };
       }),
     ),
   );
-  return json({ photos });
+  return { results };
+}
+
+async function handlePhotos(request, env) {
+  const { error, results } = await eachPlace(request, env, (p, key, body) => placePhoto(p, body.size === "large" ? 1200 : 200, key));
+  return error || json({ photos: results });
+}
+
+// ---- Google opening hours (POST /hours) ----
+// Finding the place is free; the hours are one Place Details Enterprise call per place (1,000 free a
+// month, then $20 per 1,000). The app counts and stops before the free amount (src/placeHours.ts).
+// currentOpeningHours covers the next 7 days with holiday hours; regularOpeningHours is a usual week.
+const HOURS_LIMIT_PER_ISOLATE = 1000;
+let hoursServed = 0;
+const minuteOf = (p) => (p.hour || 0) * 60 + (p.minute || 0);
+const isoDate = (d) => `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
+const dayNumber = (iso) => Math.round(Date.parse(iso + "T00:00:00Z") / 86400000);
+
+/** [weekday 0-6, open, close] in minutes from that day's midnight; close can pass 1440. */
+function weekHours(hours) {
+  if (!hours?.periods?.length) return undefined;
+  return hours.periods.filter((p) => p.open).map(({ open, close }) => {
+    if (!close) return [open.day, 0, 7 * 1440]; // always open
+    let end = (((close.day - open.day + 7) % 7) * 1440) + minuteOf(close);
+    if (end <= minuteOf(open)) end += 7 * 1440;
+    return [open.day, minuteOf(open), end];
+  });
+}
+
+/** The next 7 days: { from, special: [date], open: [[date, open, close, cut]] }. cut: "start"/"end"/"both" at the window's edge. */
+function datedHours(hours, offsetMinutes, now) {
+  if (!hours || !Array.isArray(hours.periods) || !Number.isFinite(offsetMinutes)) return undefined;
+  if (hours.periods.some((p) => p.open && !p.open.date)) return undefined;
+  const open = hours.periods.filter((p) => p.open).map(({ open: o, close: c }) => {
+    const date = isoDate(o.date);
+    const cutEnd = !c || !!c.truncated;
+    let end = 7 * 1440;
+    if (c?.date) end = (dayNumber(isoDate(c.date)) - dayNumber(date)) * 1440 + minuteOf(c);
+    if (c?.truncated && minuteOf(c) === 1439) end += 1;
+    const cut = o.truncated ? (cutEnd ? "both" : "start") : cutEnd ? "end" : "";
+    return cut ? [date, minuteOf(o), end, cut] : [date, minuteOf(o), end];
+  });
+  return {
+    from: new Date(now + offsetMinutes * 60000).toISOString().slice(0, 10),
+    special: (hours.specialDays || []).filter((d) => d.date).map((d) => isoDate(d.date)),
+    open,
+  };
+}
+
+async function placeHours(place, key) {
+  if (++hoursServed > HOURS_LIMIT_PER_ISOLATE) throw Error("hours limit");
+  const found = await findPlace(place, key, "id,displayName,businessStatus,utcOffsetMinutes,regularOpeningHours,currentOpeningHours");
+  if (!found) return { status: "none" };
+  const { id, data } = found;
+  return {
+    status: "ok",
+    googlePlaceId: id,
+    name: data.displayName?.text || "",
+    business: data.businessStatus || "",
+    offset: data.utcOffsetMinutes,
+    week: weekHours(data.regularOpeningHours),
+    dated: datedHours(data.currentOpeningHours, data.utcOffsetMinutes, Date.now()),
+  };
+}
+
+async function handleHours(request, env) {
+  const { error, results } = await eachPlace(request, env, placeHours);
+  return error || json({ hours: results });
 }
 
 export default {
@@ -997,7 +1072,7 @@ export default {
       return json({
         ok: true,
         service: "Afield Claude AI",
-        routes: ["/extract-places", "/extract-flights", "/extract-products", "/read-post", "/routes", "/photos"],
+        routes: ["/extract-places", "/extract-flights", "/extract-products", "/read-post", "/routes", "/photos", "/hours"],
         maps: !!env.GOOGLE_MAPS_API_KEY,
         ai: !!env.OPENAI_API_KEY,
         model: env.EXTRACT_MODEL || DEFAULT_MODEL,
@@ -1020,6 +1095,7 @@ export default {
     }
     if (url.pathname === "/routes" && request.method === "POST") return handleRoutes(request, env);
     if (url.pathname === "/photos" && request.method === "POST") return handlePhotos(request, env);
+    if (url.pathname === "/hours" && request.method === "POST") return handleHours(request, env);
     return json({ error: "not_found" }, 404);
   },
 };

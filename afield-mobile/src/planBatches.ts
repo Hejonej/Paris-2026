@@ -5,6 +5,7 @@ import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
 import { entryLocation } from "./routing";
 import { byPriority } from "./recommended";
+import { closedOn } from "./openHours";
 
 // Long trips with many places are planned in small pieces instead of asking the user to cut
 // the period or the places. Each piece covers a few consecutive days and the places grouped
@@ -57,7 +58,8 @@ export function planBatches(trip: Trip, routeContext?: RouteContext): PlanBatch[
     const list = byDate.get(g.date);
     if (!list) continue;
     for (const id of g.placeIds)
-      if (ids.has(id) && !assigned.has(id)) {
+      // A place closed that day goes to a day it is open instead (step 2).
+      if (ids.has(id) && !assigned.has(id) && !closedOn(trip, id, g.date)) {
         list.push(id);
         assigned.add(id);
       }
@@ -70,7 +72,9 @@ export function planBatches(trip: Trip, routeContext?: RouteContext): PlanBatch[
   for (const p of rest) {
     const city = cityOfPlace(trip, p.id);
     const match = dates.filter((d) => datesMatchCity(trip, [d], city));
-    const pool = match.length ? match : dates;
+    const inCity = match.length ? match : dates;
+    const open = inCity.filter((d) => !closedOn(trip, p.id, d));
+    const pool = open.length ? open : inCity;
     const best = pool.reduce((a, b) => (byDate.get(b)!.length < byDate.get(a)!.length ? b : a));
     byDate.get(best)!.push(p.id);
   }
