@@ -1,6 +1,6 @@
 // "못 가게 됐어요": what to do when one stop falls through. Every option is worked out here from the
 // saved places and the schedule, and nothing is saved until the traveler confirms it.
-// The app does not know opening hours or closures, so it never claims a reason or that a place is open.
+// Opening hours are shown next to each option by the screen (placeHoursUI); they do not change the options here.
 import type { Day, Entry, ImportedPlace, MoveHistory, Trip } from "./data";
 import { tripPlaces } from "./data";
 import { entryActivity, visitWindow } from "./activities";

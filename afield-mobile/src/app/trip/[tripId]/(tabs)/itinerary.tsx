@@ -41,7 +41,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Page, H, P, Action, s } from "../../../../ui";
-import { dateLabel } from "../../../../data";
+import { dateLabel, tripPlaces } from "../../../../data";
 import type { Day, Entry, MoveHistory, Trip } from "../../../../data";
 import { useTrips } from "../../../../store";
 import { useTripParams } from "../../../../route";
@@ -58,6 +58,8 @@ import {
   travelModes,
 } from "../../../../routing";
 import { ui } from "../../../../theme";
+import { HoursSource, StopHours, useHoursList } from "../../../../placeHoursUI";
+import { photoTarget } from "../../../../placePhotos";
 import { CantGo } from "../../../../cantGoUI";
 import { canFallThrough } from "../../../../cantGo";
 import { useInbox } from "../../../../inboxStore";
@@ -388,6 +390,15 @@ export default function Itinerary() {
     }
   }
   const isToday = day?.date === localToday();
+  // Opening hours only where they still matter: stops ahead, at places with a confirmed address.
+  const savedPlaces = new Map(tripPlaces(trip).map((p) => [p.id, p]));
+  const hoursOf = (e: Entry) => {
+    const p = savedPlaces.get(entryLocation(e)?.placeId || e.placeId || "");
+    if (!p || !trip || !day || !canFallThrough(trip, day.date, e)) return undefined;
+    return photoTarget(p, !("matchStatus" in p) || p.matchStatus === "confirmed");
+  };
+  const dayHours = (day?.items || []).map(hoursOf).filter((t) => !!t);
+  useHoursList(dayHours);
   const nextUp = isToday ? visibleItems.find((e) => !e.visitedOn) : undefined;
   // Clock time only for bookings, flights and check-in/out; otherwise 아침 · 점심 · 오후 · 저녁.
   const nextLocation = nextUp ? entryLocation(nextUp) : undefined;
@@ -1127,6 +1138,7 @@ export default function Itinerary() {
                         </Pressable>
                       );
                     })()}
+                    <StopHours target={hoursOf(item)} date={day.date} when={mealHere || whenLabel(trip, day.date, item)} />
                     {!!item.visitedOn && (
                       <Pressable
                         accessibilityRole="button"
@@ -1504,6 +1516,7 @@ export default function Itinerary() {
             for (let k = tokens.length - 1; k >= 0 && tokens[k].type === "slot"; k--) tail.unshift(tokens[k]);
             return tail.map((t) => t.type === "slot" && renderSlot(t));
           })()}
+          <HoursSource targets={dayHours} />
           {base?.destination &&
             lastStop &&
             base.destination.query.trim().toLowerCase() !==
