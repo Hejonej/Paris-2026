@@ -78,6 +78,7 @@ export default function Itinerary() {
     canUndoManualEdit,
     setVisit,
     applyChatDays,
+    confirmPlace,
   } = useTrips();
   const inbox = useInbox();
   const trip = trips.find((t) => t.id === tripId);
@@ -1602,9 +1603,11 @@ export default function Itinerary() {
             key={`${day.date}-${addOpen}`}
             trip={trip}
             day={day}
-            onSave={(days) => {
+            onSave={(days, confirm) => {
               const r = applyChatDays(trip.id, days, editSnapshot(trip));
               if (!r.ok) return r.message;
+              // After the stop is in: if this turns out to be a place already saved, the stop follows the merge.
+              if (confirm) confirmPlace(trip.id, confirm.placeId, confirm.match);
               setAddOpen(false);
               setError("");
               setEditNotice("일정에 바로 추가했어요.");

@@ -8,9 +8,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Page, H, P, Label, Action, Field, s } from "../../../../ui";
 import { Sheet } from "../../../../sheet";
+import { MoreDays, PlaceVisits } from "../../../../moreDays";
+import { datesText, placeDates } from "../../../../savedSearch";
 import { PlaceSearch } from "../../../../placeSearch";
 import { ActivityBadge } from "../../../../activityUI";
 import { inferActivity } from "../../../../activities";
+import { localToday } from "../../../../planner";
 import { suggestedVisitTime } from "../../../../planning";
 import { navigationUrl, placePageUrl } from "../../../../routing";
 import { postLink, platformLabel, platformOf } from "../../../../capture";
@@ -68,6 +71,7 @@ function Place() {
   const [timeEdited, setTimeEdited] = useState(false);
   const [message, setMessage] = useState("");
   const [addOpen, setAddOpen] = useState(addToDay === "1");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [addressOpen, setAddressOpen] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
@@ -116,6 +120,7 @@ function Place() {
   const isHere = (e: { id: string; placeId?: string; location?: { placeId?: string } }) =>
     (e.placeId || e.location?.placeId) === placeId || `entry:${e.id}` === placeId || (!!entryId && e.id === entryId);
   const scheduled = trip.days.filter((d) => d.items.some(isHere));
+  const placedDays = placeDates(trip, placeId);
   const sources = stop
     ? stopPosts.posts
     : imported
@@ -195,6 +200,21 @@ function Place() {
         params: { tripId, date: selected, addedPlace: placeId },
       });
     }
+  }
+  function addDays(visits: { date: string; time: string }[]) {
+    // Check every day first, so either all of them are added or none.
+    for (const v of visits) {
+      const clash = trip!.days.find((d) => d.date === v.date)?.items.find((e) => e.time === v.time);
+      if (!v.time) return `${datesText([v.date])} 방문 시간을 골라 주세요.`;
+      if (clash) return `${datesText([v.date])} ${v.time}에는 ‘${placeText(clash.name)}’이 있어요. 다른 시간을 골라 주세요.`;
+    }
+    for (const v of visits) {
+      const r = place(tripId, placeId, info!.name, v.date, v.time);
+      if (!r.ok) return r.message;
+    }
+    setMoreOpen(false);
+    setMessage(`${datesText(visits.map((v) => v.date))}에도 추가했어요.`);
+    return "";
   }
   // Search inside the app first: picking a result fills the name and address, no trip out to
   // Google Maps and back with a copied address. Typing an address stays as a fallback.
@@ -294,7 +314,11 @@ function Place() {
     </View>
   );
   // Opened from a day of the schedule: this visit, so the screen leads with what you do there.
-  const hereDay = trip.days.find((d) => d.date === initialDate) || scheduled[0];
+  const hereDay = trip.days.find((d) => d.date === initialDate) ||
+    // On several days: today's visit, else the next one still to come.
+    scheduled.find((d) => d.date === localToday()) ||
+    scheduled.find((d) => d.date > localToday() && d.items.some((e) => isHere(e) && !e.visitedOn)) ||
+    scheduled[0];
   const hereEntry = hereDay?.items.find((e) => e.id === entryId) || hereDay?.items.find(isHere);
   const saveNote = () =>
     stop && hereDay && hereEntry ? setEntryLine(tripId, hereDay.date, hereEntry.id, note) : setPlaceNote(tripId, placeId, note);
@@ -303,7 +327,7 @@ function Place() {
     hereDay && hereEntry
       ? `${dateLabel(hereDay.date)} ${whenLabel(trip, hereDay.date, hereEntry)}`
       : scheduled.length
-        ? `일정 · ${scheduled.map((d) => dateLabel(d.date)).join(", ")}`
+        ? `일정 · ${datesText(scheduled.map((d) => d.date))}`
         : confirmed
           ? "일정에 없음"
           : "주소 확인 필요",
@@ -340,7 +364,6 @@ function Place() {
         router.dismissTo({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date: hereDay.date, cantGo: hereEntry.id } })],
       hereEntry && hereDay && ["swap-horizontal-outline", "다른 장소로 바꾸기", () =>
         router.push({ pathname: "/trip/[tripId]/entry/[entryId]", params: { tripId, date: hereDay.date, entryId: hereEntry.id } })],
-      confirmed && hereEntry && !stop && ["add-circle-outline", "일정에 한 번 더 넣기", openAdd],
       confirmed && !hereEntry && !saved && ["navigate-outline", "길찾기", directions],
       imported && confirmed && ["create-outline", "주소 수정", () => { setMessage(""); setPicked(undefined); setCityPick(""); setAddressOpen(true); }],
       saved && ["remove-circle-outline", "가고 싶은 곳에서 빼기", remove],
@@ -520,6 +543,17 @@ function Place() {
       {!!info.description && !imported && (
         <Text style={{ fontSize: 16, lineHeight: 24, color: ui.ink, marginBottom: 16 }}>{info.description}</Text>
       )}
+      {!stop && !!placedDays.length && (
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>일정</Text>
+          <PlaceVisits
+            trip={trip}
+            placeId={placeId}
+            onOpen={(date) => router.dismissTo({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date } })}
+            onMore={confirmed ? () => { setMessage(""); setMoreOpen(true); } : undefined}
+          />
+        </View>
+      )}
       {!!savedNote && memo}
       {confirmed && (
         <View style={ps.section}>
@@ -642,6 +676,9 @@ function Place() {
         onClose={() => setAddressOpen(false)}
       >
         {editor}
+      </Sheet>
+      <Sheet visible={moreOpen} title="다른 날에도 추가" onClose={() => setMoreOpen(false)}>
+        <MoreDays trip={trip} placeId={placeId} city={city} onAdd={addDays} />
       </Sheet>
       <Sheet
         visible={addOpen && confirmed}
