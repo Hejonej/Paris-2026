@@ -1,11 +1,11 @@
 // Chat-style changes to the trip's actual itinerary (after a proposal was applied, or during the
 // trip): "내일 점심은 브런치 맛집으로", "오늘 남은 일정 느긋하게". Any trip day can change (past days too:
 // the traveler is recording what really happened), and protected stops (visited, must, flights/stays/reservations, journal) are never removed.
-import type { Trip, Day, Entry } from "./data";
+import type { ActivityTag, Trip, Day, Entry } from "./data";
 import { partOfDay } from "./timeOfDay";
 import { minutes, localToday } from "./planner";
 import { tripPlaces } from "./data";
-import { entryActivity, inferActivity } from "./activities";
+import { activityLabels, activityTags, entryActivity, inferActivity } from "./activities";
 import { dayMeals, isMeal, withMeals, type Meal } from "./mealSlots";
 import { lockReason } from "./manualEditing";
 import { typedLine } from "./routing";
@@ -143,12 +143,17 @@ export function buildItineraryChatRequest(
     "DROP|entryId  (remove a stop)",
     "Never move a stop to a different date unless the traveler asked for that stop or that day to change. Text the traveler pasted (a tour description, a blog) is information for the day it is about, not a request to move other days.",
     "MEAL|entryId|아침/점심/저녁/없음  (each day has 아침 · 점심 · 저녁 meal slots; this puts the stop in that slot, or 없음 takes it out. Only one stop per meal; order and times stay. Stops between slots read 오전 · 오후 · 밤 by themselves. Use this whenever the traveler asks which stop is breakfast/lunch/dinner or to move a 저녁 label)",
+    "TAG|entryId|shopping/sightseeing/meal/cafe/other  (what the stop is for, shown on its row as 쇼핑 · 관광 · 식사 · 카페 · 기타. Send it whenever the stop's purpose changes, e.g. a market that is no longer lunch but window shopping → shopping)",
+    "DESC|entryId|<new short Korean line>  (the one-line description under the stop; rewrite it when it no longer fits, e.g. it still says 점심 after the stop left the lunch slot. Never put clock times in it)",
     "SKIP|date|아침/점심/저녁|on/off  (mark a meal as skipped that day, e.g. no breakfast; off opens it again)",
     "FLIGHT|<flight number>-dep or FLIGHT|<flight number>-arr  (put a REGISTERED flight from trip.flights on the itinerary: its departure or arrival step, at its own date and time)",
     "ORDER|YYYY-MM-DD|entryId,entryId,...|startHH:MM|endHH:MM  (put these stops of that day in exactly this order; with start and end, spread them evenly between those times; without, they reuse their current time slots in the new order)",
     "THE TRAVELER IS THE SOURCE OF TRUTH about where they already went: when they tell you the order or times they actually visited, record exactly that (ORDER for the sequence, SET for any time they state; ORDER first, then SET). Never refuse, never 'protect' a visited stop from being re-ordered, and never apply opening hours, rest slots or overlap rules to visited stops. Stops not yet visited that sit between or before visited ones today should move after the last visited stop (or later).",
     "When the traveler names a place, add or move it as asked: ADDNEW with the name and the address they gave (or that you found). When they name only a kind of food or place (e.g. 마라탕, 재즈바), FIRST look through the saved `places` (name, category, memo) and use a matching one with ADD/SWAP; only if none matches, search the web for a well reviewed one near that day's stops and use it; if you cannot find one, still ADDNEW it with that name and an empty address. To move a stop to another day use SET with the new date. Never answer that you cannot do something without saying the concrete reason in REPLY.",
     "When the traveler asks for a kind of place without naming one (커피 맛집, 카페, 디저트, 빵집…), you MUST pick it from the saved `places` (the traveler saved them because they want to go; a saved place a bit farther away beats a new one nearby): the right kind (category, name, memo), OPEN at that date and time (`open` gives Google opening hours: CLOSED means closed that day; public holidays such as 25 Dec and 26 Dec close many places), and close to the neighbouring stops. If `open` is missing for a saved place, assume it is open unless you know it is closed that day. If every saved place of that kind is closed then and the traveler asked only from their saved list, add nothing and say in REPLY which ones are closed and offer an open alternative. Otherwise, only when no saved place of that kind can be open then, search the web for a well reviewed one that is open then. Never suggest a place that is already on that day.",
+    "The traveler sees: each stop's name, its 아침/점심/저녁 slot or the 오전/오후/밤 stretch it is in, its 분류 (쇼핑·관광·식사·카페·기타) and its one-line description. When a request changes what a stop is for, change ALL of these that no longer fit (MEAL + TAG + DESC), so the screen shows the change. Never say something cannot be changed in this chat when one of these commands does it.",
+    "After ORDER, a move or a meal change, check the description of every stop on that day: one that now mentions a meal it no longer is, or a place before/after it that is no longer there (\"X에서 점심을 먹은 뒤\", \"Y 대신\"), gets a DESC that fits the new day (or DESC with a short neutral line).",
+    "REPLY: one or two short, plain sentences saying only what the traveler will now SEE changed on the schedule (e.g. \"퀸 빅토리아 마켓을 점심 칸에서 빼고 쇼핑으로 바꿨어요. 점심은 김렛이에요.\"). No internal words (끼니 슬롯, 명령, 데이터), no clock times, and never claim a change you did not send a command for.",
     "Do EVERYTHING the message asks in one answer: one command per change (e.g. a DROP and two ADDs). To remove a stop, find it in that day's items by name (any spelling or case) and DROP its entryId.",
     "Never add a place that is already in that day's items: move it with SET instead. An ORDER list should contain every stop the traveler named, in their order, and ONLY those: stops the traveler did not mention keep their order and time, even when they come earlier in the day (e.g. hotel check-in before the first named stop). Never re-time or re-order unmentioned stops to make room.",
     "If the earlier conversation shows the app asked when an earlier stop really happened and the traveler now answers, SET that stop to the answered time and send the traveler's previous ORDER again.",
@@ -260,7 +265,7 @@ const timeIn = (text: string) => {
 export function rescueOps(trip: Trip, data: unknown, message = "") {
   const list = (data as { suggestions?: unknown })?.suggestions;
   const ops: { action: string; reason: string }[] = [];
-  const hasCommand = /(SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART|MEAL|SKIP)\s*\|/i;
+  const hasCommand = /(SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART|MEAL|SKIP|TAG|DESC)\s*\|/i;
   const items = trip.days.flatMap((d) => d.items.map((e) => ({ date: d.date, e })));
   const named = (text: string) => {
     const t = squash(text);
@@ -370,6 +375,13 @@ export function applyItineraryChat(
   const questions: string[] = [];
   let seq = 0;
   const touched: { date: string; time: string; id?: string }[] = [];
+  // What a stop is for, as the row shows it: kept in step with meal changes (see the end of the loop).
+  const mealed = new Map<string, Meal>(),
+    unmealed = new Set<string>(),
+    retagged = new Set<string>(),
+    redescribed = new Set<string>();
+  const replaceEntry = (id: string, patch: Partial<Entry>) =>
+    (days = days.map((d) => ({ ...d, items: d.items.map((e) => (e.id === id ? ({ ...e, ...patch } as Entry) : e)) })));
   // Summaries say the part of the day (점심, 저녁…), not a clock time.
   const label = (date: string, time: string) =>
     `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${partOfDay(time)}`;
@@ -486,7 +498,33 @@ export function applyItineraryChat(
         if (meal) next[at.entry.id] = meal;
         return withMeals(d, d.items, next, (d.skipMeals || []).filter((m) => m !== meal));
       });
-      changes.push(meal ? `${at.entry.name}을 ${meal}으로` : `${at.entry.name}을 끼니에서 뺌`);
+      if (meal) mealed.set(at.entry.id, meal);
+      else unmealed.add(at.entry.id);
+      changes.push(meal ? `${at.entry.name}: ${meal} 칸으로` : `${at.entry.name}: 식사 칸에서 뺌`);
+      continue;
+    }
+    if (op === "TAG" || op === "DESC") {
+      const at = locate(f[0] || "");
+      const value = cut(f.slice(1).join("|"), 160).trim();
+      if (!at || !value || (op === "TAG" && !activityTags.includes(value as ActivityTag))) {
+        skipped.push(action);
+        continue;
+      }
+      if (op === "TAG") {
+        if (entryActivity(at.entry, trip) === value) continue;
+        retagged.add(at.entry.id);
+        replaceEntry(at.entry.id, { tag: value as ActivityTag, customTag: undefined });
+        changes.push(`${at.entry.name}: 분류 ${activityLabels[value as ActivityTag]}`);
+      } else {
+        // Only the AI-written line changes; the traveler's own memo (note, or a line typed with +) stays.
+        if (typedLine(at.entry)) {
+          skipped.push(action);
+          continue;
+        }
+        redescribed.add(at.entry.id);
+        replaceEntry(at.entry.id, at.entry.location ? { location: { ...at.entry.location, description: value } } : { note: value });
+        changes.push(`${at.entry.name}: 설명 "${value}"`);
+      }
       continue;
     }
     if (op === "SKIP") {
@@ -525,7 +563,11 @@ export function applyItineraryChat(
       const { visitedOn: _visited, ...entry } = at.entry;
       insert(date, { ...(date === at.date ? at.entry : entry), time, ...(d ? { durationMinutes: d } : {}) });
       touched.push({ date, time, id: at.entry.id });
-      changes.push(`${at.entry.name} ${label(at.date, at.entry.time)} → ${label(date, time)}`);
+      changes.push(
+        label(at.date, at.entry.time) === label(date, time)
+          ? `${at.entry.name}: ${label(date, time)} 안에서 순서·시간 조정`
+          : `${at.entry.name} ${label(at.date, at.entry.time)} → ${label(date, time)}`,
+      );
       continue;
     }
     if (op === "DROP" || op === "SWAP" || op === "SWAPNEW") {
@@ -671,6 +713,31 @@ export function applyItineraryChat(
       continue;
     }
     skipped.push(action);
+  }
+  // A stop that left its meal slot should not still read 식사 with a "점심 …" line, and a stop put in a
+  // meal slot should read 식사 (a café stays a café): the row must show what changed.
+  const MEAL_WORDS = /(아침|점심|저녁|브런치|식사|먹)/;
+  for (const id of unmealed) {
+    const at = locate(id);
+    if (!at) continue;
+    if (!retagged.has(id) && entryActivity(at.entry, trip) === "meal") {
+      const guess = inferActivity(at.entry.name, "");
+      const tag: ActivityTag = /쇼핑|구경|윈도/.test(message) ? "shopping" : guess !== "meal" ? guess : "sightseeing";
+      replaceEntry(id, { tag, customTag: undefined });
+      changes.push(`${at.entry.name}: 분류 ${activityLabels[tag]}`);
+    }
+    const line = at.entry.location?.description || "";
+    if (!redescribed.has(id) && !typedLine(at.entry) && MEAL_WORDS.test(line))
+      replaceEntry(id, { location: { ...at.entry.location!, description: "" } });
+  }
+  for (const [id] of mealed) {
+    const at = locate(id);
+    if (!at || retagged.has(id)) continue;
+    const kind = entryActivity(at.entry, trip);
+    if (kind !== "meal" && kind !== "cafe") {
+      replaceEntry(id, { tag: "meal", customTag: undefined });
+      changes.push(`${at.entry.name}: 분류 식사`);
+    }
   }
   // No REPLY from the AI: its own reasons say what it did better than a stock sentence.
   if (!reply && changes.length) {

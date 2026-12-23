@@ -862,7 +862,7 @@ async function readPostText(env, caption, city, platform, tune) {
 
 // Itinerary chat: the app sends its own rules (request) plus the trip data; the answer can only be
 // pipe commands, because the schema's pattern refuses anything else (no sentences that change nothing).
-const CHAT_OPS = "REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART|MEAL|SKIP|FLIGHT";
+const CHAT_OPS = "REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART|MEAL|SKIP|FLIGHT|TAG|DESC";
 const CHAT_SCHEMA = {
   type: "object",
   additionalProperties: false,
