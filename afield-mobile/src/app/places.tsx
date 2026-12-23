@@ -13,12 +13,15 @@ import { routeValue } from "../route";
 import { dateLabel, tripState } from "../data";
 import type { Trip } from "../data";
 import { cityName, tripCities } from "../segments";
+import { datesText } from "../savedSearch";
 import { PlaceSearch } from "../placeSearch";
 import type { GoogleMatch } from "../matching";
 import { buildBook, chapterLabel, chapterSections, findEntries, guessChapters, kindsInOrder } from "../placeBook";
 import type { BookEntry, ChapterId } from "../placeBook";
 import { usePlaceBookOverrides } from "../placeBookStore";
 import { KindChips, PlaceRowBody } from "../placeRow";
+import { PhotoSource, usePhotoList } from "../placePhotoUI";
+import { photoTarget } from "../placePhotos";
 import { KindPicker } from "../kindPicker";
 import { placeText } from "../placeText";
 
@@ -82,6 +85,7 @@ export default function SavedPlaces() {
   ];
   // Trip names only tell places apart when more than one trip is in the list.
   const manyTrips = new Set(entries.flatMap((e) => e.homes.map((h) => h.tripId))).size > 1;
+  const photoList = usePhotoList((e: BookEntry) => (e.image ? undefined : photoTarget(e, e.confirmed)));
   const opened = entries.find((e) => e.key === openKey);
 
   const openPlace = (e: BookEntry) => {
@@ -101,6 +105,7 @@ export default function SavedPlaces() {
         scrollEventThrottle={16}
         onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 44)}
         data={shown}
+        {...photoList}
         keyExtractor={(e) => e.key}
         ListHeaderComponent={
           <View>
@@ -175,6 +180,7 @@ export default function SavedPlaces() {
               />
             )}
             {kinds.length > 1 && <KindChips kinds={kinds} value={kindOn} onChange={setKind} />}
+            <PhotoSource />
             {!!error && (
               <Text accessibilityRole="alert" style={{ fontSize: 16, color: ui.danger, marginVertical: 8 }}>
                 {error}
@@ -214,6 +220,7 @@ export default function SavedPlaces() {
                 name={placeText(e.name)}
                 note={e.note}
                 image={e.image}
+                photo={photoTarget(e, e.confirmed)}
                 // While one 종류 is picked, its icon leads; the words still list all of them.
                 kind={kindOn || order[0]}
                 meta={[
@@ -222,7 +229,7 @@ export default function SavedPlaces() {
                   manyTrips && scope === "all" ? [...new Set(e.homes.map((h) => h.tripName))].join(", ") : "",
                   e.library && !e.homes.length ? "내 보관함" : "",
                 ]}
-                status={dates.length ? `일정 ${dates.map((d) => dateLabel(d)).join(", ")}` : e.confirmed ? undefined : "주소 확인 필요"}
+                status={dates.length ? `일정 ${datesText(dates)}` : e.confirmed ? undefined : "주소 확인 필요"}
                 tone={dates.length ? "scheduled" : e.confirmed ? "plain" : "unconfirmed"}
               />
             </Pressable>

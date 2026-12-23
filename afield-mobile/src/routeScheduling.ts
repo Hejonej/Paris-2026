@@ -11,6 +11,7 @@ import {
   PACE_VISITS,
 } from "./planner";
 import { entryLocation } from "./routing";
+import { hoursOf, shutAt } from "./openHours";
 import { byPriority } from "./recommended";
 import { inferActivity } from "./activities";
 import { bestRoute, assessRoute } from "./routeFacts";
@@ -127,6 +128,7 @@ export function fillRouteSlots(
               (_, i) => Math.ceil(base.start / 5) * 5 + i * 5,
             );
       for (const t of times) {
+        if (shutAt(trip, p.id, base.date, t)) continue;
         if (++attempts > 120000) return rows;
         const row: PlanRow = {
           id: `route-slot-${p.id}`,
@@ -139,7 +141,8 @@ export function fillRouteSlots(
           placeId: p.id,
           tag,
           reason:
-            "Google 이동 시간과 숙소·고정 일정·식사 사이의 빈 시간을 계산해 방문 시각을 정했어요. 영업시간은 확인해 주세요.",
+            "Google 이동 시간과 숙소·고정 일정·식사 사이의 빈 시간을 계산해 방문 시각을 정했어요." +
+            (hoursOf(trip, p.id) ? "" : " 영업시간은 확인해 주세요."),
         };
         const trial = [...rows, row];
         const checked = validateRows(trip, c, trial, facts);

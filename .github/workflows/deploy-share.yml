@@ -1,0 +1,37 @@
+# Deploys the view-only trip link Worker (afield-share) with its own KV storage.
+# Separate from deploy-worker.yml: the AI Worker (afield-claude-ai) is never touched here.
+# Uses the same repository secret: CLOUDFLARE_API_TOKEN.
+# Runs when a commit message on a claude/* branch contains [deploy-share], or by hand.
+name: Deploy afield-share Worker
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+concurrency:
+  group: deploy-share
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-share]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret is missing. Add it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          mkdir -p /tmp/share
+          cp afield-mobile/worker-proposals/afield-share.js /tmp/share/index.js
+          # No KV id: wrangler creates the namespace the first time and keeps using it afterwards.
+          printf 'name = "afield-share"\nmain = "index.js"\ncompatibility_date = "2026-12-06"\nworkers_dev = true\n\n[[kv_namespaces]]\nbinding = "SHARES"\n' > /tmp/share/wrangler.toml
+          cd /tmp/share
+          npx --yes wrangler@4 deploy
+      - name: Make, open, change and remove a made-up trip
+        run: node afield-mobile/scripts/check-share.mjs https://afield-share.luckyjungheywon.workers.dev

@@ -10,7 +10,7 @@ import { placeCity } from "./tripCity";
 import { setVisit } from "./visits";
 import { applyManualEdit, applyChatDays, editSnapshot } from "./manualEditing";
 import type { EditOptions } from "./manualEditing";
-import type { Day, Entry } from "./data";
+import type { Day, Entry, MoveHistory } from "./data";
 import { saveJournal, deleteJournal, validJournalEntry } from "./journal";
 import {
   savePlanning,
@@ -47,7 +47,7 @@ import { markNotDuplicate, markRevisit, mergePlaces, samePlace } from "./duplica
 import { mergePostCandidates, undoPostMerge, removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
 import { markPostReviewed } from "./inspirationProgress";
 import type { TripSegment } from "./data";
-import { bindEntryLocation, setLegMode } from "./routing";
+import { setEntryLine, bindEntryLocation, setLegMode } from "./routing";
 import type { EntryLocation, TravelMode } from "./data";
 import { editTrip, TripDetails } from "./tripEditing";
 import React, {
@@ -74,7 +74,7 @@ type Store = {
     options?: EditOptions,
   ) => Result;
   undoManualEdit: (tripId: string) => Result;
-  applyChatDays: (tripId: string, days: Day[], snapshot: string, returned?: Entry[]) => Result;
+  applyChatDays: (tripId: string, days: Day[], snapshot: string, returned?: Entry[], moved?: MoveHistory) => Result;
   canUndoManualEdit: (tripId: string) => boolean;
   saveJournal: (
     tripId: string,
@@ -190,6 +190,7 @@ type Store = {
     tag: ActivityTag,
     customTag?: string,
   ) => Result;
+  setEntryLine: (tripId: string, date: string, entryId: string, line: string) => Result;
   bindLocation: (
     tripId: string,
     date: string,
@@ -451,9 +452,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }
       return { ok: result.ok, message: result.message };
     },
-    applyChatDays: (id, days, snapshot, returned) => {
+    applyChatDays: (id, days, snapshot, returned, moved) => {
       const before = current.current.find((t) => t.id === id);
-      const result = applyChatDays(current.current, id, days, snapshot, returned);
+      const result = applyChatDays(current.current, id, days, snapshot, returned, moved);
       if (result.ok && before) {
         editUndo.current[id] = {
           before: before.days,
@@ -798,6 +799,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         tag,
         customTag,
       );
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    setEntryLine: (id, date, entryId, line) => {
+      const result = setEntryLine(current.current, id, date, entryId, line);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
     },

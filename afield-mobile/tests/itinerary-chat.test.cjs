@@ -170,7 +170,7 @@ test("named places are added even without an address, and quick add works", () =
 });
 test("a prose-only answer says nothing changed", () => {
   const r = chat.applyItineraryChat(trip(), { suggestions: [{ type: "WARNING", action: "변경하지 못함" }] }, "2027-02-01");
-  assert.ok(r.reply.includes("아무것도 바뀌지 않았어요"));
+  assert.ok(r.reply.startsWith("일정은 바뀌지 않았어요"));
 });
 
 test("stops the traveler did not mention keep their order and time", () => {
@@ -337,7 +337,8 @@ test("MEAL/PART put a stop in a meal slot and SKIP closes one; a claimed change 
   assert.equal(r.days[0].items.map((e) => e.id + e.time).join(), before);
   const fake = chat.applyItineraryChat(t, { suggestions: [{ action: "REPLY|저녁 식사를 Palazzo Salato로 표시했어요." }] }, "2027-02-02");
   assert.equal(fake.changes.length, 0);
-  assert.match(fake.reply, /반영되지 않았어요/);
+  assert.match(fake.reply, /^일정은 바뀌지 않았어요/);
+  assert.ok(!fake.reply.includes("표시했어요"));
 });
 
 test("a stop moves to another day only when the traveler named that day or the stop", () => {
@@ -371,4 +372,84 @@ test("a stop added with + keeps its one-line description, with or without an add
   const e = bound.trips[0].days[1].items.at(-1);
   assert.equal(e.note, undefined);
   assert.equal(e.location.description, "물");
+});
+
+test("chat uses the strict /chat route and falls back to the old route", async () => {
+  const urls = [];
+  const fetcher = async (u) => {
+    urls.push(u);
+    if (u.endsWith("/chat")) return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, json: async () => ({ suggestions: [{ action: "DROP|park" }, { action: "REPLY|뺐어요 ([site](https://x.y))" }] }) };
+  };
+  const r = await chat.askItineraryChat(trip(), "하이드파크 빼줘", [], "2027-02-02", undefined, fetcher);
+  assert.ok(urls[0].endsWith("/chat") && urls[1].endsWith("/plan"));
+  assert.ok(!r.days[1].items.some((e) => e.id === "park"));
+  assert.ok(r.reply.startsWith("뺐어요") && !r.reply.includes("https"));
+});
+
+test("taking a stop out of a meal slot changes how its row reads, the traveler's memo stays", () => {
+  const t = trip();
+  t.days[1].items = [
+    { id: "qvm", time: "10:00", name: "Queen Victoria Market", tag: "meal", location: { label: "q", query: "Queen St", description: "점심: 마켓 델리" } },
+    { id: "gim", time: "12:30", name: "Gimlet", tag: "sightseeing", note: "내가 쓴 메모", location: { label: "g", query: "Russell St", description: "비스트로" } },
+  ];
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "MEAL|qvm|없음" }, { action: "MEAL|gim|점심" }, { action: "DESC|gim|AI 설명" }, { action: "REPLY|바꿨어요" }] }, "2027-02-01", 1, "마켓은 끼니 말고 윈도우쇼핑");
+  const [q, g] = ["qvm", "gim"].map((id) => r.days[1].items.find((e) => e.id === id));
+  assert.equal(q.tag, "shopping");
+  assert.equal(q.location.description, "");
+  assert.equal(g.tag, "meal");
+  assert.equal(g.note, "내가 쓴 메모", "typed memo kept");
+  assert.equal(g.location.description, "비스트로", "no AI rewrite over a typed memo");
+  assert.ok(r.changes.some((c) => c.includes("분류 쇼핑")));
+});
+
+test("TAG and DESC commands rewrite the row", () => {
+  const t = trip();
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "TAG|park|shopping" }, { action: "DESC|park|공원 옆 마켓 구경" }] }, "2027-02-01", 1, "");
+  const p = r.days[1].items.find((e) => e.id === "park");
+  assert.equal(p.tag, "shopping");
+  assert.equal(p.location.description, "공원 옆 마켓 구경");
+});
+
+test("a stop named without accents moves to the day asked; a day it is closed is refused and the reply says so first", () => {
+  const hoursMod = load("src/openHours.ts");
+  const base = trip();
+  base.days[0].items[0] = { id: "kohi", time: "12:00", name: "Kōhī no Deshi", tag: "cafe", location: { label: "Kōhī no Deshi", query: "1 Bourke St, Melbourne", description: "", placeId: "kohi-p" } };
+  assert.equal(chat.movedOnPurpose("kohi no deshi는 동선이 안 맞는 듯한데 다른 날 갈 수 있어?", "2027-02-01", "Kōhī no Deshi"), true);
+  const move = { suggestions: [{ action: "SET|kohi|2027-02-02|10:00|45" }, { action: "REPLY|2일 오전으로 옮겼어요." }] };
+  const ok = chat.applyItineraryChat(base, move, "kohi no deshi 다른 날 갈 수 있어?");
+  assert.ok(ok.days[1].items.some((e) => e.id === "kohi") && !ok.days[0].items.some((e) => e.id === "kohi"));
+  assert.ok(ok.changes.some((c) => c.includes("Kōhī no Deshi") && c.includes("2/2")));
+  // Open Mondays only: 2027-02-02 is a Tuesday.
+  const shut = hoursMod.withHours(base, { "kohi-p": { name: "", business: "OPERATIONAL", offset: 660, week: [[1, 480, 1020]] } });
+  const no = chat.applyItineraryChat(shut, move, "kohi no deshi 다른 날 갈 수 있어?");
+  assert.equal(no.changes.length, 0);
+  assert.ok(no.days[0].items.some((e) => e.id === "kohi"));
+  assert.ok(no.reply.startsWith("일정은 바뀌지 않았어요") && no.reply.includes("문을 닫아서"), no.reply);
+  assert.ok(!no.reply.includes("옮겼어요"));
+  // The next turn tells the AI what really changed.
+  const body = JSON.stringify(chat.buildItineraryChatRequest(shut, "왜 안 옮겨졌어?", [{ role: "user", text: "옮겨줘" }, { role: "assistant", text: "옮겼어요", changes: [] }], "2027-02-01", "2027-02-01"));
+  assert.ok(body.includes("reallyChanged") && body.includes("nothing"));
+  assert.ok(body.includes("CLOSED"));
+});
+
+test("the change list says what took whose place and where a stop went; a later command about a swapped stop reaches its replacement", () => {
+  const t = trip();
+  const day = t.days[0];
+  day.items = [
+    { id: "a", time: "09:00", name: "Alpha Cafe", tag: "cafe", location: { label: "a", query: "1 A St", description: "" } },
+    { id: "b", time: "10:00", name: "Bravo Museum", tag: "sightseeing", location: { label: "b", query: "2 B St", description: "" } },
+    { id: "c", time: "11:00", name: "Charlie Park", tag: "sightseeing", location: { label: "c", query: "3 C St", description: "" } },
+    { id: "d", time: "12:00", name: "Delta Diner", tag: "meal", location: { label: "d", query: "4 D St", description: "" } },
+  ];
+  const r = chat.applyItineraryChat(t, { suggestions: [
+    { action: `SET|a|${day.date}|11:30|30` },
+    { action: "SWAPNEW|d|Echo Noodles|5 E St, Sydney" },
+    { action: "DESC|d|가볍게 국수" },
+  ] }, "alpha cafe는 charlie 다음으로, 점심은 delta 말고 국수");
+  assert.ok(r.changes.includes("Alpha Cafe: Charlie Park 다음으로"), JSON.stringify(r.changes));
+  assert.ok(r.changes.some((c) => c.startsWith("Delta Diner → Echo Noodles")));
+  assert.ok(!r.changes.some((c) => c.startsWith("Bravo Museum") || c.startsWith("Charlie Park")));
+  assert.equal(r.skipped.length, 0);
+  assert.equal(r.days[0].items.find((e) => e.name === "Echo Noodles").location.description, "가볍게 국수");
 });

@@ -1,6 +1,7 @@
 // Why saved places did not make it into a plan. Every reason is worked out here from the finished
 // plan (its free time, bookings and looked-up travel times), never taken from what the AI says.
-// Opening hours are not known to the app, so they are never given as a reason.
+// Opening hours are at hand only while a plan is made (they are not saved), so a place left out because
+// of them is marked then (markHours) and the mark is read back here.
 import type { Trip } from "./data";
 import {
   DAY_VISIT_CAP,
@@ -23,6 +24,8 @@ import { byPriority } from "./recommended";
 import { entryLocation } from "./routing";
 import { formatMinutes } from "./duration";
 import { reservedMinutes } from "./visitTiming";
+import { hasHours, hoursOf, shutAt } from "./openHours";
+import { hoursOn } from "./placeHours";
 
 export const LEFT_CODES = [
   "time",
@@ -32,6 +35,7 @@ export const LEFT_CODES = [
   "meal",
   "window",
   "city",
+  "hours",
   "pace",
   "open",
   "removed",
@@ -50,6 +54,7 @@ export const LEFT_TEXT: Record<LeftCode, { label: string; short: string }> = {
   meal: { label: "식사 자리가 다 찼어요", short: "식사 자리 없음" },
   window: { label: "어울리는 시간대가 찼어요", short: "시간대 다 참" },
   city: { label: "그 도시에 있는 날이 없어요", short: "머무는 날 없음" },
+  hours: { label: "쉬는 날이거나 문 여는 시간과 안 맞아요", short: "휴무·영업시간" },
   pace: { label: "여행 속도만큼 다 찼어요", short: "하루 곳 수 다 참" },
   open: { label: "빈 시간은 있지만 넣지 않았어요", short: "AI가 안 고름" },
   removed: { label: "직접 뺐어요", short: "직접 뺌" },
@@ -133,6 +138,11 @@ export function explainLeftOut(
     if (!mine.length)
       return say("city", city ? `이번 기간에 ${cityName(city)}에 머무는 날이 없어요.` : "이번 기간에 앞으로 남은 날이 없어요.");
     const where = city ? `${cityName(city)} ${mine.length}일` : `${mine.length}일`;
+    const known = hoursOf(trip, id);
+    if (known?.business === "CLOSED_PERMANENTLY") return say("hours", "구글 지도에 폐업한 곳으로 나와요.");
+    if (known && mine.every((d) => hoursOn(known, d.date).kind === "closed"))
+      return say("hours", `${where} 모두 쉬는 날이에요.`);
+    let shut = false; // it would fit, were it open
     const tag = inferActivity(name, category);
     const window = visitWindow(name, category);
     let slots = 0; // times that suit the place at all
@@ -179,6 +189,10 @@ export function explainLeftOut(
           }
           if (!ok) continue;
         }
+        if (shutAt(trip, id, d.date, t)) {
+          shut = true;
+          continue;
+        }
         if (d.visits >= PACE_VISITS[c.pace]) spare ??= { date: d.date, t, visits: d.visits };
         else free ??= { date: d.date, t };
       }
@@ -196,6 +210,7 @@ export function explainLeftOut(
         "pace",
         `${md(spare.date)}에 틈은 있지만 그날 ${spare.visits}곳이 이미 있어요. 지금 여행 속도는 하루 ${PACE_VISITS[c.pace]}곳이에요.`,
       );
+    if (shut) return say("hours", "빈 시간은 있지만 그때는 문을 열지 않아요.");
     if (short)
       // A short hop that does not fit means the day is packed; a long one means the place is out of the way.
       return say(
@@ -223,12 +238,20 @@ export function explainLeftOut(
   const places = new Map(readyPlaces(trip).map((p) => [p.id, p]));
   return [
     ...draft.unplaced.map((u) => {
+      if (u.hours && !hasHours(trip)) return { id: u.id, code: "hours" as const, reason: u.hours };
       if (u.reason.startsWith("대화에서")) return { id: u.id, code: "removed" as const, reason: u.reason };
       const p = places.get(u.id);
       return why(u.id, p?.name || u.name, p?.category || "", p?.query || "");
     }),
     ...unticked.map((r: PlanRow) => ({ id: r.placeId!, code: "removed" as const, reason: "제안에서 체크를 풀어 뺐어요." })),
   ].sort((a, b) => byPriority(trip)(a.id, b.id));
+}
+
+/** Keeps on the draft which places are out because of their opening hours, while those are at hand. */
+export function markHours(trip: Trip, draft: PlanDraft): PlanDraft {
+  if (!hasHours(trip) || !draft.unplaced.length) return draft;
+  const why = new Map(explainLeftOut(trip, draft).filter((i) => i.code === "hours").map((i) => [i.id, i.reason]));
+  return { ...draft, unplaced: draft.unplaced.map((u) => (why.has(u.id) ? { ...u, hours: why.get(u.id) } : u)) };
 }
 
 export function groupLeftOut(items: LeftOut[]) {

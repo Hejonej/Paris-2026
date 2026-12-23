@@ -160,6 +160,36 @@ export function bindEntryLocation(
     ),
   };
 }
+/** The traveler's own line on a stop that is not a saved place. */
+export function setEntryLine(trips: Trip[], tripId: string, date: string, entryId: string, line: string) {
+  const text = line.trim();
+  const day = trips.find((t) => t.id === tripId && !t.deletedAt)?.days.find((d) => d.date === date);
+  if (!day?.items.some((e) => e.id === entryId)) return { trips, ok: false, message: "일정을 찾을 수 없어요. 일정 화면에서 다시 열어 주세요." };
+  if (text.length > 500) return { trips, ok: false, message: "메모는 500자까지 적을 수 있어요." };
+  return {
+    ok: true,
+    message: text ? "메모를 저장했어요." : "메모를 지웠어요.",
+    trips: trips.map((t) =>
+      t.id !== tripId
+        ? t
+        : {
+            ...t,
+            days: t.days.map((d) =>
+              d.date !== date
+                ? d
+                : {
+                    ...d,
+                    items: d.items.map((e) =>
+                      e.id !== entryId
+                        ? e
+                        : { ...e, note: text || undefined, ...(e.location ? { location: { ...e.location, description: "" } } : {}) },
+                    ),
+                  },
+            ),
+          },
+    ),
+  };
+}
 export function setLegMode(
   trips: Trip[],
   tripId: string,

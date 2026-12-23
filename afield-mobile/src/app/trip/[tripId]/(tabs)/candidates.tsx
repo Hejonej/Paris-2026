@@ -16,8 +16,11 @@ import { CHAPTERS, chapterLabel, guessChapters, kindsInOrder, placeKey } from ".
 import type { ChapterId } from "../../../../placeBook";
 import { usePlaceBookOverrides } from "../../../../placeBookStore";
 import { PlaceRowBody } from "../../../../placeRow";
+import { PhotoSource, usePhotoList } from "../../../../placePhotoUI";
+import { photoTarget } from "../../../../placePhotos";
 import { TaskRow } from "../../../../taskRow";
 import { placeText } from "../../../../placeText";
+import { datesText, placeWords, searchScore } from "../../../../savedSearch";
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Text, Pressable, View, FlatList, ScrollView, Share } from "react-native";
@@ -123,6 +126,8 @@ export default function Candidates() {
     | { kind: "place"; id: string; place: (typeof list)[number] }
     | { kind: "post"; id: string; post: (typeof posts)[number] };
   const q = query.trim().toLocaleLowerCase();
+  // Korean and English spellings both count (royal ↔ 로열); 1 for every place when nothing is typed.
+  const found = (p: (typeof list)[number]) => (q ? searchScore(q, p.name, placeWords(p, cityOf(p))) : 1);
   const rows: Row[] =
     tab === "posts"
       ? (filter === "pending" ? reviewProgress(trip).left : filter === "done" ? posts.filter((p) => postState(trip, p.id) !== "new") : posts)
@@ -135,9 +140,7 @@ export default function Candidates() {
       : list
           .filter(
             (p) =>
-              `${placeText(p.name)} ${p.query} ${"note" in p ? p.note || "" : ""} ${"address" in p ? p.address || "" : ""}`
-                .toLocaleLowerCase()
-                .includes(q) &&
+              found(p) > 0 &&
               (cityFilter === "all" || cityOf(p) === cityFilter) &&
               (kind === "all" || kindsOf(p).includes(kind as ChapterId)) &&
               (placeFilter === "all" ||
@@ -147,8 +150,11 @@ export default function Candidates() {
                     ? scheduled(p.id).length > 0
                     : confirmed(p) && !scheduled(p.id).length)),
           )
+          .sort((a, b) => found(b) - found(a))
           .map((place) => ({ kind: "place", id: place.id, place }));
   // The places on screen (this city, search and filters) as text to paste elsewhere.
+  const photoOf = (p: (typeof list)[number]) => (p.image ? undefined : photoTarget(p, confirmed(p)));
+  const photoList = usePhotoList((r: Row) => (r.kind === "place" ? photoOf(r.place) : undefined));
   const shownPlaces = rows.flatMap((r) => (r.kind === "place" ? [r.place] : []));
   function exportText() {
     const where = cityFilter === "all" ? trip?.name || "" : cityFilter ? cityName(cityFilter) : "도시 미정";
@@ -223,6 +229,7 @@ export default function Candidates() {
       style={{ backgroundColor: ui.bg, flex: 1 }}
       contentContainerStyle={{ padding: 20, paddingBottom: 80 }}
       data={rows}
+      {...photoList}
       keyExtractor={(r) => r.kind + r.id}
       ListHeaderComponent={
         tab === "posts" ? (
@@ -504,6 +511,7 @@ export default function Candidates() {
               ))}
             </View>
           )}
+          {shownPlaces.length > 0 && <PhotoSource />}
           {!trip ? (
             <P>여행 정보를 불러올 수 없어요.</P>
           ) : (
@@ -651,6 +659,7 @@ export default function Candidates() {
               name={placeText(r.place.name)}
               note={"note" in r.place ? r.place.note : undefined}
               image={r.place.image}
+              photo={photoOf(r.place)}
               kind={kindsOf(r.place)[0]}
               times={recommendedTimes(trip, r.place.id)}
               meta={[
@@ -661,7 +670,7 @@ export default function Candidates() {
                 !confirmed(r.place)
                   ? "주소 확인 필요"
                   : scheduled(r.place.id).length
-                    ? `일정에 있음 · ${scheduled(r.place.id).map((d) => dateLabel(d.date)).join(", ")}`
+                    ? `일정에 있음 · ${datesText(scheduled(r.place.id).map((d) => d.date))}`
                     : leftWhy.has(r.place.id)
                       ? `빠짐 · ${LEFT_TEXT[leftWhy.get(r.place.id)!.code].short}`
                       : "일정에 없음"

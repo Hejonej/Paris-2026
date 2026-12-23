@@ -1,3 +1,4 @@
+import { searchScore } from "./savedSearch";
 import type { Trip, Place, ImportedPlace } from "./data";
 import { tripPlaces } from "./data";
 import type { InboxState, LibraryPlace } from "./inbox";
@@ -215,9 +216,7 @@ export function buildBook(trips: Trip[], inbox: InboxState, overrides: BookOverr
 
 /** Every matching place once, however many 종류 it belongs to. */
 export function findEntries(entries: BookEntry[], query = "") {
-  const q = query.trim().toLocaleLowerCase();
-  const hit = (e: BookEntry) =>
-    !q || `${e.name} ${e.note} ${e.area} ${e.address || ""}`.toLocaleLowerCase().includes(q);
+  const hit = (e: BookEntry) => searchScore(query, e.name, `${e.note} ${e.area} ${e.address || ""}`) > 0;
   // Not yet in the schedule first: those are the ones to add.
   const rank = (e: BookEntry) => (e.homes.some((h) => h.scheduled.length) ? 1 : 0);
   return entries.filter(hit).sort((a, b) => rank(a) - rank(b));

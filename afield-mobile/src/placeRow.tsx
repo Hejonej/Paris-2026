@@ -5,10 +5,13 @@ import { imageSource } from "./images";
 import { chapterLabel } from "./placeBook";
 import type { ChapterId } from "./placeBook";
 import { ui } from "./theme";
+import { usePlacePhoto } from "./placePhotoUI";
+import type { PhotoTarget } from "./placePhotos";
 
 // One saved place, looking the same in 가고 싶은 곳 and 저장한 곳:
 // picture or 종류 icon · name · memo (one line) · 종류 · city · schedule.
-const KIND_ICON: Record<ChapterId, React.ComponentProps<typeof Ionicons>["name"]> = {
+export const KIND_ICON: Record<ChapterId, React.ComponentProps<typeof Ionicons>["name"]> = {
+// picture (Google photo once it arrives) or 종류 icon · name · memo (one line) · 종류 · city · schedule.
   meal: "restaurant-outline",
   bakery: "ice-cream-outline",
   cafe: "cafe-outline",
@@ -23,6 +26,7 @@ export function PlaceRowBody({
   name,
   note,
   image,
+  photo,
   kind = "etc",
   times = 0,
   meta,
@@ -32,6 +36,8 @@ export function PlaceRowBody({
   name: string;
   note?: string;
   image?: string;
+  /** Google photo to show over the icon. The list asks for it only while the row is on screen. */
+  photo?: PhotoTarget;
   kind?: ChapterId;
   /** How many saved posts recommend it. */
   times?: number;
@@ -39,6 +45,7 @@ export function PlaceRowBody({
   status?: string;
   tone?: "plain" | "scheduled" | "unconfirmed";
 }) {
+  const google = usePlacePhoto(image ? undefined : photo);
   const about = meta.filter(Boolean).join(" · ");
   return (
     <>
@@ -56,6 +63,14 @@ export function PlaceRowBody({
           }}
         >
           <Ionicons name={KIND_ICON[kind]} size={24} color={tone === "unconfirmed" ? "#B54708" : ui.ink} />
+          {!!google && (
+            <Image
+              key={google.uri}
+              source={{ uri: google.uri }}
+              onError={google.failed}
+              style={{ position: "absolute", width: 52, height: 52, borderRadius: 12 }}
+            />
+          )}
         </View>
       )}
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -67,28 +82,22 @@ export function PlaceRowBody({
             {note}
           </Text>
         )}
-        <View style={{ flexDirection: "row", marginTop: 4 }}>
+        {/* One running line, so several scheduled days wrap instead of squeezing the 종류 out. */}
+        <Text numberOfLines={3} style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 4 }}>
           {!!times && (
-            <Text
-              accessibilityLabel={`저장한 게시물 ${times}개가 추천`}
-              style={{ fontSize: 16, lineHeight: 22, fontWeight: "700", color: ui.ink }}
-            >
+            <Text accessibilityLabel={`저장한 게시물 ${times}개가 추천`} style={{ fontWeight: "700", color: ui.ink }}>
               {`추천 ${times}번${about || status ? " · " : ""}`}
             </Text>
           )}
           {!!about && (
-            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 22, color: ui.muted }}>
+            <Text>
               {about}
               {status ? " · " : ""}
             </Text>
           )}
           {!!status && (
             <Text
-              numberOfLines={1}
               style={{
-                flexShrink: 1,
-                fontSize: 16,
-                lineHeight: 22,
                 color: tone === "unconfirmed" ? "#B54708" : tone === "scheduled" ? ui.ink : ui.muted,
                 fontWeight: tone === "plain" ? "400" : "600",
               }}
@@ -96,7 +105,7 @@ export function PlaceRowBody({
               {status}
             </Text>
           )}
-        </View>
+        </Text>
       </View>
       <Text style={{ alignSelf: "center", color: ui.muted, fontSize: 22 }}>›</Text>
     </>

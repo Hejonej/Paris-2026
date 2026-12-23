@@ -157,7 +157,7 @@ export function onlyProse(data: unknown) {
 export function suggestionsOf(data: unknown): { action: string; reason: string }[] {
   const list = (data as { suggestions?: unknown })?.suggestions;
   if (!Array.isArray(list)) throw Error("AI 응답을 이해하지 못했어요. 다시 말해 주세요.");
-  const ops = /(REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART|MEAL|SKIP)\s*\|/i;
+  const ops = /(REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART|MEAL|SKIP|TAG|DESC)\s*\|/i;
   return list.slice(0, 40).flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const s = item as Record<string, unknown>;
@@ -402,23 +402,51 @@ export function applyChatEdits(
 }
 
 export function finalReply(reply: string, notes: string[], changes: string[], skipped: string[]) {
-  let text = reply || notes.slice(0, 2).join(" ");
-  if (!text)
-    text = changes.length
-      ? "요청하신 대로 바꿔 봤어요."
-      : "바꿀 부분을 찾지 못했어요. 날짜와 원하는 걸 조금 더 알려 주세요.";
-  if (!changes.length && skipped.length)
-    text += ` (AI가 낸 수정 ${skipped.length}개는 일정에 맞지 않아 적용하지 못했어요. 다르게 말해 주시면 다시 해 볼게요.)`;
-  // The AI says it changed something but sent no command that did: say so, don't claim it.
-  else if (!changes.length && reply && /(했어요|했습니다|바꿨|옮겼|넣었|뺐|표시했|정했|두었|뒀어요|추가했|수정했)/.test(reply))
-    text = `말씀하신 내용이 일정에 반영되지 않았어요. 아무것도 바뀌지 않았어요. (AI 답: ${reply.slice(0, 120)})`;
-  else if (!changes.length && !reply)
-    text += " (AI가 일정을 바꾸는 명령을 보내지 않아 아무것도 바뀌지 않았어요. 장소 이름이나 주소를 함께 말해 주시거나, 일정 탭 아래 + 버튼으로 바로 넣을 수 있어요.)";
-  return text;
+  const why = notes.slice(0, 2).join(" ");
+  const explains = (t: string) => /(않았|않아|못\s?했|못\s?해|없어|없습니다|휴무|닫|그대로)/.test(t);
+  const claims = (t: string) =>
+    /(했어요|했습니다|바꿨|옮겼|넣었|뺐|표시했|정했|두었|뒀어요|추가했|수정했|바뀌었|반영|되어 있|돼 있)/.test(t);
+  // The schedule is the truth: lead with what really happened, never with an AI sentence that claims more.
+  if (!changes.length) {
+    if (reply && explains(reply) && !skipped.length) return reply;
+    const head = "일정은 바뀌지 않았어요.";
+    const reason =
+      why ||
+      (skipped.length
+        ? `AI가 낸 수정 ${skipped.length}개가 일정에 맞지 않아 적용하지 못했어요.`
+        : "AI가 일정을 바꾸는 명령을 보내지 않았어요.");
+    const tail = reply && !claims(reply) ? ` ${reply}` : "";
+    return `${head} ${reason}${tail} 장소 이름과 날짜를 함께 다시 말해 주시면 바로 해 볼게요.`.replace(/\s+/g, " ").trim();
+  }
+  if (skipped.length) {
+    const reason = why || `AI가 낸 수정 ${skipped.length}개는 일정에 맞지 않아 적용하지 못했어요.`;
+    return `일부만 바꿨어요. 바뀐 것은 아래 목록이에요. ${reason}`;
+  }
+  return reply || why || "요청하신 대로 바꿨어요.";
 }
 
 /** Sends a chat request to the planner Worker and returns its JSON (2 min limit). */
+/**
+ * The chat route on the app's own AI server: its answer format only allows pipe commands, so the AI
+ * cannot answer with a sentence that changes nothing. The older planning route is the fallback.
+ */
+export const CHAT_ENDPOINT = "https://afield-claude-ai.luckyjungheywon.workers.dev/chat";
+
 export async function postChat(
+  body: unknown,
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+): Promise<unknown> {
+  const strict = await postChatTo(CHAT_ENDPOINT, body, signal, fetcher).catch((e) => {
+    if (signal?.aborted) throw e;
+    return undefined;
+  });
+  if (strict && Array.isArray((strict as { suggestions?: unknown }).suggestions)) return strict;
+  return postChatTo(PLAN_ENDPOINT, body, signal, fetcher);
+}
+
+async function postChatTo(
+  endpoint: string,
   body: unknown,
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
@@ -429,7 +457,7 @@ export async function postChat(
   const timer = setTimeout(abort, 120000);
   try {
     const send = () =>
-      fetcher(PLAN_ENDPOINT, {
+      fetcher(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

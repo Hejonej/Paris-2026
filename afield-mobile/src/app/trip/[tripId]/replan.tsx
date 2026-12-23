@@ -18,20 +18,21 @@ import { pickLock } from "../../../manualEditing";
 import { prepareReplan, type ReplanProposal } from "../../../replanning";
 import { planningRoutes } from "../../../liveRoutes";
 import { generatePlan } from "../../../aiPlanner";
+import { withPlanHours } from "../../../placeHoursStore";
 import { collectPendingTransfers } from "../../../routeChecks";
 import { localToday, validateRows } from "../../../planner";
 import { dateLabel } from "../../../data";
 import { placeText } from "../../../placeText";
 import { ui } from "../../../theme";
 export default function Replan() {
-  const { tripId, date } = useTripParams(),
+  const { tripId, date, entryId } = useTripParams(),
     store = useTrips(),
     router = useRouter();
   const trip = store.trips.find((t) => t.id === tripId),
     day = trip?.days.find((d) => d.date === date);
   const remaining = trip && day ? dayVisits(trip, day).remaining : [];
   const eligible = remaining.filter((e) => !pickLock(trip!, date, e));
-  const [ids, setIds] = useState<Set<string>>(new Set());
+  const [ids, setIds] = useState<Set<string>>(new Set(entryId ? [entryId] : []));
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [proposal, setProposal] = useState<ReplanProposal | null>(null),
     [busy, setBusy] = useState(false),
@@ -56,9 +57,12 @@ export default function Replan() {
     controller.current = new AbortController();
     try {
       const work = prepareReplan(trip, date, [...ids]);
-      const routes = await planningRoutes(work.trip, controller.current.signal);
+      const [routes, withOpen] = await Promise.all([
+        planningRoutes(work.trip, controller.current.signal),
+        withPlanHours(work.trip, controller.current.signal),
+      ]);
       const draft = await generatePlan(
-        work.trip,
+        withOpen,
         controller.current.signal,
         fetch,
         routes,

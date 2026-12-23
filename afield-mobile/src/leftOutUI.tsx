@@ -71,7 +71,7 @@ export function LeftOutList({
         </View>
       ))}
       <Text style={{ fontSize: 16, lineHeight: 23, color: ui.muted, marginTop: 12 }}>
-        영업시간은 앱이 아직 확인하지 못해서 빠진 이유에 넣지 않았어요. 장소를 누르면 지도에서 볼 수 있어요.
+        장소를 누르면 지도에서 영업시간을 볼 수 있어요.
         {items.some((i) => i.reason.includes("이동 약 ")) ? " ‘약’이 붙은 이동 시간은 거리로 어림한 값이에요." : ""}
       </Text>
       <Pressable

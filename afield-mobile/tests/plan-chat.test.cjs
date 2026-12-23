@@ -107,7 +107,7 @@ test("chat edits change only what was asked and keep must places", () => {
       { action: "REPLY|체크인 뒤 브런치로 바꿨어요." },
     ],
   });
-  assert.equal(r.reply, "체크인 뒤 브런치로 바꿨어요.");
+  assert.ok(r.reply.startsWith("일부만 바꿨어요"), "a partial change says so first");
   assert.ok(r.draft.hiddenAnchors.includes(meal.id));
   const brunch = r.draft.rows.find((x) => x.name === "Brunch Spot");
   assert.equal(brunch.time, meal.time);
