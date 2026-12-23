@@ -432,3 +432,24 @@ test("a stop named without accents moves to the day asked; a day it is closed is
   assert.ok(body.includes("reallyChanged") && body.includes("nothing"));
   assert.ok(body.includes("CLOSED"));
 });
+
+test("the change list says what took whose place and where a stop went; a later command about a swapped stop reaches its replacement", () => {
+  const t = trip();
+  const day = t.days[0];
+  day.items = [
+    { id: "a", time: "09:00", name: "Alpha Cafe", tag: "cafe", location: { label: "a", query: "1 A St", description: "" } },
+    { id: "b", time: "10:00", name: "Bravo Museum", tag: "sightseeing", location: { label: "b", query: "2 B St", description: "" } },
+    { id: "c", time: "11:00", name: "Charlie Park", tag: "sightseeing", location: { label: "c", query: "3 C St", description: "" } },
+    { id: "d", time: "12:00", name: "Delta Diner", tag: "meal", location: { label: "d", query: "4 D St", description: "" } },
+  ];
+  const r = chat.applyItineraryChat(t, { suggestions: [
+    { action: `SET|a|${day.date}|11:30|30` },
+    { action: "SWAPNEW|d|Echo Noodles|5 E St, Sydney" },
+    { action: "DESC|d|가볍게 국수" },
+  ] }, "alpha cafe는 charlie 다음으로, 점심은 delta 말고 국수");
+  assert.ok(r.changes.includes("Alpha Cafe: Charlie Park 다음으로"), JSON.stringify(r.changes));
+  assert.ok(r.changes.some((c) => c.startsWith("Delta Diner → Echo Noodles")));
+  assert.ok(!r.changes.some((c) => c.startsWith("Bravo Museum") || c.startsWith("Charlie Park")));
+  assert.equal(r.skipped.length, 0);
+  assert.equal(r.days[0].items.find((e) => e.name === "Echo Noodles").location.description, "가볍게 국수");
+});

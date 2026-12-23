@@ -132,6 +132,7 @@ export function buildItineraryChatRequest(
     "CHAT MODE. These chat instructions replace your default engine rules (Suggested Changes, preserving anchors, protecting MUST places, the type field): here the traveler edits their own itinerary by talking, and whatever they explicitly ask for is done, including changing or removing flights, hotel steps, reservations, MUST or visited stops, and any past date. The app keeps an undo, so never refuse an explicit request.",
     "The `itinerary` JSON below is the complete, current data for EVERY day of the trip (past days included) and is the only source of truth. Items with kind \"flight\" are the flight steps (match them with trip.flights by date/time/airport; flight numbers are in trip.flights). If something the traveler mentions is in it, act on it. Never say an item is missing when it is in the JSON.",
     "You are Afield's travel planning chat. The traveler is on (or about to start) this trip and asks, in Korean, for small targeted changes to the CURRENT itinerary.",
+    `Now is ${today} ${String(new Date().getHours()).padStart(2, "0")}:${String(new Date().getMinutes()).padStart(2, "0")} local time. When moving or adding a stop the traveler has not visited yet, never put it at a time that has already passed (earlier today or a past date) unless they ask for that time or are recording what they did.`,
     `Today is ${today}${focusDate ? `; the traveler is looking at ${focusDate}, so a request without a date means that day` : ""}. Every trip date can change, past ones included: the traveler is also keeping a record of what really happened (e.g. a flight they took yesterday). Never refuse because a date is in the past.`,
     "Change ONLY what the message asks for; everything else stays exactly as it is. Never rebuild the whole trip.",
     "IMPORTANT: every `action` must be ONE pipe command exactly as below (e.g. \"DROP|e12\"), never a sentence; describe changes only inside REPLY. A sentence in `action` changes nothing.",
@@ -254,7 +255,7 @@ export function movedOnPurpose(message: string, date: string, name: string): boo
   return name
     .split(/[\s·・,&()/-]+/)
     .map(squash)
-    .some((w) => w.length >= 4 && !generic.test(w) && said.includes(w));
+    .some((w) => w.length >= 3 && !generic.test(w) && said.includes(w));
 }
 const squash = (v: string) =>
   v
@@ -367,6 +368,24 @@ export function rescueOps(trip: Trip, data: unknown, message = "") {
   return { ops, legs };
 }
 
+/** The longest run of stops still in the same order: everything else is what moved. */
+function keptInOrder(a: string[], b: string[]): Set<string> {
+  const n = a.length,
+    m = b.length;
+  const t = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  const out = new Set<string>();
+  for (let i = 0, j = 0; i < n && j < m; )
+    if (a[i] === b[j]) {
+      out.add(a[i]);
+      i++;
+      j++;
+    } else if (t[i + 1][j] >= t[i][j + 1]) i++;
+    else j++;
+  return out;
+}
+
 /** The changes a person would notice on the schedule, in plain words. */
 export function describeDiff(trip: Trip, before: Day[], after: Day[]): string[] {
   const out: string[] = [];
@@ -375,16 +394,22 @@ export function describeDiff(trip: Trip, before: Day[], after: Day[]): string[] 
   before.forEach((d) => d.items.forEach((e) => where.set(e.id, { date: d.date, e })));
   const now = new Map<string, { date: string; e: Entry }>();
   after.forEach((d) => d.items.forEach((e) => now.set(e.id, { date: d.date, e })));
-  for (const [id, b] of where) if (!now.has(id)) out.push(`${b.e.name} 뺌 (${md(b.date)})`);
+  const partMoved: [string, string][] = [];
+  const gone = [...where].filter(([id]) => !now.has(id)).map(([, b]) => b);
+  const swapped = new Set<string>();
   for (const [id, a] of now) {
     const b = where.get(id);
     if (!b) {
-      out.push(`${a.e.name} 넣음 (${md(a.date)} ${partOfDay(a.e.time)})`);
+      // Took the place of a stop that left the same slot: one line, "A → B".
+      const was = gone.find((g) => g.date === a.date && g.e.time === a.e.time && !swapped.has(g.e.id));
+      if (was) {
+        swapped.add(was.e.id);
+        out.push(`${was.e.name} → ${a.e.name} (${md(a.date)} ${partOfDay(a.e.time)})`);
+      } else out.push(`${a.e.name} 넣음 (${md(a.date)} ${partOfDay(a.e.time)})`);
       continue;
     }
     if (b.date !== a.date) out.push(`${a.e.name} ${md(b.date)} → ${md(a.date)} ${partOfDay(a.e.time)}`);
-    else if (partOfDay(b.e.time) !== partOfDay(a.e.time))
-      out.push(`${a.e.name} ${partOfDay(b.e.time)} → ${partOfDay(a.e.time)}`);
+    else if (partOfDay(b.e.time) !== partOfDay(a.e.time)) partMoved.push([a.e.name, `${a.e.name} ${partOfDay(b.e.time)} → ${partOfDay(a.e.time)}`]);
     const kb = entryActivity(b.e, trip),
       ka = entryActivity(a.e, trip);
     if (kb !== ka) out.push(`${a.e.name}: 분류 ${activityLabels[ka]}으로 (전: ${activityLabels[kb]})`);
@@ -411,10 +436,24 @@ export function describeDiff(trip: Trip, before: Day[], after: Day[]): string[] 
     const ob = common(old.items),
       oa = common(d.items);
     if (ob.join() !== oa.join()) {
-      const names = oa.map((id) => now.get(id)!.e.name);
-      out.push(`${md(d.date)} 순서: ${names.slice(0, 8).join(" → ")}${names.length > 8 ? " …" : ""}`);
+      // A stop whose neighbours on both sides changed is the one that moved: say where it went.
+      const stay = keptInOrder(ob, oa);
+      const moved = oa.filter((id) => !stay.has(id));
+      if (moved.length && moved.length <= 3)
+        for (const id of moved) {
+          const i = d.items.findIndex((e) => e.id === id);
+          const name = now.get(id)!.e.name;
+          out.push(i > 0 ? `${name}: ${d.items[i - 1].name} 다음으로` : `${name}: 맨 앞으로`);
+        }
+      else {
+        const names = oa.map((id) => now.get(id)!.e.name);
+        out.push(`${md(d.date)} 순서: ${names.slice(0, 8).join(" → ")}${names.length > 8 ? " …" : ""}`);
+      }
     }
   }
+  for (const g of gone) if (!swapped.has(g.e.id)) out.unshift(`${g.e.name} 뺌 (${md(g.date)})`);
+  // "점심 → 오후" only when no line already says where the stop went.
+  for (const [name, line] of partMoved) if (!out.some((o) => o.startsWith(name + ":"))) out.push(line);
   return [...new Set(out)];
 }
 
@@ -460,7 +499,10 @@ export function applyItineraryChat(
     const n = Number(v);
     return Number.isInteger(n) && n >= 15 && n <= 600 ? n : fallback;
   };
-  const locate = (id: string) => {
+  // A stop swapped out earlier in this answer: later commands about it mean its replacement.
+  const replacedBy = new Map<string, string>();
+  const locate = (raw: string) => {
+    const id = replacedBy.get(raw) || raw;
     for (const d of days) {
       const entry = d.items.find((e) => e.id === id);
       if (entry && open.has(d.date)) return { date: d.date, entry };
@@ -671,6 +713,7 @@ export function applyItineraryChat(
       );
       without(at.entry.id);
       insert(at.date, entry);
+      replacedBy.set(at.entry.id, entry.id);
       touched.push({ date: at.date, time: at.entry.time, id: entry.id });
       changes.push(`${label(at.date, at.entry.time)} ${at.entry.name} → ${next.name}`);
       continue;
