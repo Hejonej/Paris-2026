@@ -385,3 +385,27 @@ test("chat uses the strict /chat route and falls back to the old route", async (
   assert.ok(!r.days[1].items.some((e) => e.id === "park"));
   assert.ok(r.reply.startsWith("뺐어요") && !r.reply.includes("https"));
 });
+
+test("taking a stop out of a meal slot changes how its row reads, the traveler's memo stays", () => {
+  const t = trip();
+  t.days[1].items = [
+    { id: "qvm", time: "10:00", name: "Queen Victoria Market", tag: "meal", location: { label: "q", query: "Queen St", description: "점심: 마켓 델리" } },
+    { id: "gim", time: "12:30", name: "Gimlet", tag: "sightseeing", note: "내가 쓴 메모", location: { label: "g", query: "Russell St", description: "비스트로" } },
+  ];
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "MEAL|qvm|없음" }, { action: "MEAL|gim|점심" }, { action: "DESC|gim|AI 설명" }, { action: "REPLY|바꿨어요" }] }, "2027-02-01", 1, "마켓은 끼니 말고 윈도우쇼핑");
+  const [q, g] = ["qvm", "gim"].map((id) => r.days[1].items.find((e) => e.id === id));
+  assert.equal(q.tag, "shopping");
+  assert.equal(q.location.description, "");
+  assert.equal(g.tag, "meal");
+  assert.equal(g.note, "내가 쓴 메모", "typed memo kept");
+  assert.equal(g.location.description, "비스트로", "no AI rewrite over a typed memo");
+  assert.ok(r.changes.some((c) => c.includes("분류 쇼핑")));
+});
+
+test("TAG and DESC commands rewrite the row", () => {
+  const t = trip();
+  const r = chat.applyItineraryChat(t, { suggestions: [{ action: "TAG|park|shopping" }, { action: "DESC|park|공원 옆 마켓 구경" }] }, "2027-02-01", 1, "");
+  const p = r.days[1].items.find((e) => e.id === "park");
+  assert.equal(p.tag, "shopping");
+  assert.equal(p.location.description, "공원 옆 마켓 구경");
+});

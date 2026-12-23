@@ -157,7 +157,7 @@ export function onlyProse(data: unknown) {
 export function suggestionsOf(data: unknown): { action: string; reason: string }[] {
   const list = (data as { suggestions?: unknown })?.suggestions;
   if (!Array.isArray(list)) throw Error("AI 응답을 이해하지 못했어요. 다시 말해 주세요.");
-  const ops = /(REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART|MEAL|SKIP)\s*\|/i;
+  const ops = /(REPLY|SET|SWAPNEW|SWAP|ADDNEW|ADD|DROP|ORDER|PART|MEAL|SKIP|TAG|DESC)\s*\|/i;
   return list.slice(0, 40).flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const s = item as Record<string, unknown>;
