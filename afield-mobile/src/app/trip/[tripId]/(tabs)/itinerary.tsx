@@ -1,3 +1,4 @@
+import { placeIdOfEntry } from "../../../../entryPlace";
 import { dayVisits, visitEligible } from "../../../../visits";
 import { Sheet } from "../../../../sheet";
 import { LiveRow, StaticRow, useLiveReorder } from "../../../../liveReorder";
@@ -943,6 +944,7 @@ export default function Itinerary() {
               before.unshift(tokens[k]);
             const when = trip && exactTime(trip, day.date, item) ? item.time : stretch[item.id] || "";
             const mealHere = meals[item.id];
+            const detailId = trip && placeIdOfEntry(trip, day.date, item);
             return (
               <React.Fragment key={item.id}>
               {before.map((t) => t.type === "slot" && renderSlot(t))}
@@ -1074,18 +1076,14 @@ export default function Itinerary() {
                           justifyContent: "center",
                         }}
                         accessibilityRole="button"
-                        accessibilityLabel={`${placeText(item.name)} 장소 ${location?.placeId ? "상세" : "지정"}`}
+                        accessibilityLabel={`${placeText(item.name)} 장소 ${detailId ? "상세" : "지정"}`}
                         onPress={() =>
                           live.pressBlocked()
                             ? undefined
-                            : location?.placeId
+                            : detailId
                             ? router.push({
                                 pathname: "/trip/[tripId]/place/[placeId]",
-                                params: {
-                                  tripId,
-                                  placeId: location.placeId,
-                                  date: day.date,
-                                },
+                                params: { tripId, placeId: detailId, date: day.date, entryId: item.id },
                               })
                             : editLocation(item)
                         }
@@ -1127,8 +1125,8 @@ export default function Itinerary() {
                           accessibilityRole="button"
                           accessibilityLabel={`${placeText(item.name)}에서 살 것 ${buy}개`}
                           onPress={() =>
-                            location?.placeId
-                              ? router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: location.placeId, date: day.date } })
+                            detailId
+                              ? router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: detailId, date: day.date, entryId: item.id } })
                               : router.push({ pathname: "/inbox", params: { tab: "shopping", trip: tripId } })
                           }
                           style={styles.buyChip}

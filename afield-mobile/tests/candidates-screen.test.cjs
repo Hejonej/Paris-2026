@@ -4298,3 +4298,67 @@ test("the schedule shows each stop's hours that day and warns when it is closed"
   assert.ok(shown.includes("영업시간 Google Maps"));
   await act(async () => v.tree.unmount());
 });
+
+test("a stop without a saved place opens the place screen, not the change screen; same-named saved place and posts are found", async () => {
+  const seed = harness({}), source = JSON.parse(JSON.stringify(seed.load("src/data.ts").trips));
+  const t = source[0];
+  t.city = "Sydney"; t.country = "Australia";
+  t.segments = [
+    { id: "s1", city: "Sydney", country: "Australia", start: t.start, end: t.days[1].date },
+    { id: "s2", city: "Melbourne", country: "Australia", start: t.days[1].date, end: t.end },
+  ];
+  const date = t.days[2].date;
+  const stop = (id, name, query, extra = {}) => ({ id, time: "14:00", name, ...(query ? { location: { label: name, query, description: "" } } : {}), ...extra });
+  const saved = (id, name, address, extra = {}) => ({ id, name, category: "", area: "Sydney", description: "", image: "", sourcePostIds: ["p1"], matchStatus: "confirmed", query: address, address, ...extra });
+  t.importedPlaces = [saved("craft", "Craft Victoria", "Watson Pl, Melbourne VIC 3000"), saved("pool", "North Sydney Olympic Pool", "4 Alfred St, Milsons Point NSW 2061"), saved("syd", "Chain Shop", "1 George St, Sydney NSW 2000")];
+  t.candidates = ["craft", "pool", "syd"];
+  const post = (id, name, caption, candidates = []) => ({ id, name, url: `https://www.instagram.com/p/${id}/`, caption, owner: "", username: "", collection: "", category: "", candidates });
+  t.inspirations = [post("p1", "공예", "Craft Victoria"), post("p2", "멜번 쇼핑", "Melbourne Central 안에 있는 가게")];
+  t.days[2].items = [
+    stop("mc", "Melbourne Central", "Melbourne Central, 211 La Trobe St, Melbourne VIC 3000", { note: "시계탑 보기" }),
+    stop("cv", "craft victoria", "Watson Pl, Melbourne VIC 3000"),
+    stop("ch", "Chain Shop", "9 Swanston St, Melbourne VIC 3000"),
+    stop("free", "산책"),
+  ];
+  const raw = JSON.stringify(source);
+  const e = seed.load("src/entryPlace.ts");
+  assert.equal(e.placeIdOfEntry(t, date, t.days[2].items[0]), "entry:mc");
+  assert.equal(e.placeIdOfEntry(t, date, t.days[2].items[1]), "craft");
+  assert.equal(e.placeIdOfEntry(t, date, t.days[2].items[2]), "entry:ch"); // the Sydney shop is another one
+  assert.equal(e.placeIdOfEntry(t, date, t.days[2].items[3]), undefined);
+  assert.equal(e.entryPlace(t, "entry:mc").address, "211 La Trobe St, Melbourne VIC 3000");
+  assert.equal(e.entryPosts(t, "entry:ch").posts.length, 0); // nor its post
+
+  const list = harness({ tripId: t.id, date }, raw);
+  const day = await mountScreen(list, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  await act(async () => tapLabel(day, "Melbourne Central 장소 상세"));
+  const to = list.navigation.at(-1);
+  assert.equal(to.pathname, "/trip/[tripId]/place/[placeId]");
+  assert.equal(to.params.placeId, "entry:mc");
+  await act(async () => tapLabel(day, "Melbourne Central 연결 장소 변경"));
+  assert.equal(list.navigation.at(-1).pathname, "/trip/[tripId]/entry/[entryId]");
+  await act(async () => tapLabel(day, "산책 장소 지정"));
+  assert.equal(list.navigation.at(-1).pathname, "/trip/[tripId]/entry/[entryId]");
+  await act(async () => day.tree.unmount());
+
+  const h = harness({ ...to.params }, raw);
+  const v = await mountScreen(h, "src/app/trip/[tripId]/place/[placeId].tsx");
+  for (const w of ["Melbourne Central", "영업시간", "211 La Trobe St", "시계탑 보기", "이 이름이 나온 게시물", "멜번 쇼핑", "길찾기", "완료"]) assert.ok(words(v.tree).includes(w), w);
+  await act(async () => tapText(v, "Instagram"));
+  assert.match(h.openedUrls.at(-1), /instagram\.com\/p\/p2/);
+  await act(async () => tapText(v, "메모 수정"));
+  await act(async () => v.tree.root.findAllByType("TextInput").find((n) => n.props.accessibilityLabel === "장소 메모").props.onChangeText("쇼핑 먼저"));
+  await act(async () => tapText(v, "메모 저장"));
+  assert.equal(v.store.trips[0].days[2].items[0].note, "쇼핑 먼저");
+  await act(async () => tapText(v, "완료"));
+  assert.equal(v.store.trips[0].days[2].items[0].visitedOn, date);
+  await act(async () => v.tree.unmount());
+
+  // The change screen starts in the stop's own city; the other cities' places wait behind a link.
+  const edit = await mountScreen(harness({ tripId: t.id, date, entryId: "mc" }, raw), "src/app/trip/[tripId]/entry/[entryId].tsx");
+  assert.ok(words(edit.tree).includes("Craft Victoria"));
+  assert.equal(words(edit.tree).includes("North Sydney Olympic Pool"), false);
+  await act(async () => tapText(edit, "다른 도시 장소 2곳도 보기"));
+  assert.ok(words(edit.tree).includes("North Sydney Olympic Pool"));
+  await act(async () => edit.tree.unmount());
+});

@@ -17,7 +17,9 @@ import { places, tripPlaces } from "../../../../data";
 import { entryLocation, locationUrl } from "../../../../routing";
 import { ui } from "../../../../theme";
 import { PlaceSearch } from "../../../../placeSearch";
-import { searchCities } from "../../../../segments";
+import { cityName, searchCities } from "../../../../segments";
+import { multiCity, placeCity } from "../../../../tripCity";
+import { entryCity } from "../../../../entryPlace";
 export default function EntryPlace() {
   const { tripId, entryId, date } = useTripParams();
   const router = useRouter();
@@ -43,6 +45,15 @@ export default function EntryPlace() {
   const [description, setDescription] = useState(entry?.note || location?.description || "");
   const [placeId, setPlaceId] = useState(location?.placeId);
   const [error, setError] = useState("");
+  // Search and the list start in this stop's city; tapping another city moves both.
+  const [cityPick, setCityPick] = useState("");
+  const [allCities, setAllCities] = useState(false);
+  const city = cityPick || (trip ? entryCity(trip, date, entry) : "");
+  const nearby = available.filter((p) => {
+    const at = trip && multiCity(trip) ? placeCity(trip, p) : "";
+    return !at || at === city || p.id === placeId;
+  });
+  const shown = allCities ? available : nearby;
   if (!entry)
     return (
       <Page>
@@ -105,6 +116,8 @@ export default function EntryPlace() {
               city={trip.city}
               country={trip.country}
               choices={searchCities(trip)}
+              startCity={city}
+              onCity={(c) => { setCityPick(c); setAllCities(false); }}
               name={entry.name}
               onSelect={(r) => {
                 setLabel(r.name);
@@ -116,8 +129,8 @@ export default function EntryPlace() {
         )}
         {!!available.length && (
           <View style={{ marginBottom: 18 }}>
-            <Label>등록된 장소에서 선택</Label>
-            {available.map((p) => (
+            <Label>{shown.length < available.length ? `${cityName(city)}에 저장한 장소에서 선택` : "저장한 장소에서 선택"}</Label>
+            {shown.map((p) => (
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ selected: placeId === p.id }}
@@ -140,6 +153,9 @@ export default function EntryPlace() {
                 </Text>
               </Pressable>
             ))}
+            {shown.length < available.length && (
+              <Action title={`다른 도시 장소 ${available.length - shown.length}곳도 보기`} tone="link" onPress={() => setAllCities(true)} />
+            )}
           </View>
         )}
         <Label>장소 이름</Label>

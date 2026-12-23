@@ -2,7 +2,7 @@ import { placeText } from "../../../../placeText";
 import { cityName, searchCities } from "../../../../segments";
 import { multiCity, placeCity } from "../../../../tripCity";
 import { whenLabel } from "../../../../timeOfDay";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Text, View, FlatList, Pressable, Linking, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -16,6 +16,7 @@ import { navigationUrl, placePageUrl } from "../../../../routing";
 import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
+import type { ImportedPlace, Place as PlaceInfo } from "../../../../data";
 import { useTrips } from "../../../../store";
 import { setPendingUndo, takePendingUndo } from "../../../../candidateUndo";
 import { RevisitButton } from "../../../../revisitUI";
@@ -25,6 +26,7 @@ import { ui } from "../../../../theme";
 import { canFallThrough } from "../../../../cantGo";
 import { KindPicker } from "../../../../kindPicker";
 import { chapterLabel, guessChapters, placeKey } from "../../../../placeBook";
+import { entryPlace, entryPosts } from "../../../../entryPlace";
 import { PlaceHero } from "../../../../placeHero";
 import { photoTarget } from "../../../../placePhotos";
 import { PlaceHoursBlock } from "../../../../placeHoursUI";
@@ -44,16 +46,20 @@ function Place() {
     tripId,
     placeId,
     date: initialDate,
+    entryId,
     returnTo,
     addToDay,
     postId: fromPost,
     notice,
   } = useTripParams();
   const router = useRouter();
-  const { trips, saveCandidate, place, confirmPlace, setPlaceNote, removeCandidate, restoreCandidate, setVisit } =
+  const { trips, saveCandidate, place, confirmPlace, setPlaceNote, removeCandidate, restoreCandidate, setVisit, setEntryLine } =
     useTrips();
   const trip = trips.find((t) => t.id === tripId);
-  const info = tripPlaces(trip).find((p) => p.id === placeId);
+  // A stop with no saved place behind it: the same screen, filled from the stop itself.
+  const stop = entryPlace(trip, placeId);
+  const info = (stop || tripPlaces(trip).find((p) => p.id === placeId)) as PlaceInfo | ImportedPlace | undefined;
+  const stopPosts = useMemo(() => entryPosts(trip, placeId), [trip, placeId]);
   const [timing, setTiming] = useState<"ai" | "fixed">(
     addToDay === "1" ? "fixed" : "ai",
   );
@@ -68,7 +74,7 @@ function Place() {
   const [removeMessage, setRemoveMessage] = useState("");
   const [manualName, setManualName] = useState(info?.name || "");
   const [manualQuery, setManualQuery] = useState(info?.query || "");
-  const savedNote = info && "note" in info ? info.note || "" : "";
+  const savedNote = stop ? stop.line : info && "note" in info ? info.note || "" : "";
   const [note, setNote] = useState(savedNote);
   const [noteOpen, setNoteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -106,10 +112,13 @@ function Place() {
   const selectedDay = trip.days.find((d) => d.date === date) || trip.days[0];
   const selected = selectedDay?.date;
   const visitTime = timeEdited ? time : suggestedVisitTime(selectedDay);
-  const scheduled = trip.days.filter((d) =>
-    d.items.some((e) => (e.placeId || e.location?.placeId) === placeId),
-  );
-  const sources = imported
+  // Opened from a stop: that very stop, even when it is not linked to this saved place yet.
+  const isHere = (e: { id: string; placeId?: string; location?: { placeId?: string } }) =>
+    (e.placeId || e.location?.placeId) === placeId || `entry:${e.id}` === placeId || (!!entryId && e.id === entryId);
+  const scheduled = trip.days.filter((d) => d.items.some(isHere));
+  const sources = stop
+    ? stopPosts.posts
+    : imported
     ? trip.inspirations?.filter((p) => info.sourcePostIds.includes(p.id)) || []
     : [];
   const suggestedNote = () => {
@@ -286,7 +295,9 @@ function Place() {
   );
   // Opened from a day of the schedule: this visit, so the screen leads with what you do there.
   const hereDay = trip.days.find((d) => d.date === initialDate) || scheduled[0];
-  const hereEntry = hereDay?.items.find((e) => (e.placeId || e.location?.placeId) === placeId);
+  const hereEntry = hereDay?.items.find((e) => e.id === entryId) || hereDay?.items.find(isHere);
+  const saveNote = () =>
+    stop && hereDay && hereEntry ? setEntryLine(tripId, hereDay.date, hereEntry.id, note) : setPlaceNote(tripId, placeId, note);
   const meta = [
     city ? cityName(city) : "도시 미정",
     hereDay && hereEntry
@@ -329,7 +340,7 @@ function Place() {
         router.dismissTo({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date: hereDay.date, cantGo: hereEntry.id } })],
       hereEntry && hereDay && ["swap-horizontal-outline", "다른 장소로 바꾸기", () =>
         router.push({ pathname: "/trip/[tripId]/entry/[entryId]", params: { tripId, date: hereDay.date, entryId: hereEntry.id } })],
-      confirmed && hereEntry && ["add-circle-outline", "일정에 한 번 더 넣기", openAdd],
+      confirmed && hereEntry && !stop && ["add-circle-outline", "일정에 한 번 더 넣기", openAdd],
       confirmed && !hereEntry && !saved && ["navigate-outline", "길찾기", directions],
       imported && confirmed && ["create-outline", "주소 수정", () => { setMessage(""); setPicked(undefined); setCityPick(""); setAddressOpen(true); }],
       saved && ["remove-circle-outline", "가고 싶은 곳에서 빼기", remove],
@@ -370,7 +381,7 @@ function Place() {
             </InfoRow>
           );
   // A written memo is why the place was saved, so it reads first; an empty one waits below the facts.
-  const memo = imported && confirmed && !addressOpen && (
+  const memo = (imported || !!stop) && confirmed && !addressOpen && (
         <View style={ps.section}>
           <Text style={ps.sectionTitle}>메모</Text>
           {noteOpen ? (
@@ -382,7 +393,7 @@ function Place() {
                 onChangeText={setNote}
                 multiline
                 autoFocus
-                maxLength={1000}
+                maxLength={stop ? 500 : 1000}
                 style={{ minHeight: 72, textAlignVertical: "top", marginBottom: 4 }}
               />
               <View style={{ flexDirection: "row", gap: 20 }}>
@@ -390,7 +401,7 @@ function Place() {
                   title="메모 저장"
                   tone="link"
                   onPress={() => {
-                    const r = setPlaceNote(tripId, placeId, note);
+                    const r = saveNote();
                     setMessage(r.message);
                     if (r.ok) setNoteOpen(false);
                   }}
@@ -549,7 +560,9 @@ function Place() {
       )}
       {!!sources.length && (
         <View style={ps.section}>
-          <Text style={ps.sectionTitle}>찾은 곳 · {sources.length}</Text>
+          <Text style={ps.sectionTitle}>
+            {stop && stopPosts.kind === "named" ? "이 이름이 나온 게시물" : "찾은 곳"} · {sources.length}
+          </Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
             {sources.map((post) => (
               <Pressable
@@ -578,6 +591,12 @@ function Place() {
               </Pressable>
             ))}
           </ScrollView>
+        </View>
+      )}
+      {!!stop && !sources.length && (
+        <View style={ps.section}>
+          <Text style={ps.sectionTitle}>찾은 곳</Text>
+          <Text style={{ fontSize: 16, lineHeight: 24, color: ui.muted }}>일정에 바로 넣은 곳이라 연결된 SNS 게시물이 없어요.</Text>
         </View>
       )}
       {imported && trip.days.some((d) => d.items.some((e) => (e.placeId || e.location?.placeId) === placeId && e.visitedOn)) && (

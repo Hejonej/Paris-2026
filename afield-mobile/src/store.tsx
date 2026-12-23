@@ -47,7 +47,7 @@ import { markNotDuplicate, markRevisit, mergePlaces, samePlace } from "./duplica
 import { mergePostCandidates, undoPostMerge, removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
 import { markPostReviewed } from "./inspirationProgress";
 import type { TripSegment } from "./data";
-import { bindEntryLocation, setLegMode } from "./routing";
+import { setEntryLine, bindEntryLocation, setLegMode } from "./routing";
 import type { EntryLocation, TravelMode } from "./data";
 import { editTrip, TripDetails } from "./tripEditing";
 import React, {
@@ -190,6 +190,7 @@ type Store = {
     tag: ActivityTag,
     customTag?: string,
   ) => Result;
+  setEntryLine: (tripId: string, date: string, entryId: string, line: string) => Result;
   bindLocation: (
     tripId: string,
     date: string,
@@ -798,6 +799,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         tag,
         customTag,
       );
+      if (result.ok) update(result.trips);
+      return { ok: result.ok, message: result.message };
+    },
+    setEntryLine: (id, date, entryId, line) => {
+      const result = setEntryLine(current.current, id, date, entryId, line);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message };
     },
