@@ -4,7 +4,7 @@
 // A block with afieldPlan 2 only corrects a plan pasted before: it swaps or moves the stops it names, and
 // leaves alone anything the traveler has changed since.
 import type { ActivityTag, Day, Entry, ImportedPlace, Trip } from "./data";
-import { lockReason } from "./manualEditing";
+import { lockReason, pickLock } from "./manualEditing";
 import { MEALS } from "./mealSlots";
 import { clock, minutes } from "./planner";
 
@@ -24,14 +24,18 @@ export type PastedStop = {
   replaces?: StopRef;
   /** Correction: only move the stop, and only if it is still at this time. */
   was?: string;
-  /** Correction: with was, the note goes along only if the old one is still there. */
-  wasNote?: string;
+  /** Correction: with was or set, the note goes along only if one of these is still there. */
+  wasNote?: string[];
   /** Correction: a new stop next to what is there. */
   add?: boolean;
   /** Correction: put the stop (moved, or new with add) right after this one, whatever the time is. */
   after?: StopRef;
   /** Correction: the stop comes here from whichever of these days it is on now. */
   from?: string[];
+  /** Correction: a stop already on the day gets this time (and note), whatever it has now. */
+  set?: boolean;
+  /** Correction: take the stop off the day; a saved place stays in 가고 싶은 곳. */
+  remove?: boolean;
 };
 type StopRef = Pick<PastedStop, "name" | "place" | "saved">;
 export type PastedPlan = { date: string; items: PastedStop[] }[];
@@ -73,10 +77,11 @@ export function parsePlan(raw: string): { ok: true; plan: PastedPlan } | { ok: f
       const replaces = x?.replaces ? ref(x.replaces) : undefined;
       const after = x?.after ? ref(x.after) : undefined;
       const from = Array.isArray(x?.from) ? x.from.filter((v: unknown) => typeof v === "string" && v !== d.date).slice(0, 60) : [];
+      const wasNote = [x?.wasNote].flat().map((v: unknown) => text(v, 500)).filter(Boolean);
       const was = x?.was ? clockTime(x.was) : undefined;
       // A correction says which stop it is about; anything else would be added next to the old plan.
-      if (data.afieldPlan === 2 ? !replaces?.name && !was && !after?.name && !from.length && x?.add !== true : replaces || was || after || from.length) return fail(NOT_A_PLAN);
-      if (!name || (!time && !replaces && !after)) return fail(`이름이나 시각을 읽지 못한 곳이 있어요${name ? ` (${name})` : ""}.`);
+      if (data.afieldPlan === 2 ? !replaces?.name && !was && !after?.name && !from.length && ![x?.add, x?.set, x?.remove].includes(true) : replaces || was || after || from.length || x?.set || x?.remove) return fail(NOT_A_PLAN);
+      if (!name || (!time && !replaces && !after && x.remove !== true)) return fail(`이름이나 시각을 읽지 못한 곳이 있어요${name ? ` (${name})` : ""}.`);
       items.push({
         time,
         name,
@@ -87,10 +92,13 @@ export function parsePlan(raw: string): { ok: true; plan: PastedPlan } | { ok: f
         tag: TAGS.includes(x.tag) ? x.tag : undefined,
         meal: (MEALS as readonly string[]).includes(x.meal) ? x.meal : undefined,
         ...(replaces ? { replaces } : {}),
-        ...(was ? { was, wasNote: text(x.wasNote, 500) || undefined } : {}),
+        ...(was ? { was } : {}),
+        ...(wasNote.length ? { wasNote } : {}),
         ...(x.add === true ? { add: true } : {}),
         ...(after ? { after } : {}),
         ...(from.length ? { from } : {}),
+        ...(x.set === true ? { set: true } : {}),
+        ...(x.remove === true ? { remove: true } : {}),
       });
     }
     byDate.set(d.date, items);
@@ -117,7 +125,7 @@ export type PasteDay = {
 };
 export type PasteResult = { days: Day[]; changes: PasteDay[]; outside: string[]; removed: Entry[] };
 
-export const isCorrection = (plan: PastedPlan) => plan.some((d) => d.items.some((s) => s.replaces || s.was || s.add || s.after || s.from));
+export const isCorrection = (plan: PastedPlan) => plan.some((d) => d.items.some((s) => s.replaces || s.was || s.add || s.after || s.from || s.set || s.remove));
 
 /** A stop an earlier AI plan put there that nothing else depends on. */
 const replaceable = (trip: Trip, date: string, e: Entry) => e.origin === "ai" && !lockReason(trip, date, e);
@@ -177,11 +185,27 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
         } else if (!list.some((e) => same(e, s))) skipped.push(s.name);
         continue;
       }
+      if (s.set || s.remove) {
+        const e = list.find((x) => same(x, s));
+        const note = s.note && (!s.wasNote || (e?.note && s.wasNote.includes(e.note))) ? s.note : e?.note;
+        if (!e) {
+          if (s.set) skipped.push(s.name);
+        } else if (s.remove ? lockReason(trip, day.date, e) : pickLock(trip, day.date, e)) skipped.push(s.name);
+        else if (s.remove) {
+          list = list.filter((x) => x !== e);
+          removed.push(e);
+        } else if (e.time !== s.time || e.note !== note) {
+          const entry = { ...e, time: s.time, ...(note ? { note } : {}) };
+          list = list.map((x) => (x === e ? entry : x));
+          moved.push({ entry, from: e.time });
+        }
+        continue;
+      }
       const target = s.replaces || (s.was || (s.after && !s.add) ? s : undefined);
       const old = target && list.find((e) => same(e, target) && !lockReason(trip, day.date, e));
       if (s.was) {
         if (old?.time === s.was) {
-          const entry = { ...old, time: s.time, ...(s.note && s.wasNote && old.note === s.wasNote ? { note: s.note } : {}) };
+          const entry = { ...old, time: s.time, ...(s.note && old.note && s.wasNote?.includes(old.note) ? { note: s.note } : {}) };
           list = list.map((e) => (e === old ? entry : e));
           moved.push({ entry, from: s.was });
         } else if (old?.time !== s.time) skipped.push(s.name);
@@ -198,7 +222,7 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
         }
         continue;
       }
-      const twin = list.some((e) => same(e, s));
+      const twin = list.some((e) => e !== old && same(e, s));
       if (s.replaces && !old) {
         if (!twin) skipped.push(s.name);
         continue;

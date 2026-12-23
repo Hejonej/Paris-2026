@@ -221,3 +221,33 @@ test("a correction can bring a stop from another day, once", () => {
   t.days[0].items[0].visitedOn = D1;
   assert.deepEqual(plain(run(t).days), plain(t.days));
 });
+
+test("a correction can set times and take stops off, once", () => {
+  const t = trip();
+  t.days[0].items = [
+    { id: "a", time: "07:30", name: "빵집", placeId: "p1", must: true },
+    { id: "b", time: "08:00", name: "가게", placeId: "p2" },
+    { id: "c", time: "12:00", name: "커피", note: "옛 메모" },
+    { id: "v", time: "13:00", name: "본 곳", visitedOn: D1 },
+    { id: "f", time: "18:00", name: "저녁 약속" },
+  ];
+  const items = [
+    { time: "07:00", name: "요가", add: true },
+    { time: "08:40", name: "커피", set: true, note: "포장" },
+    { time: "10:15", name: "빵집", set: true, note: "새 메모", wasNote: ["다른 메모"] },
+    { name: "가게", place: "p2", remove: true },
+    { name: "본 곳", remove: true },
+    { time: "19:00", name: "저녁 약속", set: true },
+    { time: "15:00", name: "지운 곳", set: true },
+  ];
+  const r = fixed(t, items);
+  assert.deepEqual([...r.days[0].items.map((e) => e.time + e.name)], ["07:00요가", "08:40커피", "10:15빵집", "13:00본 곳", "18:00저녁 약속"]);
+  assert.equal(r.days[0].items[1].note, "포장");
+  assert.equal(r.days[0].items[1].id, "c");
+  assert.equal(r.days[0].items[2].note, undefined);
+  assert.deepEqual([...r.removed.map((e) => e.id)], ["b"]);
+  assert.deepEqual([...r.changes[0].skipped], ["본 곳", "저녁 약속", "지운 곳"]);
+  const again = fixed({ ...t, days: r.days }, items);
+  assert.deepEqual(plain(again.days), plain(r.days));
+  assert.equal(again.changes[0].moved.length + again.changes[0].added.length, 0);
+});

@@ -73,8 +73,12 @@ export function PlanPaste({
       </View>
     );
 
-  const total = result.changes.reduce((n, c) => n + c.added.length + c.moved.length, 0);
   const correcting = isCorrection(plan);
+  // In a correction a stop that only leaves counts too; one replaced by another is counted once.
+  const total = result.changes.reduce((n, c) => {
+    const put = c.added.length + c.moved.length;
+    return n + (correcting ? Math.max(put, c.removed.length) : put);
+  }, 0);
   return (
     <View>
       {!!old && (
