@@ -82,6 +82,10 @@ function Shell() {
           options={{ title: "남은 일정 다시 계획" }}
         />
         <Stack.Screen
+          name="trip/[tripId]/day-map"
+          options={{ title: "하루 동선" }}
+        />
+        <Stack.Screen
           name="trip/[tripId]/footprints"
           options={{ title: "발자취" }}
         />
