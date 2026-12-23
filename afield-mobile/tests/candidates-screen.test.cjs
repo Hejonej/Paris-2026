@@ -467,6 +467,21 @@ test("edit form blocks removing scheduled dates and stays open", async () => {
   await act(async () => view.tree.unmount());
 });
 
+// Schedule stops start folded: open every stop so its notes, buttons and moves render.
+async function unfold(view) {
+  for (let i = 0; i < 200; i++) {
+    const next = view.tree.root.findAll(
+      (n) =>
+        n.type === "Pressable" &&
+        typeof n.props.accessibilityLabel === "string" &&
+        / 자세히 보기$/.test(n.props.accessibilityLabel) &&
+        !/다음 (이동|장소까지) 자세히 보기$/.test(n.props.accessibilityLabel) &&
+        n.props.accessibilityState?.expanded === false,
+    )[0];
+    if (!next) return;
+    await act(async () => next.props.onPress());
+  }
+}
 async function mountScreen(h, file) {
   const { TripProvider, useTrips } = h.load("src/store.tsx");
   const { InboxProvider, useInbox } = h.load("src/inboxStore.tsx");
@@ -509,6 +524,7 @@ test("timeline defaults to walking and opens a selected mode with fixed endpoint
     h,
     "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
   );
+  await unfold(view);
   assert.ok(
     words(view.tree).includes("독립서점 방문에서 방문할 곳을 선택해 주세요."),
   );
@@ -872,6 +888,7 @@ test("13th museum offers current-location directions and the following walk star
     h,
     "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
   );
+  await unfold(view);
   const nakedText = [];
   function checkText(node, inText = false) {
     if (Array.isArray(node)) return node.forEach((n) => checkText(n, inText));
@@ -907,6 +924,7 @@ test("changing a next stop updates the walk-start recommendation while leaving o
     h,
     "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
   );
+  await unfold(view);
   assert.ok(words(view.tree).includes("Place des Vosges"));
   await act(async () =>
     view.store.bindLocation("paris", "2026-11-12", "original-2", {
@@ -3353,6 +3371,7 @@ test("the + sheet saves a one-line description and the timeline shows it as type
   assert.equal(saved[0].items.find((e) => e.name === "Coles").note, "숙소에서 도보 5분, 물 사기");
   const snap = h.load("src/manualEditing.ts").editSnapshot(trip);
   await act(async () => assert.equal(view.store.applyChatDays("paris", saved, snap).ok, true));
+  await unfold(view);
   assert.ok(words(view.tree).includes("숙소에서 도보 5분, 물 사기"));
   await act(async () => { sheet.unmount(); view.tree.unmount(); });
 });
@@ -4271,6 +4290,14 @@ test("the schedule shows each stop's hours that day and warns when it is closed"
   });
   const v = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
   await act(async () => new Promise((r) => setTimeout(r, 700)));
+  // Folded by default: the red warning still shows, ordinary hours wait behind the triangle.
+  assert.ok(words(v.tree).includes("이날은 쉬는 날이에요"));
+  assert.equal(words(v.tree).includes("영업 09:00–17:00"), false);
+  assert.equal(
+    v.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityLabel === "Garden A 현재 위치에서 경로 찾기").length,
+    0,
+  );
+  await unfold(v);
   assert.deepEqual(asked, ["Garden A, Garden A, Paris", "Museum B, Museum B, Paris"]);
   const shown = words(v.tree);
   assert.ok(shown.includes("영업 09:00–17:00"));
@@ -4311,6 +4338,7 @@ test("a stop without a saved place opens the place screen, not the change screen
 
   const list = harness({ tripId: t.id, date }, raw);
   const day = await mountScreen(list, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  await unfold(day);
   await act(async () => tapLabel(day, "Melbourne Central 장소 상세"));
   const to = list.navigation.at(-1);
   assert.equal(to.pathname, "/trip/[tripId]/place/[placeId]");

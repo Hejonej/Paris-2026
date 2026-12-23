@@ -13,12 +13,15 @@ export function RouteTime({
   mode,
   pendingTransit = false,
   unavailableTransit = false,
+  compact = false,
 }: {
   from: string;
   to: string;
   mode: TravelMode;
   pendingTransit?: boolean;
   unavailableTransit?: boolean;
+  /** One quiet line for a folded schedule: "도보 13분 · 1.0km". */
+  compact?: boolean;
 }) {
   const [fact, setFact] = useState<RouteFact>();
   const [busy, setBusy] = useState(false);
@@ -51,6 +54,18 @@ export function RouteTime({
       });
     return () => controller.abort();
   }, [from, to, mode, needsMap, retry]);
+  if (compact)
+    return (
+      <Text numberOfLines={1} style={{ fontSize: 15, lineHeight: 21, color: ui.muted }}>
+        {needsMap
+          ? "대중교통 시간 미확인"
+          : fact
+            ? `${modeLabels[mode]} ${formatSeconds(fact.durationSeconds)} · ${distanceText(fact.distanceMeters)}`
+            : busy
+              ? `${modeLabels[mode]} 시간 불러오는 중…`
+              : modeLabels[mode]}
+      </Text>
+    );
   if (needsMap)
     return (
       <View style={{ gap: 4 }}>

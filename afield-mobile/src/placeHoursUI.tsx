@@ -29,12 +29,24 @@ const extra = (day: DayHours) =>
   day.special ? "연휴·특별 영업시간" : day.holidayUnsure ? "연휴라 실제와 다를 수 있어요" : day.usual && day.kind !== "unknown" ? "평소 시간이에요" : "";
 
 /** One line under a stop: the hours that day, or why the stop does not fit them. Nothing until known. */
-export function StopHours({ target, date, when }: { target?: HoursTarget; date: string; when?: string }) {
+export function StopHours({
+  target,
+  date,
+  when,
+  problemOnly = false,
+}: {
+  target?: HoursTarget;
+  date: string;
+  when?: string;
+  /** Folded schedule row: only a closed day or a time that misses the hours shows. */
+  problemOnly?: boolean;
+}) {
   const h = loaded(useHours(target));
   if (!h) return null;
   const day = hoursOn(h, date);
   if (day.kind === "unknown") return null;
   const problem = when ? hoursProblem(day, when) : day.kind === "closed" ? hoursProblem(day, "") : "";
+  if (problemOnly && !problem) return null;
   const text = day.kind === "closed" ? problem : [`영업 ${day.text}`, problem].filter(Boolean).join(" · ");
   const note = extra(day);
   const color = problem ? ui.danger : ui.muted;

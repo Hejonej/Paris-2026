@@ -26,11 +26,33 @@ export function useLiveReorder({
   scrollY: React.MutableRefObject<number>;
 }) {
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
+  // Space kept under the list while rows are folded for a drag. Without it the page gets shorter,
+  // the scroll position jumps, and that jump makes the list take the touch away from the row.
+  const [reserve, setReserve] = useState(0);
   const [swiping, setSwiping] = useState(false);
   const dy = useRef(new Animated.Value(0)).current;
   const boxes = useRef<Record<string, Box>>({});
-  const g = useRef({ id: "", from: -1, to: -1, startScroll: 0, dy: 0, moveY: 0 });
+  const views = useRef<Record<string, View | null>>({});
+  // base: extra offset so the held row stays under the finger after every row folds to one line.
+  const g = useRef({
+    id: "",
+    from: -1,
+    to: -1,
+    startScroll: 0,
+    dy: 0,
+    raw: 0,
+    grantDy: 0,
+    moveY: 0,
+    base: 0,
+    granted: false,
+    folded: false,
+  });
+  // After the list changes height (fold on pick-up, unfold after the drop), scroll so this row
+  // sits at `top` on screen.
+  const anchor = useRef<{ id: string; top: number; center: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const speed = useRef(0);
+  const direction = useRef(0);
   // A press that just ended a drag must not also open the place.
   const guardUntil = useRef(0);
   const { height: screenH } = useWindowDimensions();
@@ -43,7 +65,7 @@ export function useLiveReorder({
       list = live.current.ids;
     const me = boxes.current[s.id];
     if (!me) return s.from;
-    const center = me.y + me.h / 2 + s.dy + scrollY.current - s.startScroll;
+    const center = me.y + me.h / 2 + s.base + s.dy + scrollY.current - s.startScroll;
     let to = 0;
     for (const id of list) {
       if (id === s.id) continue;
@@ -54,7 +76,7 @@ export function useLiveReorder({
   }
   function track() {
     const s = g.current;
-    dy.setValue(s.dy + scrollY.current - s.startScroll);
+    dy.setValue(s.base + s.dy + scrollY.current - s.startScroll);
     const to = target();
     if (to !== s.to) {
       s.to = to;
@@ -69,11 +91,20 @@ export function useLiveReorder({
   function autoScroll() {
     const s = g.current,
       h = live.current.screenH;
-    const dir = s.moveY < 150 ? -1 : s.moveY > h - 130 ? 1 : 0;
+    const TOP = 160,
+      BOTTOM = 150;
+    const dir = s.moveY < TOP ? -1 : s.moveY > h - BOTTOM ? 1 : 0;
+    // Faster the deeper the finger goes into the edge, so a 19-stop day is quick to cross.
+    speed.current = dir < 0 ? 5 + Math.min(1, (TOP - s.moveY) / TOP) * 16 : dir > 0 ? 5 + Math.min(1, (s.moveY - (h - BOTTOM)) / BOTTOM) * 16 : 0;
+    direction.current = dir;
     if (!dir) return stopAuto();
     if (timer.current) return;
     timer.current = setInterval(() => {
-      const next = Math.max(0, scrollY.current + dir * 10);
+      const bottom = Math.max(0, ...Object.values(boxes.current).map((b) => b.y + b.h));
+      const next = Math.min(
+        Math.max(0, scrollY.current + direction.current * speed.current),
+        Math.max(scrollY.current, bottom + 240 - live.current.screenH),
+      );
       if (next === scrollY.current) return;
       scrollY.current = next;
       scroll.current?.scrollTo({ y: next, animated: false });
@@ -81,10 +112,24 @@ export function useLiveReorder({
     }, 16);
   }
   const api = {
-    start(id: string) {
+    start(id: string, fingerY: number, owns: boolean) {
       const from = live.current.ids.indexOf(id);
       if (from < 0) return;
-      g.current = { id, from, to: from, startScroll: scrollY.current, dy: 0, moveY: 0 };
+      g.current = {
+        id,
+        from,
+        to: from,
+        startScroll: scrollY.current,
+        dy: 0,
+        raw: 0,
+        grantDy: 0,
+        moveY: fingerY,
+        base: 0,
+        granted: owns,
+        folded: false,
+      };
+      anchor.current = { id, top: fingerY, center: true };
+      setReserve(live.current.ids.reduce((sum, k) => sum + (boxes.current[k]?.h || 0), 0));
       dy.setValue(0);
       guardUntil.current = Date.now() + 60_000;
       editHaptic();
@@ -92,18 +137,66 @@ export function useLiveReorder({
     },
     move(d: number, moveY: number) {
       if (!g.current.id) return;
-      g.current.dy = d;
+      // The first move after the fold re-anchor starts its own count.
+      g.current.raw = d;
+      g.current.dy = d - g.current.grantDy;
       g.current.moveY = moveY;
       track();
       autoScroll();
     },
+    /** A row was laid out again: if it is the anchored one, scroll (and offset) to keep it in place. */
+    laidOut(id: string) {
+      const a = anchor.current;
+      if (!a || a.id !== id) return;
+      // Scrolling the page before this row owns the touch hands the touch to the page
+      // (the list claims it on scroll and won't give it back): wait for the first move.
+      if (g.current.id === id && !g.current.granted) {
+        g.current.folded = true;
+        return;
+      }
+      if (!Number.isFinite(a.top)) return void (anchor.current = null);
+      anchor.current = null;
+      const view = views.current[id];
+      view?.measureInWindow((_x, top, _w, h) => {
+        if (!Number.isFinite(top)) return;
+        const want = a.center ? a.top - h / 2 : a.top;
+        const before = scrollY.current;
+        const next = Math.max(0, before + (top - want));
+        scroll.current?.scrollTo({ y: next, animated: false });
+        scrollY.current = next;
+        const s = g.current;
+        if (s.id === id) {
+          // Near the top of the page scrolling can't bring the row all the way under the finger;
+          // then the row stays where it folded and simply follows the finger from there (moving it
+          // to the finger would land it over other stops and reorder by itself).
+          s.base = 0;
+          s.startScroll = next;
+          s.dy = 0;
+          s.grantDy = s.raw;
+          track();
+        }
+      });
+    },
+    /** The row took the touch (first move after the hold). */
+    granted(id: string) {
+      const s = g.current;
+      if (s.id !== id) return;
+      s.granted = true;
+      if (s.folded) {
+        s.folded = false;
+        apiRef.current.laidOut(id);
+      }
+    },
     end() {
       stopAuto();
-      const { id, from, to } = g.current;
+      const { id, from, to, moveY } = g.current;
+      // Rows open up again after the drop: keep the dropped stop where the finger left it.
+      if (id) anchor.current = { id, top: Math.max(120, moveY - 40), center: false };
       g.current.id = "";
       guardUntil.current = Date.now() + 400;
       dy.setValue(0);
       setDrag(null);
+      setReserve(0);
       if (id && to !== from) live.current.onDrop(id, to);
     },
   };
@@ -123,10 +216,13 @@ export function useLiveReorder({
     active: drag?.id || "",
     /** Turn the page's scrolling off while a row is dragged or swiped. */
     scrollLocked: !!drag || swiping,
+    /** Height of a blank spacer to put under the list while dragging. */
+    reserve: drag ? reserve : 0,
     setSwiping,
     pressBlocked: () => Date.now() < guardUntil.current,
     rowProps: (id: string) => ({
       id,
+      views,
       dragging: drag?.id === id,
       shift: shiftOf(id),
       dy,
@@ -143,6 +239,7 @@ export function LiveRow({
   dy,
   api,
   boxes,
+  views,
   label,
   onDelete,
   onErase,
@@ -154,11 +251,14 @@ export function LiveRow({
   shift: number;
   dy: Animated.Value;
   api: React.MutableRefObject<{
-    start: (id: string) => void;
+    start: (id: string, fingerY: number, owns: boolean) => void;
     move: (dy: number, moveY: number) => void;
     end: () => void;
+    laidOut: (id: string) => void;
+    granted: (id: string) => void;
   }>;
   boxes: React.MutableRefObject<Record<string, Box>>;
+  views: React.MutableRefObject<Record<string, View | null>>;
   label: string;
   onDelete: () => void;
   /** Delete for good (duplicates): the red button next to 가고 싶은 곳으로. */
@@ -187,39 +287,61 @@ export function LiveRow({
       api.current.end();
     }
   };
+  // Whether this row already owns the touch (it took it on touch start because nothing inside wanted it).
+  const owns = useRef(false);
   const pan = useRef(
     PanResponder.create({
       // Only after the hold has started a drag: take every move, before the list or the swipe.
       onMoveShouldSetPanResponderCapture: () => holding.current,
       onStartShouldSetPanResponderCapture: () => false,
+      // Take a touch nobody inside wants (text, empty space) right away, so a hold that folds the
+      // rows (and may remove the touched text) still reaches this row.
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        owns.current = true;
+        api.current.granted(id);
+      },
       onPanResponderMove: (_e, gs) => api.current.move(gs.dy, gs.moveY),
-      onPanResponderRelease: finish,
-      onPanResponderTerminate: finish,
-      onPanResponderTerminationRequest: () => false,
+      onPanResponderRelease: () => {
+        owns.current = false;
+        finish();
+      },
+      onPanResponderTerminate: () => {
+        owns.current = false;
+        finish();
+      },
+      // Before the hold the list may scroll or a swipe may start; once dragging, keep the touch.
+      onPanResponderTerminationRequest: () => !holding.current,
       onShouldBlockNativeResponder: () => true,
     }),
   ).current;
   return (
     <Animated.View
       {...pan.panHandlers}
+      ref={(v: View | null) => {
+        views.current[id] = v;
+      }}
       onLayout={(e) => {
         const { y, height } = e.nativeEvent.layout;
         boxes.current[id] = { y, h: height };
+        api.current.laidOut(id);
       }}
       onTouchStart={(e) => {
-        touch.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+        const t = e.nativeEvent.touches?.[0] || e.nativeEvent;
+        touch.current = { x: t.pageX, y: t.pageY };
         cancelHold();
         hold.current = setTimeout(() => {
           hold.current = null;
           holding.current = true;
-          api.current.start(id);
+          api.current.start(id, touch.current.y, owns.current);
         }, HOLD_MS);
       }}
       onTouchMove={(e) => {
+        const t = e.nativeEvent.touches?.[0] || e.nativeEvent;
         if (
           hold.current &&
-          (Math.abs(e.nativeEvent.pageX - touch.current.x) > SLOP ||
-            Math.abs(e.nativeEvent.pageY - touch.current.y) > SLOP)
+          (Math.abs(t.pageX - touch.current.x) > SLOP ||
+            Math.abs(t.pageY - touch.current.y) > SLOP)
         )
           cancelHold();
       }}
