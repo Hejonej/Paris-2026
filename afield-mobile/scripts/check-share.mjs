@@ -9,7 +9,7 @@ const must = (ok, what) => {
 let health;
 // A new workers.dev address can take a moment to answer.
 for (let i = 0; i < 12; i++) {
-  health = await fetch(base + "/health").then((r) => r.json(), () => undefined);
+  health = await fetch(base + "/health").then((r) => r.json()).catch(() => undefined);
   if (health?.storage) break;
   await wait(5000);
 }
