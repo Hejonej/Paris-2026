@@ -34,6 +34,8 @@ export type PastedStop = {
   from?: string[];
   /** Correction: a stop already on the day gets this time (and note), whatever it has now. */
   set?: boolean;
+  /** Correction: with add, not needed when a stop on the day already has this word in its name. */
+  unless?: string;
   /** Correction: take the stop off the day; a saved place stays in 가고 싶은 곳. */
   remove?: boolean;
 };
@@ -98,6 +100,7 @@ export function parsePlan(raw: string): { ok: true; plan: PastedPlan } | { ok: f
         ...(after ? { after } : {}),
         ...(from.length ? { from } : {}),
         ...(x.set === true ? { set: true } : {}),
+        ...(text(x.unless, 40) ? { unless: text(x.unless, 40) } : {}),
         ...(x.remove === true ? { remove: true } : {}),
       });
     }
@@ -222,7 +225,7 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
         }
         continue;
       }
-      const twin = list.some((e) => e !== old && same(e, s));
+      const twin = list.some((e) => e !== old && (same(e, s) || (!!s.unless && norm(e.name).includes(norm(s.unless)))));
       if (s.replaces && !old) {
         if (!twin) skipped.push(s.name);
         continue;
@@ -257,6 +260,22 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
       added.push(entry);
       if (!s.time) slotted.push(entry.id);
       list.splice(at, 0, entry);
+    }
+    if (stops.some((s) => s.set)) {
+      // Stops the plan does not name (the traveler's own) stay right after the stop they followed.
+      const named = (e: Entry) => stops.some((s) => same(e, s));
+      const byTime = () => list.sort((a, b) => a.time.localeCompare(b.time));
+      list = [...list];
+      byTime();
+      day.items.forEach((own, i) => {
+        if (named(own) || pickLock(trip, day.date, own) || !list.includes(own)) return;
+        const before = day.items.slice(0, i).reverse().map((e) => list.find((x) => x.id === e.id)).find(Boolean);
+        if (!before || list[list.indexOf(own) - 1] === before) return;
+        list = list.filter((e) => e !== own);
+        const entry = { ...own, time: timeAfter(list, before) };
+        list.splice(list.indexOf(before) + 1, 0, entry);
+        moved.push({ entry, after: before.name });
+      });
     }
     const kept = list.filter((e) => !added.includes(e));
     changes.push({ date: day.date, added, already, removed, kept, moved, sent, slotted, skipped });

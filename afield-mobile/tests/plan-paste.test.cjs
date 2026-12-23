@@ -251,3 +251,26 @@ test("a correction can set times and take stops off, once", () => {
   assert.deepEqual(plain(again.days), plain(r.days));
   assert.equal(again.changes[0].moved.length + again.changes[0].added.length, 0);
 });
+
+test("the traveler's own stop keeps following the stop it was put after", () => {
+  const t = trip();
+  t.days[0].items = [
+    { id: "a", time: "13:00", name: "커피" },
+    { id: "b", time: "14:00", name: "시장" },
+    { id: "own", time: "14:05", name: "직접 넣은 빵집", placeId: "p1" },
+    { id: "own2", time: "14:06", name: "직접 넣은 가게" },
+    { id: "y", time: "14:30", name: "아침 요가" },
+    { id: "c", time: "15:00", name: "그릇 가게" },
+  ];
+  const items = [
+    { time: "07:00", name: "호텔에서 요가", add: true, unless: "요가" },
+    { time: "08:45", name: "커피", set: true },
+    { time: "08:55", name: "시장", set: true },
+    { time: "10:20", name: "그릇 가게", set: true },
+  ];
+  const r = fixed(t, items);
+  assert.deepEqual([...r.days[0].items.map((e) => e.id)], ["a", "b", "own", "own2", "y", "c"]);
+  assert.deepEqual([...r.changes[0].already], ["호텔에서 요가"]);
+  assert.equal(r.removed.length, 0);
+  assert.deepEqual(plain(fixed({ ...t, days: r.days }, items).days), plain(r.days));
+});
