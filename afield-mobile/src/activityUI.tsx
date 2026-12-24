@@ -41,13 +41,13 @@ export function ActivityButton({
             justifyContent: "center",
             paddingHorizontal: 8,
             paddingVertical: 4,
-            borderRadius: 7,
+            borderRadius: 20,
             backgroundColor: "#F1F1F1",
           }}
         >
           <Text
             numberOfLines={2}
-            style={{ fontSize: 16, fontWeight: "500", color: ui.accent }}
+            style={{ fontSize: 16, color: ui.muted }}
           >
             {customValue || activityLabels[value]} ▾
           </Text>

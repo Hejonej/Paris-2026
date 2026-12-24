@@ -948,7 +948,7 @@ const ps = StyleSheet.create({
     justifyContent: "center",
     gap: 6,
     paddingHorizontal: 10,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: ui.line,
     backgroundColor: ui.surface,

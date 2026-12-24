@@ -104,16 +104,18 @@ export default function TripTabs() {
         tabBarLabelStyle: {
           fontSize: 11,
           lineHeight: 13,
-          fontWeight: "600",
+          fontWeight: "400",
         },
         tabBarIconStyle: { width: 24, height: 24 },
         tabBarItemStyle: { minHeight: 44 },
         headerTitleStyle: { fontWeight: "700" },
         tabBarActiveTintColor: ui.ink,
-        tabBarInactiveTintColor: ui.muted,
+        tabBarInactiveTintColor: ui.faint,
+        // Quiet on purpose. 일정 has its own bar docked right above, which already draws the edge.
         tabBarStyle: {
-          backgroundColor: ui.surface,
-          borderTopColor: ui.line,
+          backgroundColor: ui.bg,
+          borderTopColor: pathname.endsWith("/itinerary") ? "transparent" : ui.hair,
+          elevation: 0,
           height: 60 + Math.max(0, (fontScale - 1) * 16) + insets.bottom,
           paddingBottom: Math.max(insets.bottom, 8),
           paddingTop: 6,

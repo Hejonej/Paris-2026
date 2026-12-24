@@ -11,7 +11,7 @@ import { PlanPaste } from "../../../../planPasteUI";
 import { ChatBox } from "../../../../planChatUI";
 import { askItineraryChat } from "../../../../itineraryChat";
 import { editSnapshot } from "../../../../manualEditing";
-import { RouteTime } from "../../../../routeTimeUI";
+import { RouteEnds, RouteTime } from "../../../../routeTimeUI";
 import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
 import { rememberVisit } from "../../../../footprints";
@@ -60,7 +60,7 @@ import {
   modeLabels,
   travelModes,
 } from "../../../../routing";
-import { ui } from "../../../../theme";
+import { cardLayer, radius, ui } from "../../../../theme";
 import { HoursSource, StopHours, useHoursList } from "../../../../placeHoursUI";
 import { withChatHours } from "../../../../placeHoursStore";
 import { photoTarget } from "../../../../placePhotos";
@@ -478,9 +478,12 @@ export default function Itinerary() {
       <View
         style={{
           backgroundColor: ui.bg,
+          // Full width, so card shadows never show beside the sticky strip.
+          marginHorizontal: -20,
+          paddingHorizontal: 20,
           paddingTop: 8,
           borderBottomWidth: 1,
-          borderColor: ui.line,
+          borderColor: ui.hair,
           marginBottom: 20,
         }}
       >
@@ -489,7 +492,7 @@ export default function Itinerary() {
           keyExtractor={(d) => d.date}
           extraData={day?.date}
           horizontal
-          style={{ flexGrow: 0, flexShrink: 0, height: 78, marginTop: 0 }}
+          style={{ flexGrow: 0, flexShrink: 0, height: 90, marginTop: 0 }}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 0, paddingBottom: 10 }}
           renderItem={({ item: d, index: i }) => (
@@ -507,13 +510,13 @@ export default function Itinerary() {
                 {
                   backgroundColor:
                     day?.date === d.date ? ui.lemon : "transparent",
-                  borderWidth: 1.5,
-                  borderColor: day?.date === d.date ? ui.ink : "transparent",
+                  borderWidth: 1,
+                  borderColor: day?.date === d.date ? ui.slotLine : "transparent",
                   alignItems: "center",
                   width: dateWidth,
                   paddingHorizontal: 6,
-                  paddingVertical: 8,
-                  borderRadius: 8,
+                  paddingVertical: 11,
+                  borderRadius: radius.chip,
                 },
               ]}
             >
@@ -531,10 +534,11 @@ export default function Itinerary() {
               </Text>
               <Text
                 style={{
-                  fontSize: 19,
-                  fontWeight: "700",
+                  fontSize: 20,
+                  fontWeight: day?.date === d.date ? "700" : "400",
                   color: ui.ink,
-                  marginTop: 4,
+                  marginTop: 7,
+                  fontVariant: ["tabular-nums"],
                 }}
               >
                 {d.date.slice(8)}
@@ -594,10 +598,7 @@ export default function Itinerary() {
           <View
             style={{
               paddingTop: 8,
-              paddingBottom: 16,
-              marginBottom: 12,
-              borderBottomWidth: 1,
-              borderBottomColor: ui.line,
+              marginBottom: 20,
             }}
           >
             <View
@@ -625,9 +626,6 @@ export default function Itinerary() {
                 >
                   {day.items.length + (arrivalFlight && !arrivalEntry ? 1 : 0)}
                   개 일정
-                  {visits?.places.length
-                    ? ` · 장소 ${visits.done.length}/${visits.places.length} 방문`
-                    : ""}
                 </Text>
               </View>
               {!sortPick && locatedStops.length > 0 && (
@@ -640,7 +638,7 @@ export default function Itinerary() {
                   style={styles.sortChip}
                 >
                   <Ionicons name="map-outline" size={16} color={ui.ink} />
-                  <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>지도</Text>
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>지도</Text>
                 </Pressable>
               )}
               {day.items.filter(sortable).length >= 2 && (
@@ -649,83 +647,81 @@ export default function Itinerary() {
                   accessibilityLabel="가까운 순으로 빠르게 정렬"
                   accessibilityState={{ selected: !!sortPick }}
                   onPress={() => (sortPick ? setSortPick(null) : startSort())}
-                  style={[styles.sortChip, sortPick && { backgroundColor: ui.lemon, borderColor: ui.ink }]}
+                  style={[styles.sortChip, sortPick && { backgroundColor: ui.lemon, borderColor: ui.slotLine }]}
                 >
                   <Ionicons name="swap-vertical" size={16} color={ui.ink} />
-                  <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>가까운 순</Text>
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>가까운 순</Text>
                 </Pressable>
               )}
             </View>
             {!!visits?.places.length && (
-              <View
-                accessibilityRole="progressbar"
-                accessibilityLabel="다녀온 장소"
-                accessibilityValue={{
-                  min: 0,
-                  max: visits.places.length,
-                  now: visits.done.length,
-                  text: `${visits.places.length}곳 중 ${visits.done.length}곳 방문`,
-                }}
-                style={{
-                  height: 3,
-                  borderRadius: 2,
-                  backgroundColor: ui.line,
-                  marginTop: 12,
-                  overflow: "hidden",
-                }}
-              >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 14 }}>
                 <View
-                  style={{
-                    height: 3,
-                    width: `${(visits.done.length / visits.places.length) * 100}%`,
-                    backgroundColor: ui.blue,
+                  accessibilityRole="progressbar"
+                  accessibilityLabel="다녀온 장소"
+                  accessibilityValue={{
+                    min: 0,
+                    max: visits.places.length,
+                    now: visits.done.length,
+                    text: `${visits.places.length}곳 중 ${visits.done.length}곳 방문`,
                   }}
-                />
+                  style={{ flex: 1, height: 2, borderRadius: 1, backgroundColor: ui.line, overflow: "hidden" }}
+                >
+                  <View
+                    style={{
+                      height: 2,
+                      borderRadius: 1,
+                      width: `${(visits.done.length / visits.places.length) * 100}%`,
+                      backgroundColor: ui.charcoal,
+                    }}
+                  />
+                </View>
+                <Text style={{ fontSize: 16, lineHeight: 20, color: ui.muted, fontVariant: ["tabular-nums"] }}>
+                  방문 {visits.done.length}/{visits.places.length}
+                </Text>
               </View>
             )}
           </View>
           {!!trip && <DayTips trip={trip} date={day.date} />}
           {!!nextUp && (
             <View style={styles.next}>
-            <View style={styles.nextRow} accessibilityLabel={`다음 일정 ${whenLabel(trip, day.date, nextUp)} ${placeText(nextUp.name)}`}>
-              <View style={{ flex: 1, minWidth: 0 }}>
+              <View accessible accessibilityLabel={`다음 일정 ${whenLabel(trip, day.date, nextUp)} ${placeText(nextUp.name)}`}>
                 <Text style={styles.nextLabel}>다음 · {whenLabel(trip, day.date, nextUp)}</Text>
-                <Text style={styles.nextName} numberOfLines={1}>
+                <Text style={styles.nextName} numberOfLines={2}>
                   {placeText(nextUp.name)}
                 </Text>
               </View>
-              {!!nextLocation && (
+              <View style={styles.nextRow}>
+                {!!trip && canFallThrough(trip, day.date, nextUp) && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${placeText(nextUp.name)} 못 가게 됐어요, 대안 보기`}
+                    onPress={() => setCantGoFor(nextUp.id)}
+                    style={styles.cantGoLink}
+                  >
+                    <Text style={styles.cantGoText}>못 가게 됐어요</Text>
+                  </Pressable>
+                )}
+                <View style={{ flexGrow: 1 }} />
+                {!!nextLocation && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${placeText(nextUp.name)} 길찾기`}
+                    onPress={() => open(navigationUrl(nextLocation, day.travelModes?.[legKey("origin", nextUp.id)] || planningModes(trip?.planning)[0]))}
+                    style={styles.nextButton}
+                  >
+                    <Text style={styles.nextButtonText}>길찾기</Text>
+                  </Pressable>
+                )}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${placeText(nextUp.name)} 길찾기`}
-                  onPress={() => open(navigationUrl(nextLocation, day.travelModes?.[legKey("origin", nextUp.id)] || planningModes(trip?.planning)[0]))}
-                  style={styles.nextButton}
+                  accessibilityLabel={`${placeText(nextUp.name)} 완료`}
+                  onPress={() => toggleVisit(nextUp)}
+                  style={[styles.nextButton, { backgroundColor: ui.ink, borderColor: ui.ink }]}
                 >
-                  <Ionicons name="navigate" size={16} color={ui.blue} />
-                  <Text style={styles.nextButtonText}>길찾기</Text>
+                  <Text style={[styles.nextButtonText, { color: "#fff" }]}>완료</Text>
                 </Pressable>
-              )}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${placeText(nextUp.name)} 완료`}
-                onPress={() => toggleVisit(nextUp)}
-                style={[styles.nextButton, { backgroundColor: ui.ink, borderColor: ui.ink }]}
-              >
-                <Ionicons name="checkmark" size={16} color="#fff" />
-                <Text style={[styles.nextButtonText, { color: "#fff" }]}>완료</Text>
-              </Pressable>
-            </View>
-            {!!trip && canFallThrough(trip, day.date, nextUp) && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${placeText(nextUp.name)} 못 가게 됐어요, 대안 보기`}
-                onPress={() => setCantGoFor(nextUp.id)}
-                style={styles.cantGoLink}
-              >
-                <Text style={styles.cantGoText}>못 가게 됐어요</Text>
-                <Ionicons name="chevron-forward" size={16} color={ui.muted} />
-              </Pressable>
-            )}
+              </View>
             </View>
           )}
           {trip?.replanHistory?.flatMap((h) =>
@@ -866,40 +862,12 @@ export default function Itinerary() {
             base.origin.query.trim().toLowerCase() !==
               firstStop.query.trim().toLowerCase() && (
               <View style={styles.entry}>
-                <View
-                  style={{ width: 44, alignItems: "center", paddingTop: 8 }}
-                >
-                  <Ionicons
-                    name="navigate-outline"
-                    size={19}
-                    color={ui.muted}
-                  />
-                  <Text style={{ fontSize: 16, color: ui.muted, marginTop: 5 }}>
-                    첫 이동
-                  </Text>
+                <View style={{ width: 44, alignItems: "center", paddingTop: 13 }}>
+                  <Ionicons name="navigate-outline" size={16} color={ui.faint} />
                 </View>
-                <View style={styles.content}>
-                  <Text
-                    style={{
-                      fontSize: 16,
-                      lineHeight: 22,
-                      color: ui.muted,
-                      marginTop: 4,
-                    }}
-                  >
-                    {base.origin.name}에서 출발
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: 16,
-                      lineHeight: 23,
-                      fontWeight: "600",
-                      color: ui.ink,
-                      marginBottom: 8,
-                    }}
-                  >
-                    {placeText(locatedStops[0].entry.name)}까지
-                  </Text>
+                <View style={[styles.legBox, { flex: 1, minWidth: 0 }]}>
+                  <Text style={styles.legTitle}>첫 이동</Text>
+                  <RouteEnds from={base.origin.name} to={placeText(locatedStops[0].entry.name)} />
                   <RouteTime
                     unavailableTransit={japanTransit}
                     key={base.origin.query + firstStop.query}
@@ -1164,7 +1132,7 @@ export default function Itinerary() {
                           style={styles.buyChip}
                         >
                           <Ionicons name="bag-handle-outline" size={15} color={ui.ink} />
-                          <Text style={{ fontSize: 15, fontWeight: "700", color: ui.ink }}>살 것 {buy}</Text>
+                          <Text style={{ fontSize: 16, color: ui.ink }}>살 것 {buy}</Text>
                         </Pressable>
                       );
                     })()}
@@ -1509,7 +1477,7 @@ export default function Itinerary() {
                                 style={{
                                   color: option === mode ? ui.ink : ui.muted,
                                   fontSize: 16,
-                                  fontWeight: option === mode ? "700" : "500",
+                                  fontWeight: option === mode ? "600" : "400",
                                 }}
                               >
                                 {modeLabels[option]}
@@ -1615,16 +1583,13 @@ export default function Itinerary() {
             base.destination.query.trim().toLowerCase() !==
               lastStop.query.trim().toLowerCase() && (
               <View
-                style={{
-                  paddingVertical: 12,
-                  borderTopWidth: 1,
-                  borderColor: ui.line,
-                  marginTop: 12,
-                }}
+                style={[styles.leg, { marginTop: 12 }]}
               >
-                <Text style={styles.legTitle}>
-                  마지막 장소 → {base.destination.name}
-                </Text>
+                <Text style={styles.legTitle}>마지막 이동</Text>
+                <RouteEnds
+                  from={placeText(locatedStops[locatedStops.length - 1].entry.name)}
+                  to={base.destination.name}
+                />
                 <RouteTime
                   unavailableTransit={japanTransit}
                   key={lastStop.query + base.destination.query}
@@ -1799,7 +1764,7 @@ export default function Itinerary() {
                 }}
                 style={[styles.menuRow, on && { backgroundColor: ui.lemon }]}
               >
-                <Text style={[styles.menuText, on && { fontWeight: "800" }]}>{m || "끼니 아님"}</Text>
+                <Text style={[styles.menuText, on && { fontWeight: "600" }]}>{m || "끼니 아님"}</Text>
                 {on && <Ionicons name="checkmark" size={20} color={ui.ink} />}
               </Pressable>
             );
@@ -1942,7 +1907,7 @@ export default function Itinerary() {
           onPress={runSort}
           style={[styles.chatBar, { backgroundColor: ui.ink, borderColor: ui.ink, justifyContent: "center", opacity: sortPick.size < 2 ? 0.4 : 1 }]}
         >
-          <Text style={{ fontSize: 16, fontWeight: "700", color: "#fff" }}>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: "#fff" }}>
             {sortBusy ? "정렬하는 중…" : `고른 ${sortPick.size}곳 가까운 순으로`}
           </Text>
         </Pressable>
@@ -1969,7 +1934,7 @@ export default function Itinerary() {
           onPress={() => setChatOpen(true)}
           style={styles.chatBar}
         >
-          <Ionicons name="chatbubble-ellipses-outline" size={18} color={ui.muted} />
+          <Ionicons name="chatbubble-ellipses-outline" size={17} color={ui.faint} />
           <Text style={styles.chatBarText} numberOfLines={1}>
             말로 고치기
           </Text>
@@ -1995,7 +1960,7 @@ export default function Itinerary() {
           }}
           style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: "center" }}
         >
-          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>사진 한 장 남기기</Text>
+          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "600" }}>사진 한 장 남기기</Text>
         </Pressable>
       </View>
     )}
@@ -2013,7 +1978,7 @@ export default function Itinerary() {
           paddingLeft: 16,
           paddingRight: 6,
           minHeight: 52,
-          borderRadius: 12,
+          borderRadius: 16,
           backgroundColor: ui.ink,
         }}
       >
@@ -2030,7 +1995,7 @@ export default function Itinerary() {
           }}
           style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: "center" }}
         >
-          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>되돌리기</Text>
+          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "600" }}>되돌리기</Text>
         </Pressable>}
       </View>
     )}
@@ -2043,27 +2008,23 @@ function removedStops(before: Day[], after: Day[]): Entry[] {
   return before.flatMap((d) => d.items).filter((e) => !kept.has(e.id));
 }
 const styles = StyleSheet.create({
-  nextRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  cantGoLink: { flexDirection: "row", alignItems: "center", gap: 2, minHeight: 44, alignSelf: "flex-start", marginBottom: -8 },
-  cantGoText: { fontSize: 16, fontWeight: "600", color: ui.muted },
+  nextRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 16 },
+  cantGoLink: { minHeight: 44, justifyContent: "center" },
+  cantGoText: { fontSize: 16, color: ui.muted },
   next: {
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: ui.line,
-    backgroundColor: ui.surface,
-    marginBottom: 12,
+    ...cardLayer,
+    padding: 18,
+    paddingBottom: 14,
+    marginBottom: 16,
   },
-  nextLabel: { fontSize: 16, fontWeight: "600", color: ui.muted },
-  nextName: { fontSize: 17, fontWeight: "700", color: ui.ink, marginTop: 2 },
+  nextLabel: { fontSize: 16, lineHeight: 22, color: ui.muted },
+  nextName: { fontSize: 22, lineHeight: 29, fontWeight: "700", letterSpacing: -0.4, color: ui.ink, marginTop: 4 },
   nextButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: 20,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: radius.control,
     borderWidth: 1,
     borderColor: ui.line,
     backgroundColor: ui.surface,
@@ -2084,20 +2045,20 @@ const styles = StyleSheet.create({
     gap: 4,
     minHeight: 40,
     paddingHorizontal: 12,
-    borderRadius: 20,
-    borderWidth: 1.5,
+    borderRadius: radius.chip,
+    borderWidth: 1,
     borderColor: ui.line,
     backgroundColor: ui.surface,
   },
-  menuGroup: { fontSize: 16, fontWeight: "700", color: ui.muted, marginTop: 12, marginBottom: 2 },
+  menuGroup: { fontSize: 16, fontWeight: "400", color: ui.muted, marginTop: 12, marginBottom: 2 },
   mealTag: {
     marginTop: 10,
     paddingHorizontal: 4,
     paddingVertical: 3,
-    borderRadius: 8,
+    borderRadius: 10,
     backgroundColor: ui.subtle,
   },
-  mealTagText: { color: ui.ink, fontSize: 16, fontWeight: "700" },
+  mealTagText: { color: ui.ink, fontSize: 16 },
   slot: {
     flexDirection: "row",
     alignItems: "center",
@@ -2114,10 +2075,10 @@ const styles = StyleSheet.create({
     backgroundColor: ui.lemon,
   },
   slotBody: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
-  slotTitle: { color: ui.ink, fontSize: 17, fontWeight: "700" },
+  slotTitle: { color: ui.ink, fontSize: 17, fontWeight: "600" },
   slotHint: { color: ui.muted, fontSize: 16, marginTop: 1 },
   slotSkip: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44, paddingHorizontal: 4 },
-  slotSkipText: { color: ui.muted, fontSize: 16, fontWeight: "600" },
+  slotSkipText: { color: ui.muted, fontSize: 16 },
   slotSkipped: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -2126,32 +2087,36 @@ const styles = StyleSheet.create({
     marginVertical: 4,
     paddingHorizontal: 14,
     minHeight: 36,
-    borderRadius: 18,
+    borderRadius: radius.chip,
     borderWidth: 1,
     borderStyle: "dashed",
     borderColor: ui.line,
   },
-  slotSkippedText: { color: ui.muted, fontSize: 16, fontWeight: "600" },
+  slotSkippedText: { color: ui.muted, fontSize: 16 },
   footRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     minHeight: 56,
     marginTop: 16,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: ui.line,
-    backgroundColor: ui.surface,
+    paddingHorizontal: 16,
+    ...cardLayer,
   },
   footIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: ui.subtle, alignItems: "center", justifyContent: "center" },
-  footText: { flex: 1, fontSize: 16, fontWeight: "700", color: ui.ink },
-  footCount: { fontSize: 16, color: ui.blue, fontWeight: "600" },
+  footText: { flex: 1, fontSize: 16, fontWeight: "600", color: ui.ink },
+  footCount: { fontSize: 16, color: ui.muted },
+  // Docked on the tab bar with a solid back, so rows scrolling past never show behind the buttons.
   bottomBar: {
     position: "absolute",
-    left: 16,
-    right: 16,
-    bottom: 16,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 6,
+    backgroundColor: ui.bg,
+    borderTopWidth: 1,
+    borderColor: ui.hair,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -2159,7 +2124,7 @@ const styles = StyleSheet.create({
   addButton: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: radius.control,
     backgroundColor: ui.ink,
     alignItems: "center",
     justifyContent: "center",
@@ -2167,19 +2132,12 @@ const styles = StyleSheet.create({
   chatBar: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 22,
-    paddingHorizontal: 16,
+    borderRadius: radius.control,
+    paddingHorizontal: 14,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    backgroundColor: ui.surface,
-    borderWidth: 1,
-    borderColor: ui.line,
-    shadowColor: "#000",
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
+    gap: 8,
+    backgroundColor: ui.subtle,
   },
   chatBarText: { fontSize: 16, color: ui.muted, flex: 1 },
   photoAsk: {
@@ -2188,7 +2146,7 @@ const styles = StyleSheet.create({
     right: 16,
     bottom: 76,
     minHeight: 52,
-    borderRadius: 14,
+    borderRadius: radius.control,
     paddingLeft: 14,
     paddingRight: 4,
     flexDirection: "row",
@@ -2208,13 +2166,12 @@ const styles = StyleSheet.create({
     minHeight: 32,
     justifyContent: "center",
     backgroundColor: ui.subtle,
-    borderRadius: 8,
+    borderRadius: 16,
   },
   time: {
     width: 44,
-    color: ui.accent,
+    color: ui.muted,
     fontSize: 16,
-    fontWeight: "600",
     paddingTop: 13,
     fontVariant: ["tabular-nums"],
   },
@@ -2222,10 +2179,10 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     borderLeftWidth: 1,
-    borderColor: ui.line,
+    borderColor: ui.hair,
     paddingLeft: 14,
   },
-  title: { fontSize: 18, fontWeight: "700", color: ui.ink },
+  title: { fontSize: 18, fontWeight: "600", color: ui.ink },
   buyChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -2234,7 +2191,7 @@ const styles = StyleSheet.create({
     minHeight: 32,
     paddingHorizontal: 10,
     marginBottom: 4,
-    borderRadius: 99,
+    borderRadius: radius.chip,
     backgroundColor: ui.subtle,
   },
   description: { fontSize: 16, color: ui.muted, lineHeight: 22, marginTop: 3 },
@@ -2248,12 +2205,12 @@ const styles = StyleSheet.create({
   },
   must: {
     fontSize: 16,
-    fontWeight: "700",
+    fontWeight: "600",
     color: ui.accent,
-    backgroundColor: "#F1F1F1",
-    paddingHorizontal: 7,
+    backgroundColor: ui.subtle,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 5,
+    borderRadius: 14,
   },
   smallButton: {
     minHeight: 40,
@@ -2262,7 +2219,7 @@ const styles = StyleSheet.create({
     backgroundColor: ui.surface,
     borderWidth: 1,
     borderColor: ui.line,
-    borderRadius: 20,
+    borderRadius: radius.control,
   },
   textButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
   link: { fontSize: 16, fontWeight: "600", color: ui.blue },
@@ -2272,21 +2229,20 @@ const styles = StyleSheet.create({
   leg: {
     marginLeft: 56,
     marginBottom: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     backgroundColor: ui.subtle,
-    borderRadius: 10,
+    borderRadius: radius.chip,
   },
   legBox: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     backgroundColor: ui.subtle,
-    borderRadius: 10,
+    borderRadius: radius.chip,
   },
   legTitle: {
     fontSize: 16,
     lineHeight: 22,
-    fontWeight: "600",
     color: ui.muted,
     marginBottom: 6,
   },
@@ -2308,7 +2264,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: ui.line,
     backgroundColor: ui.surface,
-    borderRadius: 20,
+    borderRadius: radius.control,
   },
 });
 // The tappable visit mark beside a stop: its order number in the day, a bed for a stay
@@ -2341,8 +2297,8 @@ function StopMarker({
           width: 26,
           height: 26,
           borderRadius: 13,
-          borderWidth: 1.5,
-          borderColor: ui.ink,
+          borderWidth: 1,
+          borderColor: ui.charcoal,
           alignItems: "center",
           justifyContent: "center",
         }}
@@ -2356,8 +2312,8 @@ function StopMarker({
         width: 26,
         height: 26,
         borderRadius: 13,
-        borderWidth: 1.5,
-        borderColor: ui.ink,
+        borderWidth: 1,
+        borderColor: ui.charcoal,
         alignItems: "center",
         justifyContent: "center",
       }}
@@ -2365,7 +2321,6 @@ function StopMarker({
       <Text
         style={{
           fontSize: 16,
-          fontWeight: "700",
           color: ui.ink,
           fontVariant: ["tabular-nums"],
         }}

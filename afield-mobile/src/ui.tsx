@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { SearchVisibility, type SearchAnchor } from "./searchDropdown";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ui } from "./theme";
+import { radius, ui } from "./theme";
 export function Page({
   children,
   resetKey,
@@ -255,11 +255,11 @@ export const s = StyleSheet.create({
   },
   card: {
     padding: 16,
-    borderRadius: 16,
+    borderRadius: radius.card,
     backgroundColor: ui.surface,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: ui.line,
+    borderColor: ui.hair,
     gap: 6,
   },
   button: {
@@ -268,7 +268,7 @@ export const s = StyleSheet.create({
     justifyContent: "center",
     paddingVertical: 13,
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: radius.control,
     minHeight: 48,
     marginTop: 6,
   },
@@ -276,7 +276,7 @@ export const s = StyleSheet.create({
     minHeight: 48,
     borderWidth: 1,
     borderColor: ui.line,
-    borderRadius: 12,
+    borderRadius: radius.control,
     padding: 12,
     backgroundColor: ui.surface,
     fontSize: 16,

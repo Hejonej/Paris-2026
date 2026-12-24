@@ -7,6 +7,34 @@ import { liveLeg } from "./liveRoutes";
 import { modeLabels } from "./routing";
 import { ui } from "./theme";
 const distanceText = (m: number) => (m < 1000 ? `${Math.round(m)}m` : `${(m / 1000).toFixed(1)}km`);
+/** Where a move starts and ends, as two labelled stops joined by a thin line. */
+export function RouteEnds({ from, to }: { from: string; to: string }) {
+  const row = (label: string, name: string, end: boolean) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 30 }}>
+      <View
+        style={{
+          width: 7,
+          height: 7,
+          borderRadius: 4,
+          borderWidth: 1,
+          borderColor: ui.charcoal,
+          backgroundColor: end ? ui.charcoal : "transparent",
+        }}
+      />
+      <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>{label}</Text>
+      <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, lineHeight: 22, fontWeight: end ? "600" : "400", color: ui.ink }}>
+        {name}
+      </Text>
+    </View>
+  );
+  return (
+    <View accessible accessibilityLabel={`${from}에서 ${to}까지`} style={{ marginBottom: 8 }}>
+      <View style={{ position: "absolute", left: 3, top: 20, bottom: 20, width: 1, backgroundColor: "#CFCFCF" }} />
+      {row("출발", from, false)}
+      {row("도착", to, true)}
+    </View>
+  );
+}
 export function RouteTime({
   from,
   to,
@@ -97,13 +125,15 @@ export function RouteTime({
       {fact ? (
         <>
           {/* Time first, then distance, then where the number came from. */}
-          <Text style={{ fontSize: 21, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3, color: ui.ink }}>
-            {formatSeconds(fact.durationSeconds)}
-          </Text>
-          <Text style={{ fontSize: 16, lineHeight: 22, color: ui.ink }}>
-            {distanceText(fact.distanceMeters)} · {modeLabels[mode]}
-          </Text>
-          <Text style={{ fontSize: 16, lineHeight: 22, color: ui.faint }}>
+          <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", columnGap: 10 }}>
+            <Text style={{ fontSize: 21, lineHeight: 28, fontWeight: "600", letterSpacing: -0.3, color: ui.ink }}>
+              {formatSeconds(fact.durationSeconds)}
+            </Text>
+            <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
+              {distanceText(fact.distanceMeters)} · {modeLabels[mode]}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: ui.faint }}>
             Google Maps 기준 ·{" "}
             {new Date(fact.retrievedAt).toLocaleTimeString("ko-KR", {
               hour: "numeric",
