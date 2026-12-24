@@ -43,7 +43,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { Page, H, P, Action, s } from "../../../../ui";
+import { Page, H, P, Action } from "../../../../ui";
 import { dateLabel, tripPlaces } from "../../../../data";
 import type { Day, Entry, MoveHistory, Trip } from "../../../../data";
 import { useTrips } from "../../../../store";
@@ -505,20 +505,7 @@ export default function Itinerary() {
                 setSelection(d.date);
                 setError("");
               }}
-              style={[
-                s.chip,
-                {
-                  backgroundColor:
-                    day?.date === d.date ? ui.lemon : "transparent",
-                  borderWidth: 1,
-                  borderColor: day?.date === d.date ? ui.slotLine : "transparent",
-                  alignItems: "center",
-                  width: dateWidth,
-                  paddingHorizontal: 6,
-                  paddingVertical: 11,
-                  borderRadius: radius.chip,
-                },
-              ]}
+              style={{ width: dateWidth, minHeight: 74, alignItems: "center", justifyContent: "center" }}
             >
               <Text
                 style={{
@@ -532,17 +519,30 @@ export default function Itinerary() {
                   ]
                 }
               </Text>
-              <Text
+              <View
                 style={{
-                  fontSize: 20,
-                  fontWeight: day?.date === d.date ? "700" : "400",
-                  color: ui.ink,
-                  marginTop: 7,
-                  fontVariant: ["tabular-nums"],
+                  width: 42,
+                  height: 42,
+                  borderRadius: 21,
+                  marginTop: 4,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderWidth: 1,
+                  borderColor: day?.date === d.date ? ui.slotLine : "transparent",
+                  backgroundColor: day?.date === d.date ? ui.lemon : "transparent",
                 }}
               >
-                {d.date.slice(8)}
-              </Text>
+                <Text
+                  style={{
+                    fontSize: 20,
+                    fontWeight: day?.date === d.date ? "700" : "400",
+                    color: ui.ink,
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {d.date.slice(8)}
+                </Text>
+              </View>
             </Pressable>
           )}
         />
