@@ -3,6 +3,9 @@ import { View, Text, Pressable, Modal, StyleSheet } from "react-native";
 import { Field, Label, Action } from "./ui";
 import { searchCities, findCity } from "./cities";
 import { dayISO, monthCells } from "./calendar";
+import { Ionicons } from "@expo/vector-icons";
+import { Sheet } from "./sheet";
+import { dateRange } from "./tripCover";
 import { ui } from "./theme";
 export function CitySearch({
   value,
@@ -288,7 +291,99 @@ export function TripDates({
     </View>
   );
 }
+/**
+ * The whole trip in one calendar: first tap leaves, second comes back. Optional, so it reads as one
+ * line until it is opened, and nothing changes until 완료.
+ */
+export function DateRange({ start, end, onChange, hint }: { start: string; end: string; onChange: (start: string, end: string) => void; hint?: string }) {
+  const [open, setOpen] = useState(false);
+  const [from, setFrom] = useState(start);
+  const [to, setTo] = useState(end);
+  const [month, setMonth] = useState({ year: 2026, month: 0 });
+  function show() {
+    const d = start ? new Date(start + "T12:00:00") : new Date();
+    setMonth({ year: d.getFullYear(), month: d.getMonth() });
+    setFrom(start);
+    setTo(end);
+    setOpen(true);
+  }
+  function move(delta: number) {
+    const d = new Date(month.year, month.month + delta, 1);
+    if (d.getFullYear() < 100 || d.getFullYear() > 9999) return;
+    setMonth({ year: d.getFullYear(), month: d.getMonth() });
+  }
+  function pick(date: string) {
+    if (!from || to || date < from) {
+      setFrom(date);
+      setTo("");
+    } else setTo(date);
+  }
+  const done = (a: string, b: string) => {
+    onChange(a, b);
+    setOpen(false);
+  };
+  const nights = from && to ? Math.round((Date.parse(to) - Date.parse(from)) / 86400000) : 0;
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel={start ? `여행 날짜 ${dateRange(start, end)}, 바꾸기` : "여행 날짜 고르기, 나중에 정해도 돼요"} onPress={show} style={styles.range}>
+        <Ionicons name="calendar-outline" size={22} color={ui.ink} />
+        <Text style={{ flex: 1, fontSize: 17, lineHeight: 24, color: ui.ink }}>{start ? dateRange(start, end) : "날짜 고르기"}</Text>
+        {!start && <Text style={{ fontSize: 16, color: ui.muted }}>{hint || "나중에 정해도 돼요"}</Text>}
+        <Ionicons name="chevron-forward" size={18} color={ui.muted} />
+      </Pressable>
+      <Sheet visible={open} title="여행 날짜" onClose={() => setOpen(false)}>
+        <Text accessibilityLiveRegion="polite" style={{ fontSize: 17, lineHeight: 24, color: ui.ink, marginBottom: 8 }}>
+          {!from ? "떠나는 날을 골라 주세요." : !to ? `${dateRange(from, from)} 출발 · 돌아오는 날을 골라 주세요.` : `${dateRange(from, to)} · ${nights ? `${nights}박 ${nights + 1}일` : "당일"}`}
+        </Text>
+        <View style={styles.header}>
+          <Pressable accessibilityRole="button" accessibilityLabel="이전 달" onPress={() => move(-1)} style={styles.nav}>
+            <Ionicons name="chevron-back" size={22} color={ui.ink} />
+          </Pressable>
+          <Text style={styles.month}>{month.year}년 {month.month + 1}월</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="다음 달" onPress={() => move(1)} style={styles.nav}>
+            <Ionicons name="chevron-forward" size={22} color={ui.ink} />
+          </Pressable>
+        </View>
+        <View style={styles.grid}>
+          {["일", "월", "화", "수", "목", "금", "토"].map((x) => (
+            <View key={x} style={styles.cell}><Text style={{ fontSize: 16, color: ui.muted }}>{x}</Text></View>
+          ))}
+          {monthCells(month.year, month.month).map((date, i) => {
+            if (!date) return <View key={"blank" + i} style={styles.cell} />;
+            const edge = date === from || date === to;
+            const inside = !!to && date >= from && date <= to && from !== to;
+            return (
+              <Pressable
+                key={date}
+                accessibilityRole="button"
+                accessibilityLabel={date}
+                accessibilityState={{ selected: edge || inside }}
+                onPress={() => pick(date)}
+                style={[
+                  styles.cell,
+                  inside && { backgroundColor: ui.lemon },
+                  inside && date === from && { borderTopLeftRadius: 22, borderBottomLeftRadius: 22 },
+                  inside && date === to && { borderTopRightRadius: 22, borderBottomRightRadius: 22 },
+                ]}
+              >
+                <View style={[styles.dayDot, edge && { backgroundColor: ui.ink }]}>
+                  <Text style={{ fontSize: 17, fontWeight: edge ? "700" : "400", color: edge ? "#fff" : ui.ink }}>{Number(date.slice(8))}</Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={{ marginTop: 12 }}>
+          <Action title="완료" disabled={!from || !to} onPress={() => done(from, to)} />
+          <Action title="날짜는 나중에" secondary onPress={() => done("", "")} />
+        </View>
+      </Sheet>
+    </>
+  );
+}
 const styles = StyleSheet.create({
+  range: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, borderBottomWidth: 1, borderColor: ui.hair },
+  dayDot: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   results: {
     borderWidth: 1,
     borderColor: ui.line,

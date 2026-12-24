@@ -112,7 +112,7 @@ export default function InboxHome() {
         }}
         options={[
           { id: "shares", label: `받은 공유 ${items.filter((i) => itemStatus(i) !== "done").length}` },
-          { id: "library", label: `내 보관함 ${inbox.state.library.length}` },
+          { id: "library", label: `여행 미정 ${inbox.state.library.length}` },
           { id: "shopping", label: `쇼핑템 ${shop.left}` },
         ]}
       />

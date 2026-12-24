@@ -1,486 +1,127 @@
-import { imageSource } from "../images";
-import { cityLabel } from "../segments";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRouter } from "expo-router";
-import { View, Text, Pressable, Image, StyleSheet, Modal } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { Page, Action, H, P } from "../ui";
-import { cover, tripState } from "../data";
+import { AppHeader } from "../appHeader";
+import { Page } from "../ui";
+import { Sheet } from "../sheet";
 import { useTrips } from "../store";
 import { useInbox } from "../inboxStore";
 import { inboxCounts } from "../inbox";
-import { shoppingCounts } from "../shopping";
+import { buildBook, emptyOverrides } from "../placeBook";
+import { localToday } from "../planner";
+import { MainTrip, TripRow, TripTile } from "../tripCards";
+import { DiscoverBox, LinkRow, StartChoices } from "../startUI";
+import { useCoverPhotos } from "../placePhotoUI";
+import type { PhotoTarget } from "../placePhotos";
+import { tripCover, tripShelf, tripTime } from "../tripCover";
 import { ui } from "../theme";
+import type { Trip } from "../data";
+
+/** More than this in one section and the pictures give way to compact lines. */
+const TILES = 6;
+
+// The first screen, by moment: travelling → today; preparing → that trip, big; just found a place →
+// save it without a trip; nothing yet → how did the trip start. Managing trips lives behind ···.
 export default function Chapters() {
   const router = useRouter();
-  const { trips, deletedTrips, restoreTrip, deleteTrips } = useTrips();
-  const [showDeleted, setShowDeleted] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [selection, setSelection] = useState<Set<string>>(new Set());
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [message, setMessage] = useState("");
-  const selected = trips.filter((t) => selection.has(t.id));
-  const allSelected = trips.length > 0 && selected.length === trips.length;
-  function toggleEdit() {
-    setEditing(!editing);
-    setSelection(new Set());
-    setConfirmDelete(false);
-    setShowDeleted(false);
-    setMessage("");
-  }
-  const planned = trips.filter((t) => t.start).length;
+  const { trips, deletedTrips } = useTrips();
   const inbox = useInbox();
-  const inboxInfo = inboxCounts(inbox.state);
-  const shopLeft = shoppingCounts(inbox.state).left;
+  const [menu, setMenu] = useState(false);
+  const today = localToday();
+  const { main, ahead, past } = useMemo(() => tripShelf(trips, today), [trips, today]);
+  const saved = useMemo(() => buildBook(trips, inbox.state, emptyOverrides()).length, [trips, inbox.state]);
+  const toReview = inboxCounts(inbox.state).to_review;
+  const travelling = !!main && tripTime(main, today) === "now";
+  // City photos only for what is shown as a picture; compact lines keep the bundled one.
+  const pictured = main ? [main, ...(ahead.length > TILES ? [] : ahead), ...(past.length > TILES ? [] : past)] : [];
+  useCoverPhotos(pictured.map((t) => tripCover(t, today).google).filter((g): g is PhotoTarget => !!g));
+
+  const open = (t: Trip) => router.push({ pathname: "/trip/[tripId]", params: { tripId: t.id } });
+  const go = (path: "/manage-trips" | "/inbox" | "/backup") => {
+    setMenu(false);
+    router.push(path);
+  };
+  const section = (title: string, list: Trip[]) =>
+    list.length > 0 && (
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
+        {list.length > TILES ? (
+          list.map((t) => <TripRow key={t.id} trip={t} today={today} onPress={() => open(t)} />)
+        ) : (
+          <View style={styles.tiles}>
+            {list.map((t, i) => (
+              <TripTile key={t.id} trip={t} today={today} wide={i === 0 && list.length % 2 === 1} onOpen={() => open(t)} />
+            ))}
+          </View>
+        )}
+      </View>
+    );
+  const discover = <DiscoverBox empty={!main} />;
   return (
     <View style={{ flex: 1, backgroundColor: ui.bg }}>
-      <Page>
-        <View style={styles.heading}>
-          <View>
-            <Text style={styles.eyebrow}>발견하고, 계획하고, 기록하는 여행</Text>
-            <Text style={styles.headingTitle}>Chapters</Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={editing ? "여행 목록 편집 완료" : "여행 목록 편집"}
-            disabled={!trips.length && !editing}
-            onPress={toggleEdit}
-            style={{
-              minHeight: 44,
-              minWidth: 56,
-              alignItems: "center",
-              justifyContent: "center",
-              opacity: trips.length || editing ? 1 : 0.4,
-            }}
-          >
-            <Text style={{ fontSize: 17, fontWeight: "600", color: ui.accent }}>
-              {editing ? "완료" : "편집"}
-            </Text>
-          </Pressable>
-        </View>
-        {editing && (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: 12,
-            }}
-          >
-            <Text
-              accessibilityLiveRegion="polite"
-              style={{ fontSize: 16, color: ui.ink }}
-            >
-              {selected.length}개 선택
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() =>
-                setSelection(
-                  allSelected ? new Set() : new Set(trips.map((t) => t.id)),
-                )
-              }
-              style={{
-                minHeight: 44,
-                justifyContent: "center",
-                paddingHorizontal: 8,
-              }}
-            >
-              <Text style={{ fontSize: 16, color: ui.accent }}>
-                {allSelected ? "선택 해제" : "전체 선택"}
-              </Text>
-            </Pressable>
-          </View>
-        )}
-        {!!message && (
-          <Text
-            accessibilityRole="alert"
-            style={{
-              fontSize: 16,
-              lineHeight: 24,
-              color: ui.accent,
-              marginBottom: 12,
-            }}
-          >
-            {message}
-          </Text>
-        )}
-        {!editing && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`보관함 열기, 확인할 장소 ${inboxInfo.places}곳, 내 보관함 ${inbox.state.library.length}곳`}
-            onPress={() => router.push("/inbox")}
-            style={({ pressed }) => [styles.summary, { opacity: pressed ? 0.6 : 1 }]}
-          >
-            <Ionicons name="file-tray-outline" size={20} color={ui.accent} />
-            <Text style={styles.summaryText}>
-              보관함 · 확인할 장소 {inboxInfo.places} · 내 보관함 {inbox.state.library.length}
-              {inboxInfo.needs_screenshot ? ` · 스크린샷 필요 ${inboxInfo.needs_screenshot}` : ""}
-              {shopLeft ? ` · 쇼핑템 ${shopLeft}` : ""}
-            </Text>
-            <Ionicons name="chevron-forward" size={18} color={ui.muted} />
-          </Pressable>
-        )}
-        {!editing && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="저장한 곳 챕터별로 모아보기"
-            onPress={() => router.push("/places")}
-            style={({ pressed }) => [styles.summary, { opacity: pressed ? 0.6 : 1 }]}
-          >
-            <Ionicons name="book-outline" size={20} color={ui.accent} />
-            <Text style={styles.summaryText}>저장한 곳 모아보기 · 식사 · 빵 · 카페 · 쇼핑 · 관광</Text>
-            <Ionicons name="chevron-forward" size={18} color={ui.muted} />
-          </Pressable>
-        )}
-        <View style={styles.summary}>
-          <Ionicons name="compass-outline" size={20} color={ui.accent} />
-          <Text style={styles.summaryText}>
-            날짜가 정해진 여행 {planned} · 가고 싶은 곳{" "}
-            {trips.reduce((n, t) => n + t.candidates.length, 0)}
-          </Text>
-        </View>
-        {trips.map((t, i) => {
-          const count = t.days.reduce((n, d) => n + d.items.length, 0);
-          return (
-            <Pressable
-              key={t.id}
-              accessibilityRole={editing ? "checkbox" : "button"}
-              accessibilityState={
-                editing ? { checked: selection.has(t.id) } : undefined
-              }
-              accessibilityLabel={
-                editing
-                  ? `${t.name} 선택`
-                  : `${t.name}, ${tripState(t)}, 여행 열기`
-              }
-              onPress={() => {
-                if (editing) {
-                  setSelection((current) => {
-                    const next = new Set(current);
-                    next.has(t.id) ? next.delete(t.id) : next.add(t.id);
-                    return next;
-                  });
-                } else
-                  router.push({
-                    pathname: "/trip/[tripId]",
-                    params: { tripId: t.id },
-                  });
-              }}
-              style={({ pressed }) => [
-                styles.card,
-                editing &&
-                  selection.has(t.id) && {
-                    borderColor: ui.accent,
-                    backgroundColor: "#F1F1F1",
-                  },
-                { opacity: pressed ? 0.78 : 1 },
-              ]}
-            >
-              <View style={styles.photoWrap}>
-                <Image
-                  source={imageSource(t.coverUri || cover(t.city))}
-                  style={styles.photo}
-                />
-                <View style={styles.number}>
-                  <Text style={styles.numberText}>
-                    {editing
-                      ? selection.has(t.id)
-                        ? "✓"
-                        : "○"
-                      : String(i + 1).padStart(2, "0")}
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.body}>
-                <View style={styles.row}>
-                  <Text style={styles.city}>{cityLabel(t)}</Text>
-                  <View style={styles.status}>
-                    <View style={styles.dot} />
-                    <Text style={styles.statusText}>{tripState(t)}</Text>
-                  </View>
-                </View>
-                <Text style={styles.title}>{t.name}</Text>
-                <Text style={styles.dates}>
-                  {t.start
-                    ? `${t.start.replaceAll("-", ".")} — ${t.end.slice(5).replace("-", ".")}`
-                    : "날짜는 천천히 정해도 괜찮아요"}
-                </Text>
-                <View style={styles.footer}>
-                  <Text style={styles.meta}>
-                    일정 {count} · 저장 {t.candidates.length}
-                  </Text>
-                  {!editing && (
-                    <Ionicons
-                      name="arrow-forward"
-                      size={20}
-                      color={ui.accent}
-                    />
-                  )}
-                </View>
-              </View>
-            </Pressable>
-          );
-        })}
-        {!trips.length && (
-          <Text
-            style={{
-              fontSize: 17,
-              lineHeight: 26,
-              color: ui.muted,
-              marginVertical: 16,
-            }}
-          >
-            첫 여행을 만들어 시작해 보세요.
-          </Text>
-        )}
-        {!editing && (
-          <Action
-            title="＋ 새 여행 만들기"
-            tone="primary"
-            onPress={() => router.push("/new-trip")}
-          />
-        )}
-        {!editing && (
-          <Action title="백업·다른 버전으로 옮기기" tone="link" onPress={() => router.push("/backup")} />
-        )}
-        {!editing && !!deletedTrips.length && (
+      <AppHeader
+        title="Afield"
+        back={false}
+        large
+        line={false}
+        right={
           <>
-            <Action
-              title={`삭제한 여행 ${deletedTrips.length}개 ${showDeleted ? "접기" : "보기"}`}
-              secondary
-              onPress={() => setShowDeleted(!showDeleted)}
-            />
-            {showDeleted &&
-              deletedTrips.map((t) => (
-                <View
-                  key={t.id}
-                  style={{
-                    paddingVertical: 14,
-                    borderBottomWidth: 1,
-                    borderColor: ui.line,
-                  }}
-                >
-                  <Text
-                    style={{ fontSize: 18, fontWeight: "600", color: ui.ink }}
-                  >
-                    {t.name}
-                  </Text>
-                  <Text style={{ fontSize: 16, color: ui.muted }}>
-                    {cityLabel(t)} · 일정과 저장한 장소 보관 중
-                  </Text>
-                  <Action
-                    title={`${t.name} 복원`}
-                    secondary
-                    onPress={() => restoreTrip(t.id)}
-                  />
-                </View>
-              ))}
+            {!!main && <IconButton icon="add" label="새 여행" onPress={() => router.push("/new-trip")} />}
+            <IconButton icon="ellipsis-horizontal" label="더 보기" onPress={() => setMenu(true)} />
+          </>
+        }
+      />
+      <Page>
+        {!travelling && (
+          <>
+            <Text accessibilityRole="header" style={styles.title}>어디든, 가고 싶은 곳부터.</Text>
+            {discover}
           </>
         )}
-      </Page>
-      {editing && (
-        <View
-          style={{
-            padding: 16,
-            paddingBottom: 34,
-            borderTopWidth: 1,
-            borderColor: ui.line,
-            backgroundColor: ui.bg,
-          }}
-        >
-          <P>하나를 선택하면 정보를 수정할 수 있어요.</P>
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            <View style={{ flex: 1 }}>
-              <Action
-                title="정보 수정"
-                secondary
-                disabled={selected.length !== 1}
-                onPress={() => {
-                  const trip = selected[0];
-                  if (trip) {
-                    setEditing(false);
-                    setSelection(new Set());
-                    router.push({
-                      pathname: "/trip/[tripId]/edit",
-                      params: { tripId: trip.id },
-                    });
-                  }
-                }}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`선택한 ${selected.length}개 여행 삭제`}
-                accessibilityState={{ disabled: !selected.length }}
-                disabled={!selected.length}
-                onPress={() => setConfirmDelete(true)}
-                style={{
-                  minHeight: 48,
-                  marginTop: 6,
-                  borderRadius: 12,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: selected.length ? "#A23C2B" : ui.line,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 17,
-                    fontWeight: "600",
-                    color: selected.length ? "white" : ui.muted,
-                  }}
-                >
-                  {selected.length}개 삭제
-                </Text>
-              </Pressable>
-            </View>
+        {main ? (
+          <View style={{ marginTop: travelling ? 0 : 24 }}>
+            <MainTrip
+              trip={main}
+              today={today}
+              onOpen={() => open(main)}
+              onToday={() => router.push({ pathname: "/trip/[tripId]/itinerary", params: { tripId: main.id, date: today } })}
+            />
           </View>
+        ) : (
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>여행은 어떻게 시작됐나요?</Text>
+            <StartChoices onPick={(way) => router.push({ pathname: "/new-trip", params: { way } })} onCollect={() => router.push("/inbox")} />
+          </View>
+        )}
+        {travelling && <View style={{ marginTop: 20 }}>{discover}</View>}
+        <View style={{ marginTop: 16 }}>
+          <LinkRow icon="bookmark-outline" text="내 보관함" detail={saved ? `${saved}곳` : undefined} onPress={() => router.push("/places")} last={!toReview} />
+          {!!toReview && <LinkRow icon="albums-outline" text="장소를 확인할 게시물" detail={`${toReview}개`} onPress={() => router.push("/inbox")} last />}
         </View>
-      )}
-      {confirmDelete && (
-        <Modal
-          visible
-          transparent
-          animationType="fade"
-          onRequestClose={() => setConfirmDelete(false)}
-        >
-          <View
-            style={{
-              flex: 1,
-              justifyContent: "center",
-              backgroundColor: "#00000066",
-              padding: 24,
-            }}
-          >
-            <View
-              accessibilityViewIsModal
-              style={{ backgroundColor: ui.bg, borderRadius: 18, padding: 22 }}
-            >
-              <H>{selected.length}개 여행을 삭제할까요?</H>
-              <P>
-                일정과 저장한 장소도 목록에서 함께 숨겨져요. ‘삭제한 여행’에서
-                복원할 수 있어요.
-              </P>
-              <Action
-                title="선택한 여행 삭제"
-                onPress={() => {
-                  const result = deleteTrips(selected.map((t) => t.id));
-                  setConfirmDelete(false);
-                  setMessage(result.message);
-                  if (result.ok) {
-                    setEditing(false);
-                    setSelection(new Set());
-                  }
-                }}
-              />
-              <Action
-                title="취소"
-                secondary
-                onPress={() => setConfirmDelete(false)}
-              />
-            </View>
-          </View>
-        </Modal>
-      )}
+        {section(ahead.some((t) => tripTime(t, today) === "now") ? "다른 여행" : "준비 중", ahead)}
+        {section("지난 여행", past)}
+      </Page>
+      <Sheet visible={menu} title="더 보기" onClose={() => setMenu(false)}>
+        <LinkRow icon="create-outline" text="여행 관리" detail={deletedTrips.length ? `삭제한 여행 ${deletedTrips.length}` : undefined} onPress={() => go("/manage-trips")} />
+        <LinkRow icon="file-tray-outline" text="받은 공유·쇼핑 리스트" onPress={() => go("/inbox")} />
+        <LinkRow icon="cloud-upload-outline" text="백업·옮기기" onPress={() => go("/backup")} last />
+        <Text style={styles.source}>도시 정보 GeoNames (CC BY 4.0)</Text>
+      </Sheet>
     </View>
   );
 }
+function IconButton({ icon, label, onPress }: { icon: React.ComponentProps<typeof Ionicons>["name"]; label: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => ({ width: 48, height: 48, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.5 : 1 })}>
+      <Ionicons name={icon} size={26} color={ui.ink} />
+    </Pressable>
+  );
+}
 const styles = StyleSheet.create({
-  heading: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 18,
-  },
-  eyebrow: { fontSize: 16, color: ui.muted, marginBottom: 7 },
-  headingTitle: {
-    fontSize: 32,
-    fontWeight: "700",
-    letterSpacing: -1,
-    color: ui.ink,
-  },
-  count: {
-    borderRadius: 22,
-    backgroundColor: "#F1F1F1",
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-  },
-  countText: { fontSize: 20, fontWeight: "600", color: ui.accent },
-  summary: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: ui.line,
-    paddingVertical: 13,
-    marginBottom: 4,
-  },
-  summaryText: { fontSize: 16, color: ui.accent, flex: 1 },
-  card: {
-    flexDirection: "row",
-    paddingVertical: 18,
-    borderBottomWidth: 1,
-    borderColor: ui.line,
-    gap: 16,
-  },
-  photoWrap: { width: 96, height: 120, borderRadius: 8, overflow: "hidden", flexShrink: 0 },
-  photo: { width: "100%", height: "100%", resizeMode: "cover", backgroundColor: ui.line },
-  number: {
-    position: "absolute",
-    top: 12,
-    left: 12,
-    backgroundColor: ui.surface,
-    borderRadius: 9,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  numberText: { fontSize: 16, fontWeight: "700", color: ui.accent },
-  body: { flex: 1, minWidth: 0, justifyContent: "center" },
-  row: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 6,
-  },
-  city: { fontSize: 16, color: ui.muted },
-  status: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    backgroundColor: "#F1F1F1",
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 4,
-  },
-  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: ui.accent },
-  statusText: { fontSize: 16, fontWeight: "600", color: ui.accent },
-  title: {
-    fontSize: 21,
-    fontWeight: "700",
-    color: ui.ink,
-    letterSpacing: -0.6,
-    marginTop: 8,
-  },
-  dates: { fontSize: 16, color: ui.muted, lineHeight: 22, marginTop: 5 },
-  footer: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 13,
-  },
-  meta: { fontSize: 16, color: ui.ink, fontWeight: "500" },
-  preview: {
-    borderTopWidth: 1,
-    borderColor: ui.line,
-    marginTop: 12,
-    paddingTop: 9,
-    flexDirection: "row",
-    gap: 4,
-    alignItems: "center",
-  },
-  previewText: { flex: 1, fontSize: 16, color: ui.muted },
+  title: { fontSize: 28, lineHeight: 36, fontWeight: "700", letterSpacing: -0.7, color: ui.ink, marginBottom: 16 },
+  section: { marginTop: 28 },
+  sectionTitle: { fontSize: 20, lineHeight: 28, fontWeight: "700", letterSpacing: -0.4, color: ui.ink, marginBottom: 12 },
+  tiles: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 20 },
+  source: { fontSize: 16, lineHeight: 22, color: ui.faint, marginTop: 16 },
 });

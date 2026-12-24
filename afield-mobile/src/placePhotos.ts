@@ -142,6 +142,11 @@ export function createPlacePhotos(io: {
       larges = [target];
       return start();
     },
+    /** Big photos for the covers on screen, after any already waiting. */
+    covers(targets: PhotoTarget[]) {
+      larges = [...larges, ...targets];
+      return start();
+    },
     get: (t: PhotoTarget, size: PhotoSize): PlacePhoto | undefined => photos.get(keyOf(t, size)) || undefined,
     any: () => [...photos.values()].some(Boolean),
     /** The link did not load: show the icon. An old link may just have expired, so it can be asked again. */

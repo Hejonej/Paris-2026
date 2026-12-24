@@ -20,6 +20,7 @@ import {
   libraryPost,
   libraryCandidateId,
   markLibraryLinked,
+  unlinkLibrary,
   removeLibraryPlace,
 } from "./inbox";
 import type { InboxItem, InboxState, SharedInput } from "./inbox";
@@ -58,6 +59,8 @@ type Inbox = {
   toLibrary: (itemId: string, candidateIds: string[], area: string) => Result;
   toTrip: (itemId: string, candidateIds: string[], tripId: string) => Result;
   linkLibrary: (placeId: string, tripId: string) => Result;
+  /** Remembers (or forgets) that these places are in the trip; the trip itself is not touched. */
+  markLinked: (placeIds: string[], tripId: string, linked: boolean) => void;
   removeLibrary: (placeId: string) => Result;
   restore: (incoming: InboxState) => Result & { added?: number };
   addShopping: (input: ShoppingInput) => Result & { id?: string };
@@ -212,6 +215,14 @@ export function InboxProvider({ children }: { children: React.ReactNode }) {
       if (!r.ok) return r;
       save(markLibraryLinked(current.current, placeId, tripId));
       return { ok: true, message: r.message };
+    },
+    markLinked: (ids, tripId, linked) => {
+      if (guard() || !ids.length) return;
+      save(
+        linked
+          ? ids.reduce((s, id) => markLibraryLinked(s, id, tripId), current.current)
+          : unlinkLibrary(current.current, ids, tripId),
+      );
     },
     removeLibrary: (placeId) => {
       if (guard()) return blocked;
