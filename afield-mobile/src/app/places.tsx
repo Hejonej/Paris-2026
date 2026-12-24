@@ -50,7 +50,7 @@ export default function SavedPlaces() {
   // The big title is on the page; once it scrolls away the top bar takes over.
   const [scrolled, setScrolled] = useState(false);
   useLayoutEffect(() => {
-    navigation.setOptions({ title: scrolled ? "저장한 곳" : "" });
+    navigation.setOptions({ title: scrolled ? "내 보관함" : "" });
   }, [scrolled, navigation]);
 
   const entries = useMemo(
@@ -81,7 +81,7 @@ export default function SavedPlaces() {
   const scopes = [
     { id: "all", label: "모든 여행" },
     ...live.filter((t) => t.candidates.length).map((t) => ({ id: t.id, label: t.name })),
-    ...(inbox.state.library.length ? [{ id: "library", label: "내 보관함" }] : []),
+    ...(inbox.state.library.length ? [{ id: "library", label: "여행 미정" }] : []),
   ];
   // Trip names only tell places apart when more than one trip is in the list.
   const manyTrips = new Set(entries.flatMap((e) => e.homes.map((h) => h.tripId))).size > 1;
@@ -110,7 +110,7 @@ export default function SavedPlaces() {
         ListHeaderComponent={
           <View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Text style={{ flex: 1, fontSize: 28, lineHeight: 36, fontWeight: "700", color: ui.ink }}>저장한 곳</Text>
+              <Text style={{ flex: 1, fontSize: 28, lineHeight: 36, fontWeight: "700", color: ui.ink }}>내 보관함</Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="장소 추가"
@@ -227,7 +227,7 @@ export default function SavedPlaces() {
                   order.map(chapterLabel).join(", "),
                   !cityOn && cityOf(e) ? cityName(cityOf(e)) : "",
                   manyTrips && scope === "all" ? [...new Set(e.homes.map((h) => h.tripName))].join(", ") : "",
-                  e.library && !e.homes.length ? "내 보관함" : "",
+                  e.library && !e.homes.length ? "여행 미정" : "",
                 ]}
                 status={dates.length ? `일정 ${datesText(dates)}` : e.confirmed ? undefined : "주소 확인 필요"}
                 tone={dates.length ? "scheduled" : e.confirmed ? "plain" : "unconfirmed"}

@@ -550,6 +550,14 @@ export function markLibraryLinked(state: InboxState, placeId: string, tripId: st
     ),
   };
 }
+export function unlinkLibrary(state: InboxState, placeIds: string[], tripId: string): InboxState {
+  return {
+    ...state,
+    library: state.library.map((p) =>
+      placeIds.includes(p.id) ? { ...p, tripIds: (p.tripIds || []).filter((id) => id !== tripId) } : p,
+    ),
+  };
+}
 export function removeLibraryPlace(state: InboxState, placeId: string) {
   return { ...state, library: state.library.filter((p) => p.id !== placeId) };
 }

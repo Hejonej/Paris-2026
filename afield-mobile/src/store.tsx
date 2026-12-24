@@ -41,6 +41,8 @@ import {
 } from "./capture";
 import { addPostToTrip } from "./inbox";
 import { mergeTrips } from "./backup";
+import { connectSaved, type SavedPick } from "./connect";
+import type { Flight } from "./planner";
 import { setSegments, validSegmentList } from "./segments";
 import { setMoveMode, setSkip, type GroundMode } from "./overview";
 import { markNotDuplicate, markRevisit, mergePlaces, samePlace } from "./duplicates";
@@ -49,7 +51,7 @@ import { markPostReviewed } from "./inspirationProgress";
 import type { TripSegment } from "./data";
 import { setEntryLine, bindEntryLocation, setLegMode } from "./routing";
 import type { EntryLocation, TravelMode } from "./data";
-import { editTrip, TripDetails } from "./tripEditing";
+import { editTrip, validateTripDetails, TripDetails } from "./tripEditing";
 import React, {
   createContext,
   useContext,
@@ -130,6 +132,13 @@ type Store = {
     end: string,
     country?: string,
   ) => string;
+  /** A trip from a draft (city, dates, stays, flights) in one step: all of it or nothing. */
+  startTrip: (draft: TripDetails & { segments?: TripSegment[]; flights?: Flight[] }) => Result & { id?: string };
+  /** Takes back a trip just made, only while nothing has been saved in it. */
+  discardTrip: (tripId: string) => boolean;
+  /** Places saved elsewhere join this trip; undoConnect takes the last connection back. */
+  connectSaved: (tripId: string, picks: SavedPick[]) => Result;
+  undoConnect: (tripId: string) => Result;
   importInstagram: (tripId: string, posts: InspirationPost[]) => Result;
   addInspirationCandidate: (
     tripId: string,
@@ -346,6 +355,7 @@ export function validTripList(parsed: any): parsed is Trip[] {
             )
   );
 }
+const savedState = (t: Trip) => JSON.stringify([t.candidates, t.importedPlaces, t.inspirations, t.days]);
 const Context = createContext<Store | null>(null);
 const KEY = "afield:sprint2:trips:v1";
 export function TripProvider({ children }: { children: React.ReactNode }) {
@@ -366,6 +376,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }
     >
   >({});
+  const connectUndo = useRef<Record<string, { before: Pick<Trip, "candidates" | "importedPlaces" | "inspirations">; after: string }>>({});
   const queue = useRef(Promise.resolve());
   useEffect(() => {
     AsyncStorage.getItem(KEY)
@@ -641,6 +652,70 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         },
       ]);
       return id;
+    },
+    startTrip: ({ segments, flights, ...details }) => {
+      const error = validateTripDetails(details);
+      if (error) return { ok: false, message: error };
+      const id = "trip-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7);
+      let next: Trip[] = [
+        ...current.current,
+        {
+          ...details,
+          id,
+          name: details.name.trim(),
+          city: details.city.trim(),
+          days: makeDays(details.start, details.end),
+          candidates: [],
+        },
+      ];
+      if (segments && segments.length > 1) {
+        const r = setSegments(next, id, segments);
+        if (!r.ok) return { ok: false, message: r.message };
+        next = r.trips;
+      }
+      if (flights?.length) {
+        const r = savePlanningPart(next, id, "flights", flights);
+        if (!r.ok) return { ok: false, message: r.message };
+        next = r.trips;
+      }
+      update(next);
+      return { ok: true, id, message: "여행을 만들었어요." };
+    },
+    discardTrip: (id) => {
+      const trip = current.current.find((t) => t.id === id);
+      const used =
+        !trip ||
+        trip.candidates.length ||
+        trip.importedPlaces?.length ||
+        trip.inspirations?.length ||
+        trip.journal?.length ||
+        trip.planning ||
+        trip.days.some((d) => d.items.length);
+      if (used) return false;
+      update(current.current.filter((t) => t.id !== id));
+      return true;
+    },
+    connectSaved: (id, picks) => {
+      const before = current.current.find((t) => t.id === id);
+      const r = connectSaved(current.current, id, picks);
+      if (r.ok && before) {
+        update(r.trips);
+        connectUndo.current[id] = {
+          before: { candidates: before.candidates, importedPlaces: before.importedPlaces, inspirations: before.inspirations },
+          after: savedState(current.current.find((t) => t.id === id)!),
+        };
+      }
+      return { ok: r.ok, message: r.message };
+    },
+    undoConnect: (id) => {
+      const undo = connectUndo.current[id];
+      const trip = current.current.find((t) => t.id === id);
+      // Anything saved or planned since then would be lost, so the connection stays.
+      if (!undo || !trip || savedState(trip) !== undo.after)
+        return { ok: false, message: "그 뒤에 바뀐 내용이 있어 되돌리지 않았어요. 장소는 가고 싶은 곳에서 뺄 수 있어요." };
+      delete connectUndo.current[id];
+      update(current.current.map((t) => (t.id === id ? { ...t, ...undo.before } : t)));
+      return { ok: true, message: "연결을 되돌렸어요." };
     },
     importInstagram: (id, posts) => {
       const result = importPosts(current.current, id, posts);

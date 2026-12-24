@@ -2,7 +2,7 @@ import { AppHeader } from "../appHeader";
 import React from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { ActivityIndicator, View, Text } from "react-native";
+import { ActivityIndicator, Platform, View, Text } from "react-native";
 import { ui } from "../theme";
 import { TripProvider, useTrips } from "../store";
 import { InboxProvider } from "../inboxStore";
@@ -43,6 +43,7 @@ function Shell() {
           header: ({ options, route }) => (
             <AppHeader
               title={options.title ?? "Afield"}
+              sheet={Platform.OS === "ios" && options.presentation === "modal"}
               back={route.name !== "chapters"}
               backContent={options.headerLeft?.({
                 tintColor: ui.ink,
@@ -56,13 +57,11 @@ function Shell() {
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="chapters"
-          options={{ title: "Afield", headerLeft: () => null }}
-        />
+        <Stack.Screen name="chapters" options={{ headerShown: false }} />
+        <Stack.Screen name="manage-trips" options={{ title: "여행 관리" }} />
         <Stack.Screen
           name="new-trip"
-          options={{ title: "새로운 여행", presentation: "modal" }}
+          options={{ headerShown: false, presentation: "modal" }}
         />
         <Stack.Screen name="inbox/index" options={{ title: "보관함" }} />
         <Stack.Screen name="inbox/[itemId]" options={{ title: "장소 확인" }} />

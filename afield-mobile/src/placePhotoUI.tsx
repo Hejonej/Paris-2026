@@ -56,6 +56,15 @@ export function useLargePhoto(target?: PhotoTarget) {
   return usePlacePhoto(target, "large");
 }
 
+/** Asks for the city covers on this screen (a handful at most: each counts in the monthly limit). */
+export function useCoverPhotos(targets: PhotoTarget[]) {
+  const wanted = targets.map((t) => t.query).join("|");
+  useEffect(() => {
+    if (wanted) void photos.covers(targets);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted]);
+}
+
 /** "사진 · author · Google Maps": Google requires it with a big photo; an author's name opens their page. */
 export function PhotoCredit({ credits }: { credits: PlacePhoto["credits"] }) {
   return (

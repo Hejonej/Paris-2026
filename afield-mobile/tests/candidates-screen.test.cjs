@@ -648,43 +648,92 @@ test("calendar modal returns an actual selected day and leaves cancel unchanged"
   assert.equal(tree.root.findAllByType("Modal").length, 0);
   await act(async () => tree.unmount());
 });
-test("new trip supports Korean city search, auto country and a calendar period over 31 days", async () => {
+const pickCity = async (view, text, label) => {
+  await act(async () => view.tree.root.findAllByType("TextInput").find((n) => n.props.accessibilityLabel === "도시").props.onChangeText(text));
+  await act(async () => tapLabel(view, label));
+};
+test("a city alone starts a trip; its name and a period over 31 days are set right there", async () => {
   const h = harness({});
   const view = await mountScreen(h, "src/app/new-trip.tsx");
-  await act(async () => {
-    view.tree.root
-      .findAllByType("TextInput")
-      .find((n) => n.props.accessibilityLabel === "여행 이름")
-      .props.onChangeText("긴 여행");
-    view.tree.root
-      .findAllByType("TextInput")
-      .find((n) => n.props.accessibilityLabel === "도시")
-      .props.onChangeText("파리");
+  assert.ok(words(view.tree).includes("여행은 어떻게 시작됐나요?"));
+  await act(async () => tapLabel(view, "가고 싶은 곳이 있어요, 도시 하나만 고르기"));
+  await pickCity(view, "파리", "Paris, France 선택");
+  const made = () => view.store.trips.find((t) => t.id.startsWith("trip-"));
+  assert.deepEqual([made().name, made().city, made().country, made().start], ["파리 여행", "Paris", "France", ""]);
+  const name = view.tree.root.findAllByType("TextInput").find((n) => n.props.accessibilityLabel === "여행 이름");
+  await act(async () => name.props.onChangeText("긴 여행"));
+  await act(async () => view.tree.root.findAllByType("TextInput").find((n) => n.props.accessibilityLabel === "여행 이름").props.onBlur());
+  await act(async () => tapLabel(view, "여행 날짜 고르기, 나중에 정해도 돼요"));
+  const now = new Date("2026-11-14T00:00:00Z");
+  const iso = (m) => { const d = new Date(now.getFullYear(), now.getMonth() + m, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; };
+  await act(async () => tapLabel(view, "다음 달"));
+  await act(async () => tapLabel(view, iso(1)));
+  await act(async () => tapLabel(view, "다음 달"));
+  await act(async () => tapLabel(view, "다음 달"));
+  await act(async () => tapLabel(view, iso(3)));
+  await act(async () => tapText(view, "완료"));
+  assert.equal(made().name, "긴 여행");
+  assert.deepEqual([made().start, made().end], [iso(1), iso(3)]);
+  assert.ok(made().days.length > 31);
+  await act(async () => tapText(view, "여행 홈으로"));
+  assert.equal(h.navigation.at(-1).params.tripId, made().id);
+  await act(async () => view.tree.unmount());
+});
+test("going back from a trip just made by city picks again without leaving a stray trip", async () => {
+  const h = harness({ way: "city" });
+  const view = await mountScreen(h, "src/app/new-trip.tsx");
+  const count = view.store.trips.length;
+  await pickCity(view, "도쿄", "Tokyo, Japan 선택");
+  assert.equal(view.store.trips.length, count + 1);
+  await act(async () => tapLabel(view, "이전 단계"));
+  assert.equal(view.store.trips.length, count);
+  assert.equal(view.store.deletedTrips.length, 0);
+  await act(async () => view.tree.unmount());
+});
+test("with nothing decided no trip is made: 새로운 여행 leads to collecting places", async () => {
+  const h = harness({});
+  const view = await mountScreen(h, "src/app/new-trip.tsx");
+  const count = view.store.trips.length;
+  await act(async () => tapLabel(view, "아직 정해진 건 없어요, 장소부터 모아 보기"));
+  assert.equal(h.navigation.at(-1), "/inbox");
+  assert.equal(view.store.trips.length, count);
+  await act(async () => view.tree.unmount());
+});
+test("a pasted booking is shown first and becomes a trip with dates, stays and flights only after 맞아요", async () => {
+  const h = harness({ way: "booked" }, null, {
+    clipboard: ["2026년 12월 18일", "TW501", "21:40 ICN 인천국제공항", "12월 19일", "10:15 SYD 시드니", "2026년 12월 30일", "MU744", "09:20 SYD 시드니", "16:50 PVG 상하이", "2027년 1월 2일", "MU5041", "01:30 PVG 상하이", "04:30 ICN 인천국제공항"].join("\n"),
   });
-  const city = view.tree.root.findAll(
-    (n) =>
-      n.type === "Pressable" &&
-      n.props.accessibilityLabel === "Paris, France 선택",
-  )[0];
-  assert.ok(city);
-  await act(async () => city.props.onPress());
-  await act(async () => {
-    const fields = view.tree.root.findAll(
-      (n) => typeof n.type === "function" && n.type.name === "DateField",
-    );
-    fields.find((n) => n.props.label === "시작일").props.onChange("2026-12-01");
-    fields.find((n) => n.props.label === "종료일").props.onChange("2027-02-01");
-  });
-  const submit = view.tree.root.findAll(
-    (n) => n.type === "Text" && n.children.includes("다음 · 항공편과 숙소"),
-  )[0].parent;
-  await act(async () => submit.props.onPress());
-  const trip = view.store.trips.find((t) => t.name === "긴 여행");
-  assert.equal(h.navigation.at(-1).pathname, "/trip/[tripId]/plan");
-  assert.equal(h.navigation.at(-1).params.setup, "1");
-  assert.equal(trip.city, "Paris");
-  assert.equal(trip.country, "France");
-  assert.equal(trip.days.length, 63);
+  const view = await mountScreen(h, "src/app/new-trip.tsx");
+  const count = view.store.trips.length;
+  await act(async () => tapText(view, "복사한 예약 내역 붙여넣기"));
+  assert.ok(words(view.tree).includes("이게 맞나요?"));
+  assert.equal(view.store.trips.length, count);
+  await act(async () => tapText(view, "맞아요, 여행 만들기"));
+  const trip = view.store.trips.at(-1);
+  assert.equal(view.store.trips.length, count + 1);
+  assert.deepEqual([trip.name, trip.start, trip.end], ["시드니 여행", "2026-12-18", "2027-01-02"]);
+  assert.equal(JSON.stringify(trip.segments.map((s) => s.city)), '["Sydney","Shanghai"]');
+  assert.equal(JSON.stringify(trip.planning.flights.map((f) => f.kind)), '["arrival","transfer","departure"]');
+  await act(async () => tapText(view, "숙소 넣기"));
+  assert.equal(h.navigation.at(-1).params.focus, "stays");
+  await act(async () => view.tree.unmount());
+});
+test("a new trip offers places saved before, connects them on a tap and takes that back", async () => {
+  const seed = harness({}).load("src/data.ts").trips;
+  const lune = { id: "imported-lune", name: "Lune", category: "", area: "", description: "", image: "", query: "Lune", sourcePostIds: [], address: "1 Rue, Berlin", matchStatus: "confirmed" };
+  const raw = JSON.stringify(seed.map((t) => (t.id === "berlin" ? { ...t, candidates: ["imported-lune"], importedPlaces: [lune] } : t)));
+  const h = harness({ way: "city" }, raw);
+  const view = await mountScreen(h, "src/app/new-trip.tsx");
+  await pickCity(view, "베를린", "Berlin, Germany 선택");
+  const made = () => view.store.trips.at(-1);
+  assert.equal(made().candidates.length, 0);
+  assert.ok(words(view.tree).includes("저장해 둔 베를린 장소가 1곳 있어요"));
+  await act(async () => tapText(view, "1곳 연결하기"));
+  assert.equal(made().importedPlaces[0].matchStatus, "confirmed");
+  assert.equal(made().candidates.length, 1);
+  await act(async () => tapLabel(view, "장소 연결 되돌리기"));
+  assert.equal(made().candidates.length, 0);
+  assert.equal(view.store.trips.find((t) => t.id === "berlin").candidates.length, 1);
   await act(async () => view.tree.unmount());
 });
 test("cancelled and malformed JSON picking do not mutate existing trips", async () => {
@@ -1053,139 +1102,80 @@ test("selected next stop explains the actual preceding recommended start", async
   await act(async () => view.tree.unmount());
 });
 
-test("new chapter offers Sydney with one creation action and a separate visual guide", async () => {
-  const h = harness({});
-  const view = await mountScreen(h, "src/app/new-trip.tsx");
-  await act(async () =>
-    view.tree.root
-      .findAllByType("TextInput")
-      .find((n) => n.props.accessibilityLabel === "도시")
-      .props.onChangeText("시드니"),
-  );
-  const city = view.tree.root.findAll(
-    (n) =>
-      n.type === "Pressable" &&
-      n.props.accessibilityLabel === "Sydney, Australia 선택",
-  )[0];
-  assert.ok(city);
-  await act(async () => city.props.onPress());
-  assert.ok(words(view.tree).includes("Australia"));
-  assert.equal(words(view.tree).includes("만들고 Instagram 가져오기"), false);
-  await act(async () =>
-    view.tree.root
-      .findAll(
-        (n) =>
-          n.type === "Text" && n.children.includes("Instagram 가져오기 가이드"),
-      )[0]
-      .parent.props.onPress(),
-  );
+test("the Instagram guide stays with the import screen", async () => {
+  const h = harness({ tripId: "paris" });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/instagram.tsx");
+  await act(async () => tapText(view, "Instagram 가져오기 가이드"));
   assert.equal(view.tree.root.findAllByType("Modal").length, 1);
-  for (let i = 0; i < 3; i++)
-    await act(async () =>
-      view.tree.root
-        .findAll((n) => n.type === "Text" && n.children.includes("다음"))[0]
-        .parent.props.onPress(),
-    );
+  for (let i = 0; i < 3; i++) await act(async () => tapText(view, "다음"));
   assert.ok(words(view.tree).includes("압축을 풀고 JSON"));
-  await act(async () =>
-    view.tree.root
-      .findAll(
-        (n) => n.type === "Text" && n.children.includes("가이드 닫기"),
-      )[0]
-      .parent.props.onPress(),
-  );
+  await act(async () => tapText(view, "가이드 닫기"));
   assert.equal(view.tree.root.findAllByType("Modal").length, 0);
   await act(async () => view.tree.unmount());
 });
-test("list edit mode selects without opening, confirms bulk delete, and restores chapters", async () => {
-  const h = harness({});
+test("the first screen opens a trip, today's plan while travelling, and keeps management behind ···", async () => {
+  const seed = harness({}).load("src/data.ts").trips;
+  const d = new Date("2026-11-14T00:00:00Z");
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const now = { ...seed[1], id: "now", name: "지금 여행", start: today, end: today, days: [{ date: today, items: [{ id: "x", time: "10:00", name: "Higher Ground" }] }] };
+  const h = harness({}, JSON.stringify([...seed, now]));
   const view = await mountScreen(h, "src/app/chapters.tsx");
+  await act(async () => tapLabel(view, "오늘 이어가기, 다음은 Higher Ground"));
+  assert.equal(JSON.stringify(h.navigation.at(-1)), JSON.stringify({ pathname: "/trip/[tripId]/itinerary", params: { tripId: "now", date: today } }));
+  await act(async () => tapLabel(view, "지금 여행, 여행 중 · 1일째, 여행 열기"));
+  assert.equal(h.navigation.at(-1).params.tripId, "now");
+  await act(async () => tapLabel(view, "새 여행"));
+  assert.equal(h.navigation.at(-1), "/new-trip");
+  assert.equal(words(view.tree).includes("백업"), false);
+  await act(async () => tapLabel(view, "더 보기"));
+  await act(async () => tapLabel(view, "여행 관리"));
+  assert.equal(h.navigation.at(-1), "/manage-trips");
+  await act(async () => view.tree.unmount());
+});
+test("with no trips the first screen asks how the trip started and saves a copied link right away", async () => {
+  const h = harness({}, "[]", { clipboard: "https://www.instagram.com/p/ABC123/" });
+  const view = await mountScreen(h, "src/app/chapters.tsx");
+  assert.ok(words(view.tree).includes("여행은 어떻게 시작됐나요?"));
+  await act(async () => tapLabel(view, "링크 붙여넣기"));
+  assert.equal(view.inbox.state.items.length, 1);
+  assert.equal(h.navigation.at(-1).pathname, "/inbox/[itemId]");
+  await act(async () => tapLabel(view, "이미 예약했어요, 항공권 캡처로 여행 만들기"));
+  assert.equal(h.navigation.at(-1).params.way, "booked");
+  await act(async () => view.tree.unmount());
+});
+test("trip management selects without opening, confirms bulk delete, and restores trips", async () => {
+  const h = harness({});
+  const view = await mountScreen(h, "src/app/manage-trips.tsx");
   const trips = [...view.store.trips];
-  const pressText = async (text) =>
-    act(async () =>
-      view.tree.root
-        .findAll((n) => n.type === "Text" && n.children.includes(text))[0]
-        .parent.props.onPress(),
-    );
-  await pressText("편집");
-  const select = async (trip) =>
-    act(async () =>
-      view.tree.root
-        .findAll(
-          (n) =>
-            n.type === "Pressable" &&
-            n.props.accessibilityLabel === `${trip.name} 선택`,
-        )[0]
-        .props.onPress(),
-    );
-  await select(trips[0]);
-  await select(trips[1]);
+  await act(async () => tapText(view, "선택"));
+  await act(async () => tapLabel(view, `${trips[0].name} 선택`));
+  await act(async () => tapLabel(view, `${trips[1].name} 선택`));
   assert.equal(h.navigation.length, 0);
-  const remove = view.tree.root.findAll(
-    (n) =>
-      n.type === "Pressable" &&
-      n.props.accessibilityLabel === "선택한 2개 여행 삭제",
-  )[0];
-  await act(async () => remove.props.onPress());
-  await pressText("취소");
+  await act(async () => tapLabel(view, "선택한 2개 여행 삭제"));
+  await act(async () => tapText(view, "취소"));
   assert.equal(view.store.trips.length, trips.length);
-  await act(async () => remove.props.onPress());
-  await pressText("선택한 여행 삭제");
+  await act(async () => tapLabel(view, "선택한 2개 여행 삭제"));
+  await act(async () => tapText(view, "선택한 여행 삭제"));
   assert.equal(view.store.trips.length, trips.length - 2);
   assert.equal(view.store.deletedTrips.length, 2);
-  await pressText("삭제한 여행 2개 보기");
-  await pressText(`${trips[0].name} 복원`);
+  await act(async () => tapLabel(view, `${trips[0].name} 복원`));
   assert.ok(view.store.trips.some((t) => t.id === trips[0].id));
   await act(async () => view.tree.unmount());
 });
-test("list edit mode supports select all, clears selection on done, and edits only one chapter", async () => {
+test("trip management selects all, clears the selection on 완료, and opens one trip to edit", async () => {
   const h = harness({});
-  const view = await mountScreen(h, "src/app/chapters.tsx");
+  const view = await mountScreen(h, "src/app/manage-trips.tsx");
   const trip = view.store.trips[0];
-  const press = async (text) =>
-    act(async () =>
-      view.tree.root
-        .findAll((n) => n.type === "Text" && n.children.includes(text))[0]
-        .parent.props.onPress(),
-    );
-  await press("편집");
-  await press("전체 선택");
-  assert.equal(
-    view.tree.root
-      .findAll(
-        (n) =>
-          n.type === "Pressable" && n.props.accessibilityRole === "checkbox",
-      )
-      .every((n) => n.props.accessibilityState.checked),
-    true,
-  );
-  assert.equal(
-    view.tree.root.findAll(
-      (n) => n.type === "Text" && n.children.includes("정보 수정"),
-    )[0].parent.props.disabled,
-    true,
-  );
-  await press("완료");
-  await press("편집");
-  assert.equal(
-    view.tree.root
-      .findAll(
-        (n) =>
-          n.type === "Pressable" && n.props.accessibilityRole === "checkbox",
-      )
-      .some((n) => n.props.accessibilityState.checked),
-    false,
-  );
-  await act(async () =>
-    view.tree.root
-      .findAll(
-        (n) =>
-          n.type === "Pressable" &&
-          n.props.accessibilityLabel === `${trip.name} 선택`,
-      )[0]
-      .props.onPress(),
-  );
-  await press("정보 수정");
+  const checks = () => view.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox").map((n) => n.props.accessibilityState.checked);
+  await act(async () => tapText(view, "선택"));
+  await act(async () => tapText(view, "전체 선택"));
+  assert.ok(checks().length && checks().every(Boolean));
+  await act(async () => tapText(view, "완료"));
+  await act(async () => tapText(view, "선택"));
+  assert.equal(checks().some(Boolean), false);
+  await act(async () => tapText(view, "완료"));
+  await act(async () => tapLabel(view, `${trip.name} 정보 수정`));
+  assert.equal(h.navigation.at(-1).pathname, "/trip/[tripId]/edit");
   assert.equal(h.navigation.at(-1).params.tripId, trip.id);
   await act(async () => view.tree.unmount());
 });
