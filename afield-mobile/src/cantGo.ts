@@ -56,13 +56,31 @@ const norm = (q = "") => q.trim().toLowerCase().replace(/\s+/g, " ");
 const kindOf = (trip: Trip) => (e: Entry) =>
   flightStep(e, trip) ? ("flight" as const) : entryActivity(e, trip);
 
-/** Stops that can fall through: today or later, not done yet, and not a flight, a stay or a move. */
+/**
+ * Checking in or out, or the hotel itself. Something done at the hotel (요가, 샤워, 조식) is tagged 숙소
+ * too because its name says 호텔, but it can be skipped like any other stop.
+ */
+function isStayStop(trip: Trip, entry: Entry): boolean {
+  if (/체크 ?인|체크 ?아웃|check.?in|check.?out/i.test(entry.name)) return true;
+  return !!trip.planning?.stays?.some((s) => norm(s.name) === norm(entry.name));
+}
+
+/** Goes back to 가고 싶은 곳 when it leaves the day. Bookings, and things done at the hotel, are not places to keep. */
+function keepsPlace(trip: Trip, entry: Entry): boolean {
+  if (entry.anchorKey) return false;
+  if (kindOf(trip)(entry) !== "stay") return true;
+  const id = entry.placeId || entry.location?.placeId;
+  return tripPlaces(trip).some((p) => p.id === id && norm(p.name) === norm(entry.name));
+}
+
+/** Stops that can fall through: today or later, not done yet, and not a flight, a check-in or a move. */
 export function canFallThrough(trip: Trip, date: string, entry: Entry, today = localToday()): boolean {
   return (
     date >= today &&
     !entry.visitedOn &&
     !/^(flight|in|out|stay)-/.test(entry.anchorKey || "") &&
-    !["flight", "stay", "transport"].includes(kindOf(trip)(entry)) &&
+    !["flight", "transport"].includes(kindOf(trip)(entry)) &&
+    !isStayStop(trip, entry) &&
     !trip.journal?.some((r) => r.entryId === entry.id)
   );
 }
@@ -195,6 +213,19 @@ function modeFor(trip: Trip, distance: number): Leg["mode"] {
   return walk ? "walking" : modes.find((m) => m !== "walking") || "walking";
 }
 
+/**
+ * "건너뛰기" on the home screen: takes one stop off today and leaves every other time as it is, since the
+ * skipped time has usually passed already. Undefined for a booking, which goes through 못 가게 됐어요 instead.
+ */
+export function skipStop(trip: Trip, date: string, entryId: string, today = localToday()): { days: Day[]; returned: Entry[] } | undefined {
+  const entry = trip.days.find((d) => d.date === date)?.items.find((e) => e.id === entryId);
+  if (!entry || !canFallThrough(trip, date, entry, today) || pinnedTime(trip, date, entry)) return undefined;
+  return {
+    days: trip.days.map((d) => (d.date === date ? { ...d, items: d.items.filter((e) => e.id !== entryId) } : d)),
+    returned: keepsPlace(trip, entry) ? [entry] : [],
+  };
+}
+
 /** Everything that could be done about one stop, best first. `where` gives coordinates once looked up. */
 export function cantGoOptions(
   trip: Trip,
@@ -214,8 +245,7 @@ export function cantGoOptions(
   const query = entryLocation(lost)?.query || "";
   const point = (e?: Entry) => (e ? where(entryLocation(e)?.query || "") : undefined);
   const before = legsAround(trip, date, day.items, index - 1, index + 1, where);
-  // Bookings are not places to keep, the same as when they are deleted from the day.
-  const keeps = !lost.anchorKey;
+  const keeps = keepsPlace(trip, lost);
   const outText = keeps ? `${name} · 가고 싶은 곳에 남겨 둬요` : name;
   const daysWith = (items: Entry[], legs?: Record<string, Leg["mode"]>) =>
     trip.days.map((d) => (d.date === date ? { ...d, items, travelModes: { ...d.travelModes, ...legs } } : d));

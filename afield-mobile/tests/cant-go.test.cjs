@@ -23,7 +23,7 @@ function load(file) {
   );
   return m.exports;
 }
-const { cantGoOptions, canFallThrough } = load("src/cantGo.ts");
+const { cantGoOptions, canFallThrough, skipStop } = load("src/cantGo.ts");
 const { applyChatDays, editSnapshot } = load("src/manualEditing.ts");
 const { validMoveHistory } = load("src/replanning.ts");
 const { defaultConditions } = load("src/planner.ts");
@@ -145,4 +145,34 @@ test("past, done, flight and hotel stops are not offered", () => {
   assert.equal(canFallThrough(t, D1, { ...t.days[0].items[0], visitedOn: D1 }, D1), false);
   assert.equal(canFallThrough(t, D1, { id: "x", name: "도착", time: "09:00", anchorKey: "flight-1-" + D1, tag: "transport" }, D1), false);
   assert.equal(canFallThrough(t, D1, { id: "y", name: "Hotel", time: "15:00", anchorKey: "in-1", tag: "stay" }, D1), false);
+});
+
+test("something done at the hotel can be skipped; checking in, the hotel itself and flights cannot", () => {
+  const t = tripOf();
+  t.planning.stays = [{ id: "s", name: "Hotel Windsor", query: "1 Spring St", start: D1, end: D3 }];
+  const e = (name, over = {}) => ({ id: "h", name, time: "08:00", ...over });
+  const at = { location: { label: "호텔", query: "1 Spring St", description: "" } };
+  assert.equal(canFallThrough(t, D1, e("호텔 헬스장 요가", at), D1), true);
+  assert.equal(canFallThrough(t, D1, e("호텔 헬스장 요가"), D1), true);
+  assert.equal(canFallThrough(t, D1, e("호텔에서 샤워·외출 준비", { tag: "stay" }), D1), true);
+  for (const name of ["호텔 체크인", "숙소 체크아웃", "Hotel Windsor"]) assert.equal(canFallThrough(t, D1, e(name, { tag: "stay" }), D1), false, name);
+});
+
+test("skipping takes off only that stop, keeps every time, and keeps places but not hotel chores", () => {
+  const t = tripOf();
+  const yoga = { id: "yoga", name: "호텔 헬스장 요가", time: "08:00" };
+  t.days[0].items.unshift(yoga);
+  const chore = skipStop(t, D1, "yoga", D1);
+  assert.deepEqual(plain(chore.days[0].items), plain(t.days[0].items.slice(1)));
+  assert.deepEqual(plain(chore.returned), []);
+  assert.deepEqual(plain(cantGoOptions(t, D1, "yoga", where, D1, 1).at(-1).summary.out), ["호텔 헬스장 요가"]);
+  const sight = skipStop(t, D1, "e-Beach B", D1);
+  assert.deepEqual(plain(sight.days[0].items.map((e) => e.time)), ["08:00", "10:00", "15:00", "16:00"]);
+  assert.deepEqual(plain(sight.returned.map((e) => e.id)), ["e-Beach B"]);
+});
+
+test("a booking is not skipped in one tap", () => {
+  const t = tripOf();
+  t.planning.fixed = [{ id: "f", date: D1, time: "13:30", name: "Beach B", duration: 60 }];
+  assert.equal(skipStop(t, D1, "e-Beach B", D1), undefined);
 });

@@ -4507,3 +4507,35 @@ test("moving a stop keeps its identity, drops a stale visit mark and never doubl
   assert.equal(moveStop(t, "gone", "2027-01-02", "아침"), undefined);
   await act(async () => v.tree.unmount());
 });
+
+test("home: 건너뛰기 takes today's stop off without marking it done, and 되돌리기 puts it back", async () => {
+  const items = [
+    { id: "yoga", name: "호텔 헬스장 요가", time: "08:00" },
+    { id: "a", name: "Garden A", time: "10:00", placeId: "a", location: { label: "Garden A", query: "Garden A, Paris", description: "", placeId: "a" } },
+    { id: "b", name: "Museum B", time: "15:00" },
+  ];
+  const trip = {
+    id: "paris", name: "Paris", city: "Paris", start: "2026-11-14", end: "2026-11-14", candidates: [], inspirations: [],
+    importedPlaces: [{ id: "a", name: "Garden A", query: "Garden A, Paris", address: "Garden A, Paris", area: "Paris", category: "관광", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed" }],
+    days: [{ date: "2026-11-14", items }],
+  };
+  const h = harness({ tripId: "paris" }, JSON.stringify([trip]));
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/index.tsx");
+  const ids = () => [...view.store.trips[0].days[0].items.map((e) => e.id)];
+  await act(async () => tapLabel(view, "호텔 헬스장 요가 건너뛰기"));
+  assert.deepEqual(ids(), ["a", "b"]);
+  assert.ok(view.store.trips[0].days[0].items.every((e) => !e.visitedOn));
+  assert.deepEqual([...view.store.trips[0].candidates], []);
+  // A double tap lands on the next stop's button: it must stay.
+  await act(async () => tapLabel(view, "Garden A 건너뛰기"));
+  assert.deepEqual(ids(), ["a", "b"]);
+  await act(async () => tapLabel(view, "호텔 헬스장 요가 건너뛰기 되돌리기"));
+  assert.deepEqual(ids(), ["yoga", "a", "b"]);
+  assert.ok(!words(view.tree).includes("되돌리기"));
+  await act(async () => new Promise((r) => setTimeout(r, 750)));
+  await act(async () => tapLabel(view, "호텔 헬스장 요가 건너뛰기"));
+  // Any later change to the schedule ends the undo.
+  await act(async () => tapLabel(view, "Garden A 완료"));
+  assert.ok(!words(view.tree).includes("되돌리기"));
+  await act(async () => view.tree.unmount());
+});
