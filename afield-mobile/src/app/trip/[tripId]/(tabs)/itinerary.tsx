@@ -640,7 +640,7 @@ export default function Itinerary() {
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text
                   accessibilityRole="header"
-                  style={{ fontSize: 24, lineHeight: 31, fontWeight: "700", letterSpacing: -0.4, color: ui.ink }}
+                  style={{ fontSize: 21, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3, color: ui.ink }}
                 >
                   {dateLabel(day.date)}
                 </Text>

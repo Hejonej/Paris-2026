@@ -307,16 +307,16 @@ export default function Candidates() {
         ) : (
         <View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 8 }}>
-            <Text style={{ flex: 1, fontSize: 28, lineHeight: 36, fontWeight: "700", color: ui.ink }}>가고 싶은 곳</Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="장소 직접 추가"
               onPress={() => router.push({ pathname: "/trip/[tripId]/recommend", params: { tripId, tab: "manual" } })}
-              style={{ height: 36, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 18, backgroundColor: ui.ink, marginRight: 4 }}
+              style={{ height: 36, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 18, backgroundColor: ui.ink }}
             >
               <Ionicons name="add" size={18} color="#fff" />
               <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>추가</Text>
             </Pressable>
+            <View style={{ flex: 1 }} />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="장소 검색"

@@ -41,6 +41,8 @@ export default function TripTabs() {
         freezeOnBlur: false,
         header: ({ options }) => (
           <AppHeader
+            // Home shows the trip name big on its photo already.
+            large={options.title !== "홈"}
             title={
               typeof options.headerTitle === "string"
                 ? options.headerTitle
@@ -86,7 +88,7 @@ export default function TripTabs() {
               justifyContent: "center",
             }}
           >
-            <Text style={{ color: ui.accent, fontSize: 18, fontWeight: "600" }}>
+            <Text style={{ color: ui.accent, fontSize: 18, fontWeight: "400" }}>
               {returningPlan
                 ? "‹ AI 계획"
                 : returning

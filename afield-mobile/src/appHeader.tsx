@@ -7,10 +7,13 @@ export function AppHeader({
   title,
   back = true,
   backContent,
+  large = false,
 }: {
   title: string;
   back?: boolean;
   backContent?: React.ReactNode;
+  /** 일정 · 가고 싶은 곳 · 기록: the name is the page title, clearly bigger than the way back beside it. */
+  large?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   return (
@@ -37,11 +40,14 @@ export function AppHeader({
         )}
         <Text
           accessibilityRole="header"
-          numberOfLines={2}
+          numberOfLines={large ? 1 : 2}
+          adjustsFontSizeToFit={large}
+          minimumFontScale={0.7}
           style={{
             flex: 1,
             minWidth: 0,
-            fontSize: 17,
+            fontSize: large ? 24 : 17,
+            letterSpacing: large ? -0.4 : 0,
             fontWeight: "700",
             color: ui.ink,
             textAlign: back ? "left" : "center",
