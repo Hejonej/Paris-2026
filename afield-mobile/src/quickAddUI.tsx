@@ -12,6 +12,8 @@ import { placeText } from "./placeText";
 import { datesText, searchSaved } from "./savedSearch";
 import type { SavedHit } from "./savedSearch";
 import { Action, Field, Label } from "./ui";
+import { useGoodSpots } from "./goodSpotUI";
+import { hoursTarget } from "./placeHoursStore";
 import { WhenPicker } from "./whenPicker";
 import { ui } from "./theme";
 
@@ -44,7 +46,7 @@ export function QuickAdd({
   const [google, setGoogle] = useState<{ query: string; city: string; rows: GoogleMatch[] }>();
   const [busy, setBusy] = useState(false);
   const [searchNote, setSearchNote] = useState("");
-  const [pick, setPick] = useState<WhenPick>(() => ({ when: defaultWhen(trip, day.date) }));
+  const [pick, setPick] = useState<WhenPick>();
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const request = useRef(0);
@@ -118,19 +120,32 @@ export function QuickAdd({
     });
     if (r.error) return setError(r.error);
     const added = r.days.find((d) => d.date === day.date)!.items.find((e) => !day.items.some((x) => x.id === e.id))!;
-    const days = insertStop(trip, day.date, added, pick);
+    const days = insertStop(trip, day.date, added, when);
     if (!days) return setError("이 자리에는 넣지 못했어요. 다른 때를 골라 주세요.");
     const message = onSave(days, place && picked?.google ? { placeId: place.id, match: picked.google } : undefined);
     if (message) setError(message);
   }
   const name = picked?.name || q;
   // Meals are offered once the place picked is somewhere to eat.
+  const address = picked?.google ? picked.google.query || picked.google.address : picked?.saved?.place.query || "";
+  const savedGoogleId = picked?.saved && "googlePlaceId" in picked.saved.place ? picked.saved.place.googlePlaceId : undefined;
   const draft: Entry = {
     id: "new-stop",
     time: "12:00",
     name,
     tag: picked ? inferActivity(picked.name, picked.saved?.place.category) : "other",
+    ...(picked ? { location: { label: name, query: address, description: "" } } : {}),
   };
+  const { spots } = useGoodSpots(trip, picked ? draft : undefined, {
+    date: day.date,
+    category: picked?.saved?.place.category,
+    target: picked
+      ? hoursTarget({ name: picked.name, query: address, address: picked.address, googlePlaceId: picked.google?.googlePlaceId || savedGoogleId })
+      : undefined,
+  });
+  // Until the traveler picks a time of day, the place goes where it fits this day best.
+  const good = spots[0];
+  const when = pick || (good ? { when: good.when, after: good.spot.after } : { when: defaultWhen(trip, day.date) });
 
   return (
     <View>
@@ -272,7 +287,8 @@ export function QuickAdd({
         trip={trip}
         date={day.date}
         entry={draft}
-        pick={pick}
+        pick={when}
+        good={good}
         label="하루 중 언제 갈까요?"
         onPick={(next) => {
           setPick(next);

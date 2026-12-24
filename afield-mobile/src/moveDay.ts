@@ -150,7 +150,7 @@ export function spotsFor(trip: Trip, to: string, entry: Entry, when: string): Sp
     const day = fit(i);
     if (!day) continue;
     const n = stopNumbers(trip, day, arrival).get(entry.id);
-    const name = (e: Entry) => `‘${placeText(e.name)}’`;
+    const name = (e: Entry) => `‘${flightStep(e, trip)?.label || placeText(e.name)}’`;
     spots.push({
       after: others[i - 1]?.id || "",
       number: n ? `${n}번째` : "",
@@ -158,6 +158,9 @@ export function spotsFor(trip: Trip, to: string, entry: Entry, when: string): Sp
       day,
     });
   }
+  // Around flights and hotels several spots share a number, which then tells nothing.
+  const twice = new Set(spots.map((s) => s.number).filter((n, i, all) => all.indexOf(n) !== i));
+  for (const s of spots) if (twice.has(s.number)) s.number = "";
   return spots;
 }
 

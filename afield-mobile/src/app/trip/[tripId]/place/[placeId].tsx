@@ -3,10 +3,10 @@ import { cityName, searchCities } from "../../../../segments";
 import { multiCity, placeCity } from "../../../../tripCity";
 import { shownWhen } from "../../../../moveDay";
 import React, { useEffect, useMemo, useState } from "react";
-import { Text, View, FlatList, Pressable, Linking, ScrollView, StyleSheet } from "react-native";
+import { Text, View, Pressable, Linking, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { Page, H, P, Label, Action, Field, s } from "../../../../ui";
+import { Page, H, P, Label, Action, Field } from "../../../../ui";
 import { Sheet } from "../../../../sheet";
 import { MoreDays, PlaceVisits } from "../../../../moreDays";
 import { MoveDay } from "../../../../moveDayUI";
@@ -26,8 +26,8 @@ import { useTrips } from "../../../../store";
 import { setPendingUndo, takePendingUndo } from "../../../../candidateUndo";
 import { RevisitButton } from "../../../../revisitUI";
 import { placeNoteFromPost } from "../../../../instagram";
-import { WhenPicker } from "../../../../whenPicker";
-import { type WhenPick, defaultWhen } from "../../../../moveDay";
+import { AddVisit } from "../../../../addVisitUI";
+import { type WhenPick } from "../../../../moveDay";
 import { ui } from "../../../../theme";
 import { canFallThrough } from "../../../../cantGo";
 import { KindPicker } from "../../../../kindPicker";
@@ -66,11 +66,6 @@ function Place() {
   const stop = entryPlace(trip, placeId);
   const info = (stop || tripPlaces(trip).find((p) => p.id === placeId)) as PlaceInfo | ImportedPlace | undefined;
   const stopPosts = useMemo(() => entryPosts(trip, placeId), [trip, placeId]);
-  const [timing, setTiming] = useState<"ai" | "fixed">(
-    addToDay === "1" ? "fixed" : "ai",
-  );
-  const [date, setDate] = useState(initialDate || "");
-  const [visitPick, setVisitPick] = useState<WhenPick>();
   const [message, setMessage] = useState("");
   const [addOpen, setAddOpen] = useState(addToDay === "1");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -117,11 +112,8 @@ function Place() {
     kindsPicked || guessChapters({ name: placeText(info.name), category: info.category, note: savedNote, description: info.description });
   const imported = "matchStatus" in info;
   const confirmed = !imported || info.matchStatus === "confirmed";
-  const selectedDay = trip.days.find((d) => d.date === date) || trip.days[0];
-  const selected = selectedDay?.date;
-  const visitWhen = visitPick || { when: selected ? defaultWhen(trip, selected) : "오전" };
   // What would be added, for the times of day that suit this place.
-  const draft = { id: "new-stop", time: "12:00", name: info.name, placeId };
+  const draft = { id: "new-stop", time: "12:00", name: info.name, placeId, location: { label: info.name, query: info.query, description: "", placeId } };
   // Opened from a stop: that very stop, even when it is not linked to this saved place yet.
   const isHere = (e: { id: string; placeId?: string; location?: { placeId?: string } }) =>
     (e.placeId || e.location?.placeId) === placeId || `entry:${e.id}` === placeId || (!!entryId && e.id === entryId);
@@ -186,22 +178,15 @@ function Place() {
       pathname: "/trip/[tripId]/(tabs)/candidates",
       params: { tripId, returnTo, date: initialDate },
     });
-  function add() {
-    const result = place(
-      tripId,
-      placeId,
-      info!.name,
-      selected || "",
-      visitWhen,
-    );
-    setMessage(result.message);
-    if (result.ok) {
-      setAddOpen(false);
-      router.dismissTo({
-        pathname: "/trip/[tripId]/itinerary",
-        params: { tripId, date: selected, addedPlace: placeId },
-      });
-    }
+  function add(day: string, pick: WhenPick) {
+    const result = place(tripId, placeId, info!.name, day, pick);
+    if (!result.ok) return result.message;
+    setAddOpen(false);
+    router.dismissTo({
+      pathname: "/trip/[tripId]/itinerary",
+      params: { tripId, date: day, addedPlace: placeId },
+    });
+    return "";
   }
   function addDays(visits: { date: string; pick: WhenPick }[]) {
     for (const v of visits) {
@@ -676,7 +661,7 @@ function Place() {
         {editor}
       </Sheet>
       <Sheet visible={moreOpen} title="다른 날에 한 번 더 가기" onClose={() => setMoreOpen(false)}>
-        <MoreDays trip={trip} entry={draft} placeId={placeId} city={city} onAdd={addDays} />
+        <MoreDays trip={trip} entry={draft} placeId={placeId} city={city} category={info.category} target={photoTarget(info, confirmed)} onAdd={addDays} />
       </Sheet>
       <Sheet visible={!!moveFor} title="날짜 변경" onClose={() => setMoveFor(null)}>
         {!!moveFor && (
@@ -703,164 +688,24 @@ function Place() {
         title="언제 방문할까요?"
         onClose={() => setAddOpen(false)}
       >
-        <P>저장한 장소는 그대로 두고, 방문 시점만 선택해요.</P>
-        {(
-          [
-            {
-              id: "ai",
-              label: "아직 미정 · AI가 배치",
-              description: "방문 날짜와 때는 AI가 자동으로 정해요",
-            },
-            {
-              id: "fixed",
-              label: "날짜를 직접 고를게요",
-              description: "날짜와 오전·오후·밤, 순서를 골라 추가해요",
-            },
-          ] as const
-        ).map((option) => (
-          <Pressable
-            key={option.id}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: timing === option.id }}
-            onPress={() => {
-              setTiming(option.id);
-              setMessage("");
+        {trip.days.length ? (
+          <AddVisit
+            trip={trip}
+            entry={draft}
+            city={city}
+            category={info.category}
+            target={photoTarget(info, confirmed)}
+            askedDate={addToDay === "1" && trip.days.some((d) => d.date === initialDate) ? initialDate : undefined}
+            onAdd={add}
+            onLater={() => {
+              if (!saved) {
+                const r = saveCandidate(tripId, placeId);
+                if (!r.ok) return setMessage(r.message);
+              }
+              setAddOpen(false);
+              router.push({ pathname: "/trip/[tripId]/plan", params: { tripId } });
             }}
-            style={{
-              minHeight: 76,
-              paddingVertical: 14,
-              borderBottomWidth: 1,
-              borderColor: ui.line,
-              flexDirection: "row",
-              gap: 12,
-              alignItems: "center",
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 19,
-                color: timing === option.id ? ui.blue : ui.muted,
-              }}
-            >
-              {timing === option.id ? "●" : "○"}
-            </Text>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>
-                {option.label}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 16,
-                  lineHeight: 22,
-                  color: ui.muted,
-                  marginTop: 4,
-                }}
-              >
-                {option.description}
-              </Text>
-            </View>
-          </Pressable>
-        ))}
-        {timing === "ai" ? (
-          <View style={{ marginTop: 20 }}>
-            <P>
-              주소가 확인된 가고 싶은 곳을 모아 AI 계획에서 제안받아요. 지금은
-              일정에 추가하지 않아요.
-            </P>
-            <Action
-              title="모은 장소로 AI 일정 만들기 →"
-              tone="primary"
-              onPress={() => {
-                if (!saved) {
-                  const r = saveCandidate(tripId, placeId);
-                  if (!r.ok) {
-                    setMessage(r.message);
-                    return;
-                  }
-                }
-                setAddOpen(false);
-                router.push({
-                  pathname: "/trip/[tripId]/plan",
-                  params: { tripId },
-                });
-              }}
-            />
-            <Action
-              title="저장한 장소 보기"
-              tone="link"
-              onPress={() => {
-                setAddOpen(false);
-                list();
-              }}
-            />
-          </View>
-        ) : trip.days.length ? (
-          <View style={{ marginTop: 20 }}>
-            <FlatList
-              data={trip.days}
-              keyExtractor={(d) => d.date}
-              horizontal
-              style={{ flexGrow: 0, flexShrink: 0 }}
-              contentContainerStyle={{ gap: 8, paddingBottom: 16 }}
-              renderItem={({ item: d }) => (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={dateLabel(d.date)}
-                  accessibilityState={{ selected: selected === d.date }}
-                  onPress={() => {
-                    setDate(d.date);
-                    setVisitPick(undefined);
-                    setMessage("");
-                  }}
-                  style={[
-                    s.chip,
-                    {
-                      backgroundColor: selected === d.date ? ui.lemon : ui.subtle,
-                      borderWidth: 1,
-                      borderColor: selected === d.date ? ui.ink : ui.subtle,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{ color: ui.ink, fontWeight: selected === d.date ? "700" : "400" }}
-                  >
-                    {dateLabel(d.date)}
-                  </Text>
-                </Pressable>
-              )}
-            />
-            {!!selected && (
-              <WhenPicker
-                trip={trip}
-                date={selected}
-                entry={draft}
-                pick={visitWhen}
-                label="하루 중 언제 갈까요?"
-                onPick={(next) => {
-                  setVisitPick(next);
-                  setMessage("");
-                }}
-              />
-            )}
-            {!!message && (
-              <Text
-                accessibilityRole="alert"
-                style={{
-                  color: ui.danger,
-                  backgroundColor: ui.dangerSoft,
-                  padding: 12,
-                  marginBottom: 12,
-                }}
-              >
-                {message}
-              </Text>
-            )}
-            <Action
-              title="이 날 일정에 추가"
-              tone="primary"
-              onPress={add}
-            />
-          </View>
+          />
         ) : (
           <View style={{ marginTop: 20 }}>
             <P>먼저 여행 날짜를 정해 주세요.</P>

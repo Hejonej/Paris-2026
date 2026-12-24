@@ -872,9 +872,8 @@ test("an imported candidate requires explicit location confirmation before sched
       )[0]
       .parent.props.onPress(),
   );
-  const day = detail.store.trips[0].days[0];
-  assert.equal(day.items.length, 3);
-  assert.equal(day.items[0].must, true);
+  assert.equal(detail.store.trips[0].days[0].items[0].must, true);
+  const day = detail.store.trips[0].days.find((d) => d.items.some((i) => i.placeId === target.id));
   assert.equal(
     day.items.find((i) => i.placeId === target.id).location.query,
     "Exact Street, Paris",
@@ -1759,50 +1758,38 @@ test("in-app place search fills the selected address without creating a timed vi
   await act(async () => detail.tree.unmount());
 });
 
-test("the default day and part of the day add without editing; a picked part and order are kept", async () => {
-  const plainHarness = harness({ tripId: "paris", placeId: "ofr" });
-  const plain = await mountScreen(
-    plainHarness,
-    "src/app/trip/[tripId]/place/[placeId].tsx",
-  );
-  const count = plain.store.trips[0].days[0].items.length;
-  await act(async () => openMore(plain));
-  await act(async () => tapText(plain, "일정에 넣기"));
-  await act(async () => tapText(plain, "날짜를 직접 고를게요"));
-  await act(async () =>
-    plain.tree.root
-      .findAll(
-        (n) =>
-          n.type === "Text" &&
-          n.children.includes("이 날 일정에 추가"),
-      )[0]
-      .parent.props.onPress(),
-  );
-  assert.equal(plain.store.trips[0].days[0].items.length, count + 1);
-  assert.equal(
-    plainHarness.navigation.at(-1).params.date,
-    plain.store.trips[0].days[0].date,
-  );
-  await act(async () => plain.tree.unmount());
-  const h = harness({ tripId: "paris", placeId: "ofr" });
-  const detail = await mountScreen(
-    h,
-    "src/app/trip/[tripId]/place/[placeId].tsx",
-  );
-  await act(async () => openMore(detail));
-  await act(async () => tapText(detail, "일정에 넣기"));
-  await act(async () => tapText(detail, "날짜를 직접 고를게요"));
-  const day = detail.store.trips[0].days[0];
-  const initialCount = day.items.length;
-  assert.ok(!words(detail.tree).includes("방문 시간"));
-  await act(async () => tapLabel(detail, "오전"));
-  await act(async () => tapText(detail, "이 날 일정에 추가"));
-  const after = detail.store.trips[0].days[0];
-  assert.equal(after.items.length, initialCount + 1);
+test("일정에 넣기 suggests a day still ahead, already picked; another day and order can be picked by hand", async () => {
+  const button = (view) =>
+    view.tree.root.findAll((n) => n.type === "Text" && /에 넣기$/.test(n.children.join("")) && n.children.join("") !== "일정에 넣기")[0];
+  const open = async () => {
+    const h = harness({ tripId: "paris", placeId: "ofr", date: "2026-11-12" });
+    const view = await mountScreen(h, "src/app/trip/[tripId]/place/[placeId].tsx");
+    await act(async () => openMore(view));
+    await act(async () => tapText(view, "일정에 넣기"));
+    return { h, view };
+  };
+  // One tap adds the first suggestion, never on a day gone by (the clock is 2026-11-14).
+  const one = await open();
+  assert.ok(words(one.view.tree).includes("추천 자리"));
+  const title = button(one.view).children.join("");
+  await act(async () => tapText(one.view, title));
+  const added = one.view.store.trips[0].days.find((d) => d.items.some((e) => e.placeId === "ofr"));
+  assert.ok(added.date >= "2026-11-14", added.date);
+  assert.equal(one.h.navigation.at(-1).params.date, added.date);
+  await act(async () => one.view.tree.unmount());
+
+  const { h, view } = await open();
+  await act(async () => tapLabel(view, "날짜를 직접 고를게요"));
+  assert.ok(!words(view.tree).includes("방문 시간"));
+  assert.equal(view.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityLabel === "11월 12일 (목)").length, 0);
+  await act(async () => tapLabel(view, "11월 15일 (일)"));
+  await act(async () => tapLabel(view, "오전"));
+  await act(async () => tapText(view, "이 날 일정에 추가"));
+  const day = view.store.trips[0].days.find((d) => d.date === "2026-11-15");
   const { shownWhen } = h.load("src/moveDay.ts");
-  assert.equal(shownWhen(detail.store.trips[0], after.date, after.items.find((e) => e.placeId === "ofr")), "오전");
+  assert.equal(shownWhen(view.store.trips[0], day.date, day.items.find((e) => e.placeId === "ofr")), "오전");
   assert.equal(h.navigation.at(-1).params.date, day.date);
-  await act(async () => detail.tree.unmount());
+  await act(async () => view.tree.unmount());
 });
 
 test("trip cover selection previews, saves persistently and can restore the default without altering itinerary", async () => {
@@ -2254,7 +2241,7 @@ test("adding an unverified saved place to a day confirms its address before open
   assert.equal(
     view.tree.root
       .findAllByType("Pressable")
-      .some((n) => n.props.accessibilityLabel === "오후"),
+      .some((n) => n.props.accessibilityLabel === "날짜를 직접 고를게요"),
     false,
   );
   await act(async () => tapText(view, "검색에 없으면 주소 직접 입력"));
@@ -2268,7 +2255,7 @@ test("adding an unverified saved place to a day confirms its address before open
   assert.equal(
     view.tree.root
       .findAllByType("Pressable")
-      .some((n) => n.props.accessibilityLabel === "오후"),
+      .some((n) => n.props.accessibilityLabel === "날짜를 직접 고를게요"),
     true,
   );
   assert.equal(
@@ -4398,10 +4385,12 @@ test("the + sheet: a saved place typed in the other language is found at once, w
   await act(async () => tapLabel(view, "이 날 일정에 장소 바로 추가"));
   const box = () => view.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "장소 검색어")[0];
   await act(async () => box().props.onChangeText("royal bot"));
+  assert.ok(view.tree.root.findAll((n) => n.props?.accessibilityLabel === "저장한 곳 선택: 로열 보태닉 가든스").length);
+  assert.equal(calls, 0);
+  // Picking it looks up where it is and its hours, for the suggestion only: adding works without them.
   await act(async () => tapLabel(view, "저장한 곳 선택: 로열 보태닉 가든스"));
   await act(async () => tapText(view, "로열 보태닉 가든스 추가"));
   assert.equal(view.store.trips[0].days[0].items.filter((e) => e.placeId === pid).length, 1);
-  assert.equal(calls, 0);
   await act(async () => view.tree.unmount());
 });
 

@@ -5,6 +5,8 @@ import { placeDates, datesText } from "./savedSearch";
 import { citiesOn } from "./segments";
 import { localToday } from "./planner";
 import { type WhenPick, defaultWhen, shownWhen } from "./moveDay";
+import { useGoodSpots } from "./goodSpotUI";
+import type { HoursTarget } from "./placeHours";
 import { WhenPicker } from "./whenPicker";
 import { Action, Label, P } from "./ui";
 import { ui } from "./theme";
@@ -56,18 +58,22 @@ export function PlaceVisits({ trip, visits, onOpen, onMove, onMore }: {
 }
 
 /** Pick one or more other days for a place already on the schedule, each with its own part of the day. */
-export function MoreDays({ trip, entry, placeId, city, onAdd }: {
+export function MoreDays({ trip, entry, placeId, city, category, target, onAdd }: {
   trip: Trip;
   /** The visit about to be added, for the times of day that suit it. */
   entry: Entry;
   placeId: string;
   /** The place's city: days spent elsewhere are marked, not blocked. */
   city?: string;
+  category?: string;
+  target?: HoursTarget;
   /** Returns a problem to show, or "" when every day was added. */
   onAdd: (visits: { date: string; pick: WhenPick }[]) => string;
 }) {
   const [picked, setPicked] = useState<Record<string, WhenPick>>({});
   const [error, setError] = useState("");
+  const { spots } = useGoodSpots(trip, entry, { city, category, target });
+  const goodOn = (date: string) => spots.find((s) => s.date === date);
   const on = new Set(placeDates(trip, placeId));
   const inCity = (date: string) => !city || citiesOn(trip, date).some((c) => c.city.toLowerCase() === city.toLowerCase());
   const today = localToday();
@@ -88,8 +94,9 @@ export function MoreDays({ trip, entry, placeId, city, onAdd }: {
             onPress={() => {
               setError("");
               setPicked((now) => {
+                const good = goodOn(d.date);
                 const { [d.date]: old, ...rest } = now;
-                return old === undefined ? { ...now, [d.date]: { when: defaultWhen(trip, d.date) } } : rest;
+                return old === undefined ? { ...now, [d.date]: good ? { when: good.when, after: good.spot.after } : { when: defaultWhen(trip, d.date) } } : rest;
               });
             }}
             style={{
@@ -126,6 +133,7 @@ export function MoreDays({ trip, entry, placeId, city, onAdd }: {
           date={date}
           entry={entry}
           pick={picked[date]}
+          good={goodOn(date)}
           label={`${datesText([date])} 언제 갈까요?`}
           onPick={(next) => {
             setError("");
