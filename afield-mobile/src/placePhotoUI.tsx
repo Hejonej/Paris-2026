@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useSyncExternalStore } from "react";
 import { Image, Linking, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PLACE_PHOTOS_KEY, createPlacePhotos } from "./placePhotos";
 import type { PhotoSize, PhotoTarget, PlacePhoto } from "./placePhotos";
@@ -90,35 +91,27 @@ export function PlacePhotoLarge({ target, height = 240 }: { target?: PhotoTarget
   );
 }
 
-/**
- * The photo on the 다음 card. Its space is held while the photo is on the way, so 완료 does not move
- * under the finger when it arrives; with no photo (or none left this month) the space goes away.
- */
-export function NextPhoto({ target, label }: { target?: PhotoTarget; label: string }) {
-  const photo = usePlacePhoto(target, "large");
-  const [asking, setAsking] = useState(!!target);
-  const query = target?.query;
-  useEffect(() => {
-    if (!target) return setAsking(false);
-    let here = true;
-    setAsking(true);
-    void photos.open(target).finally(() => here && setAsking(false));
-    return () => {
-      here = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
-  if (!photo && !asking) return null;
+/** The square on the 다음 card: the 종류 icon until a photo is here, so nothing moves when it arrives. */
+export function NextPhoto({ target, label, icon }: { target?: PhotoTarget; label: string; icon: React.ComponentProps<typeof Ionicons>["name"] }) {
+  // The large one, as on the place page: one photo serves both and counts once.
+  const photo = useLargePhoto(target);
   return (
-    <View style={{ height: 156, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, backgroundColor: ui.subtle, overflow: "hidden" }}>
+    <View style={{ width: 108, height: 108, borderRadius: radius.control, backgroundColor: ui.subtle, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+      <Ionicons name={icon} size={30} color={ui.faint} />
       {!!photo && (
-        <Image source={{ uri: photo.uri }} onError={photo.failed} accessibilityLabel={label} style={{ width: "100%", height: 156 }} />
+        <Image
+          key={photo.uri}
+          source={{ uri: photo.uri }}
+          onError={photo.failed}
+          accessibilityLabel={label}
+          style={{ position: "absolute", width: 108, height: 108 }}
+        />
       )}
     </View>
   );
 }
 
-/** The credit for NextPhoto, at the foot of the same card so the buttons stay close to the name. */
+/** The credit for NextPhoto, at the foot of the same card under the buttons. */
 export function NextPhotoCredit({ target }: { target?: PhotoTarget }) {
   const photo = usePlacePhoto(target, "large");
   return photo ? <PhotoCredit credits={photo.credits} /> : null;

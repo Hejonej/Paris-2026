@@ -44,7 +44,7 @@ import { mergeTrips } from "./backup";
 import { setSegments, validSegmentList } from "./segments";
 import { setMoveMode, setSkip, type GroundMode } from "./overview";
 import { markNotDuplicate, markRevisit, mergePlaces, samePlace } from "./duplicates";
-import { mergePostCandidates, undoPostMerge, removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
+import { mergePostCandidates, undoPostMerge, excludeStop, removeCandidate, restoreCandidate, type RemovedCandidate } from "./candidateEditing";
 import { markPostReviewed } from "./inspirationProgress";
 import type { TripSegment } from "./data";
 import { setEntryLine, bindEntryLocation, setLegMode } from "./routing";
@@ -173,6 +173,8 @@ type Store = {
   setMoveMode: (tripId: string, key: string, mode: GroundMode | undefined) => Result;
   removeCandidate: (tripId: string, placeId: string) => Result & { removed?: RemovedCandidate };
   restoreCandidate: (removed: RemovedCandidate) => Result;
+  /** 이번 여행에서 제외; undoManualEdit puts the stop and its place back. */
+  excludeStop: (tripId: string, date: string, entryId: string) => Result;
   mergePostCandidates: (tripId: string, postId: string, keepId: string, ids: string[]) => Result;
   undoPostMerge: (tripId: string, postId: string, before: ExtractedCandidate[]) => Result;
   mergePlaces: (tripId: string, keepId: string, dropId: string) => Result;
@@ -359,7 +361,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         before: Day[];
         beforeHistory?: Trip["replanHistory"];
         beforePlanning?: Trip["planning"];
-        beforeCandidates?: Pick<Trip, "candidates" | "importedPlaces">;
+        beforeCandidates?: Pick<Trip, "candidates" | "importedPlaces"> & Partial<Pick<Trip, "inspirations">>;
         after: string;
       }
     >
@@ -776,6 +778,21 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const result = removeCandidate(current.current, id, placeId);
       if (result.ok) update(result.trips);
       return { ok: result.ok, message: result.message, removed: result.removed };
+    },
+    excludeStop: (id, date, entryId) => {
+      const before = current.current.find((t) => t.id === id);
+      const result = excludeStop(current.current, id, date, entryId);
+      if (result.ok && before) {
+        editUndo.current[id] = {
+          before: before.days,
+          beforeHistory: before.replanHistory,
+          beforePlanning: before.planning,
+          beforeCandidates: { candidates: before.candidates, importedPlaces: before.importedPlaces, inspirations: before.inspirations },
+          after: editSnapshot(result.trips.find((t) => t.id === id)!),
+        };
+        update(result.trips);
+      }
+      return { ok: result.ok, message: result.message };
     },
     restoreCandidate: (removed) => {
       const result = restoreCandidate(current.current, removed);

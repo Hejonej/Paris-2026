@@ -4208,7 +4208,25 @@ test("못 가게 됐어요 changes the day only after 이대로 바꾸기, shows
   });
   const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
   const names = () => view.store.trips[0].days[0].items.map((e) => e.name);
-  await act(async () => tapLabel(view, "Garden A 못 가게 됐어요, 대안 보기"));
+  const pause = (ms) => act(async () => new Promise((r) => setTimeout(r, ms)));
+  // The card itself says nothing about a problem: the choices sit behind ···.
+  assert.equal(words(view.tree).includes("못 가게"), false);
+  const manage = async (title) => {
+    await act(async () => tapLabel(view, "Garden A 일정 관리"));
+    await act(async () => tapText(view, title));
+    await pause(450);
+  };
+  await manage("이번 여행에서 제외");
+  assert.deepEqual([...names()], ["Museum B"]);
+  assert.equal(view.store.trips[0].candidates.includes("a"), false);
+  assert.equal(view.store.trips[0].importedPlaces.some((p) => p.id === "a"), false);
+  await act(async () => tapText(view, "되돌리기"));
+  assert.deepEqual([...names()], ["Garden A", "Museum B"]);
+  assert.ok(view.store.trips[0].importedPlaces.some((p) => p.id === "a"));
+  await manage("일정에서 빼고 가고 싶은 곳에 남기기");
+  assert.ok(view.store.trips[0].candidates.includes("a"));
+  await act(async () => tapText(view, "되돌리기"));
+  await manage("근처 다른 곳으로 바꾸기");
   for (let i = 0; i < 20; i++) await act(async () => new Promise((r) => setTimeout(r, 2)));
   const shown = words(view.tree);
   for (const text of ["대신 Museum C 가기", "빠짐", "Garden A · 가고 싶은 곳에 남겨 둬요", "추가", "Museum C · 아침", "지금 여는지 지도에서 한 번 더"])

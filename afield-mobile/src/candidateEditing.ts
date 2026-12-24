@@ -1,6 +1,7 @@
 // Taking a place back out of 가고 싶은 곳 (e.g. the same café picked twice under two names),
 // with everything needed to put it back exactly where it was.
 import type { ExtractedCandidate, ImportedPlace, Trip } from "./data";
+import { applyChatDays, editSnapshot } from "./manualEditing";
 
 export type RemovedCandidate = {
   tripId: string;
@@ -42,6 +43,32 @@ export function removeCandidate(trips: Trip[], tripId: string, placeId: string) 
     trips: trips.map((t) => (t.id === tripId ? next : t)),
     removed: { tripId, placeId, candidateIndex, place, placeIndex, reviewedPosts } as RemovedCandidate,
   };
+}
+
+/**
+ * 이번 여행에서 제외: the stop leaves the day and its place leaves 가고 싶은 곳, so AI plans don't bring
+ * it back. A place that is still on another day (or already visited) keeps its place there.
+ */
+export function excludeStop(trips: Trip[], tripId: string, date: string, entryId: string) {
+  const trip = trips.find((t) => t.id === tripId && !t.deletedAt);
+  const entry = trip?.days.find((d) => d.date === date)?.items.find((e) => e.id === entryId);
+  if (!trip || !entry) return { trips, ok: false, message: "일정에서 이 장소를 찾을 수 없어요." };
+  const off = applyChatDays(
+    trips,
+    tripId,
+    trip.days.map((d) => (d.date === date ? { ...d, items: d.items.filter((e) => e.id !== entryId) } : d)),
+    editSnapshot(trip),
+  );
+  if (!off.ok) return off;
+  const placeId = entry.placeId || entry.location?.placeId;
+  // A stop's place can be missing from 가고 싶은 곳; listing it first lets one path take it out fully.
+  const listed = off.trips.map((t) =>
+    t.id === tripId && placeId && !t.candidates.includes(placeId) ? { ...t, candidates: [...t.candidates, placeId] } : t,
+  );
+  const out = placeId ? removeCandidate(listed, tripId, placeId) : undefined;
+  return out?.ok
+    ? { trips: out.trips, ok: true, message: `${entry.name}, 이번 여행에서 제외했어요.` }
+    : { trips: off.trips, ok: true, message: placeId ? `${entry.name}, 이 날에서 뺐어요. 다른 날 일정에는 남아 있어요.` : `${entry.name}, 일정에서 뺐어요.` };
 }
 
 export function restoreCandidate(trips: Trip[], r: RemovedCandidate) {

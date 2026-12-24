@@ -22,7 +22,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { routeMode } from "../../../../planner";
 import { inspirationProgress } from "../../../../inspirationProgress";
 import { ActivityButton } from "../../../../activityUI";
-import { entryActivity } from "../../../../activities";
+import { activityLabels, entryActivity } from "../../../../activities";
+import { KIND_ICON } from "../../../../placeRow";
+import { placeCity } from "../../../../tripCity";
 import {
   journeyStop,
   missingPlacePrompt,
@@ -67,9 +69,9 @@ import { photoTarget } from "../../../../placePhotos";
 import { NextPhoto, NextPhotoCredit } from "../../../../placePhotoUI";
 import { JournalPhoto } from "../../../../journalUI";
 import { Keep } from "../../../../keep";
-import { citiesOn } from "../../../../segments";
+import { cityName, citiesOn } from "../../../../segments";
 import { CantGo } from "../../../../cantGoUI";
-import { canFallThrough } from "../../../../cantGo";
+import { canFallThrough, kindsOf } from "../../../../cantGo";
 import { MoveDay } from "../../../../moveDayUI";
 import { shownWhen } from "../../../../moveDay";
 import { useInbox } from "../../../../inboxStore";
@@ -86,6 +88,7 @@ export default function Itinerary() {
     canUndoManualEdit,
     setVisit,
     applyChatDays,
+    excludeStop,
     confirmPlace,
   } = useTrips();
   const inbox = useInbox();
@@ -122,7 +125,9 @@ export default function Itinerary() {
   const [sortPick, setSortPick] = useState<Set<string> | null>(null);
   const [sortBusy, setSortBusy] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  // 못 가게 됐어요: the stop's id, or "" to pick the stop first.
+  // The next card's ···: what to do with that stop instead.
+  const [changeFor, setChangeFor] = useState<Entry | null>(null);
+  // 다른 곳으로 바꾸기 (a stop that falls through): the stop's id, or "" to pick the stop first.
   const [cantGoFor, setCantGoFor] = useState<string | null>(null);
   // 날짜 변경: the stop's id, or "" to pick the stop first.
   const [moveFor, setMoveFor] = useState<string | null>(null);
@@ -384,6 +389,17 @@ export default function Itinerary() {
         false,
       ),
     );
+  }
+  // 이번 여행에서 제외: off this day and out of 가고 싶은 곳 too; the toast brings both back.
+  function exclude(item: Entry) {
+    if (!trip || !day) return;
+    confirmPinned(item, "이번 여행에서 제외할까요", () => {
+      const r = excludeStop(trip.id, day.date, item.id);
+      if (!r.ok) return setError(r.message);
+      setError("");
+      editHaptic();
+      showToast(r.message);
+    });
   }
   const sortable = (e: Entry) => !!trip && !!day && !pinnedTime(trip, day.date, e) && !!entryLocation(e);
   function startSort() {
@@ -711,26 +727,44 @@ export default function Itinerary() {
           {departsToNext && renderDeparture()}
           {!!nextUp && (
             <View style={styles.next}>
-              <NextPhoto key={nextUp.id} target={nextPhoto} label={`${placeText(nextUp.name)} 사진`} />
               <View style={styles.nextBody}>
-              <View accessible accessibilityLabel={`다음 일정 ${whenLabel(trip, day.date, nextUp)} ${placeText(nextUp.name)}`}>
-                <Text style={styles.nextLabel}>다음 · {whenLabel(trip, day.date, nextUp)}</Text>
-                <Text style={styles.nextName} numberOfLines={2}>
-                  {placeText(nextUp.name)}
-                </Text>
-              </View>
-              <View style={styles.nextRow}>
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 14 }}>
+                <NextPhoto
+                  target={nextPhoto}
+                  label={`${placeText(nextUp.name)} 사진`}
+                  icon={KIND_ICON[(trip && kindsOf(trip, nextUp)[0]) || "etc"]}
+                />
+                <View
+                  accessible
+                  accessibilityLabel={`다음 일정 ${whenLabel(trip, day.date, nextUp)} ${placeText(nextUp.name)}`}
+                  style={{ flex: 1, minWidth: 0 }}
+                >
+                  <Text style={styles.nextLabel}>다음 · {whenLabel(trip, day.date, nextUp)}</Text>
+                  <Text style={styles.nextName} numberOfLines={2}>
+                    {placeText(nextUp.name)}
+                  </Text>
+                  <Text style={styles.nextLabel} numberOfLines={1}>
+                    {[
+                      nextUp.customTag || nextSaved?.category || activityLabels[entryActivity(nextUp, trip)],
+                      trip && nextSaved ? cityName(placeCity(trip, nextSaved)) : "",
+                    ].filter(Boolean).join(" · ")}
+                  </Text>
+                </View>
                 {!!trip && canFallThrough(trip, day.date, nextUp) && (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`${placeText(nextUp.name)} 못 가게 됐어요, 대안 보기`}
-                    onPress={() => setCantGoFor(nextUp.id)}
-                    style={styles.cantGoLink}
+                    accessibilityLabel={`${placeText(nextUp.name)} 일정 관리`}
+                    onPress={() => {
+                      editHaptic();
+                      setChangeFor(nextUp);
+                    }}
+                    style={styles.nextMore}
                   >
-                    <Text style={styles.cantGoText}>못 가게 됐어요</Text>
+                    <Ionicons name="ellipsis-horizontal" size={20} color={ui.muted} />
                   </Pressable>
                 )}
-                <View style={{ flexGrow: 1 }} />
+              </View>
+              <View style={styles.nextRow}>
                 {!!nextLocation && (
                   <Pressable
                     accessibilityRole="button"
@@ -738,6 +772,7 @@ export default function Itinerary() {
                     onPress={() => open(navigationUrl(nextLocation, day.travelModes?.[legKey("origin", nextUp.id)] || planningModes(trip?.planning)[0]))}
                     style={styles.nextButton}
                   >
+                    <Ionicons name="navigate" size={16} color={ui.ink} />
                     <Text style={styles.nextButtonText}>길찾기</Text>
                   </Pressable>
                 )}
@@ -747,7 +782,10 @@ export default function Itinerary() {
                   onPress={() => toggleVisit(nextUp)}
                   style={[styles.nextButton, { backgroundColor: ui.ink, borderColor: ui.ink }]}
                 >
-                  <Text style={[styles.nextButtonText, { color: "#fff" }]}>완료</Text>
+                  <Ionicons name="checkmark" size={18} color="#fff" />
+                  <Text style={[styles.nextButtonText, { color: "#fff" }]}>
+                    {trip && visitEligible(nextUp, trip) ? "방문 완료" : "완료"}
+                  </Text>
                 </Pressable>
               </View>
               <NextPhotoCredit target={nextPhoto} />
@@ -1740,7 +1778,7 @@ export default function Itinerary() {
         </Sheet>
       )}
       {!!trip && !!day && (
-        <Sheet visible={cantGoFor !== null} title="못 가게 됐어요" onClose={() => setCantGoFor(null)} fill>
+        <Sheet visible={cantGoFor !== null} title="다른 곳으로 바꾸기" onClose={() => setCantGoFor(null)} fill>
           {cantGoFor !== null && (
             <CantGo
               key={cantGoFor}
@@ -1855,6 +1893,37 @@ export default function Itinerary() {
         </Sheet>
       )}
       {!!trip && (
+        <Sheet visible={!!changeFor} title="이 장소의 일정 관리" onClose={() => setChangeFor(null)}>
+          {(
+            [
+              // This menu has to be gone before the next sheet can open (iOS shows one at a time).
+              ["swap-horizontal-outline", "근처 다른 곳으로 바꾸기", (e) => setTimeout(() => setCantGoFor(e.id), 400)],
+              ["calendar-outline", "다른 날짜로 옮기기", (e) => setTimeout(() => setMoveFor(e.id), 400)],
+              ...(day && trip.days.some((d) => d.date > day.date)
+                ? [["sparkles-outline", "AI로 일정 다시 짜기", (e: Entry) =>
+                    router.push({ pathname: "/trip/[tripId]/replan", params: { tripId, date: day.date, entryId: e.id } })]]
+                : []),
+              ["bookmark-outline", "일정에서 빼고 가고 싶은 곳에 남기기", (e) => setTimeout(() => deleteEntry(e), 400)],
+              ["remove-circle-outline", "이번 여행에서 제외", (e) => setTimeout(() => exclude(e), 400)],
+            ] as [React.ComponentProps<typeof Ionicons>["name"], string, (e: Entry) => void][]
+          ).map(([icon, label, go]) => (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              onPress={() => {
+                const entry = changeFor;
+                setChangeFor(null);
+                if (entry) go(entry);
+              }}
+              style={styles.menuRow}
+            >
+              <Ionicons name={icon} size={20} color={ui.ink} />
+              <Text style={styles.menuText}>{label}</Text>
+            </Pressable>
+          ))}
+        </Sheet>
+      )}
+      {!!trip && (
         <Sheet visible={menuOpen} title={day ? dateLabel(day.date) : "일정"} onClose={() => setMenuOpen(false)}>
           {(
             [
@@ -1862,7 +1931,7 @@ export default function Itinerary() {
                 "이 날",
                 [
                   !!day?.items.length && ["calendar-outline", "장소 날짜 변경", () => setTimeout(() => setMoveFor(""), 400)],
-                  !!trip && day?.items.some((e) => canFallThrough(trip, day.date, e)) && ["close-circle-outline", "못 가게 된 곳, 대안 보기", () => setTimeout(() => setCantGoFor(""), 400)],
+                  !!trip && day?.items.some((e) => canFallThrough(trip, day.date, e)) && ["swap-horizontal-outline", "근처 다른 곳으로 바꾸기", () => setTimeout(() => setCantGoFor(""), 400)],
                   day && !!visits?.remaining.length && ["git-branch-outline", "못 간 곳, 남은 날짜에 나눠 넣기", () =>
                     router.push({ pathname: "/trip/[tripId]/replan", params: { tripId, date: day.date } })],
                   ["search-outline", day ? "이 날짜에 갈 장소 찾기" : "예시 장소 둘러보기", () =>
@@ -2025,18 +2094,21 @@ function removedStops(before: Day[], after: Day[]): Entry[] {
   return before.flatMap((d) => d.items).filter((e) => !kept.has(e.id));
 }
 const styles = StyleSheet.create({
-  nextRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 16 },
-  cantGoLink: { minHeight: 44, justifyContent: "center" },
-  cantGoText: { fontSize: 16, color: ui.muted },
+  nextRow: { flexDirection: "row", gap: 8, marginTop: 14 },
+  // Pulled into the corner: a 44pt touch area whose dots line up with the card's edge.
+  nextMore: { width: 44, height: 44, marginTop: -8, marginRight: -10, alignItems: "center", justifyContent: "center" },
   next: {
     ...cardLayer,
     marginBottom: 16,
   },
-  nextBody: { padding: 18, paddingTop: 16, paddingBottom: 14 },
+  nextBody: { padding: 14 },
   nextLabel: { fontSize: 16, lineHeight: 22, color: ui.muted },
-  nextName: { fontSize: 22, lineHeight: 29, fontWeight: "700", letterSpacing: -0.4, color: ui.ink, marginTop: 4 },
+  nextName: { fontSize: 22, lineHeight: 29, fontWeight: "700", letterSpacing: -0.4, color: ui.ink, marginVertical: 2 },
   nextButton: {
+    flex: 1,
     flexDirection: "row",
+    justifyContent: "center",
+    gap: 8,
     alignItems: "center",
     minHeight: 44,
     paddingHorizontal: 18,

@@ -85,7 +85,7 @@ export function canFallThrough(trip: Trip, date: string, entry: Entry, today = l
   );
 }
 
-function kindsOf(trip: Trip, entry: Entry): ChapterId[] {
+export function kindsOf(trip: Trip, entry: Entry): ChapterId[] {
   const id = entry.placeId || entry.location?.placeId;
   const p = tripPlaces(trip).find((x) => x.id === id);
   return p ? chaptersOf(p) : guessChapters({ name: entry.name, category: entry.customTag });

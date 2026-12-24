@@ -44,7 +44,7 @@ export function CantGo({
   if (!lost)
     return (
       <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-        <Text style={st.question}>어디를 못 가게 됐나요?</Text>
+        <Text style={st.question}>어디를 바꿀까요?</Text>
         {stops.map((e) => (
           <Pressable key={e.id} accessibilityRole="button" onPress={() => setPicked(e.id)} style={st.stop}>
             <Text style={st.stopName} numberOfLines={2}>{placeText(e.name)}</Text>

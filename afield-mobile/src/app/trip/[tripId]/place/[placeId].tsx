@@ -357,7 +357,7 @@ function Place() {
       hereEntry && hereDay && !hereEntry.visitedOn && ["calendar-outline", "날짜 변경", () =>
         // The menu has to be gone before the next sheet can open (iOS shows one at a time).
         setTimeout(() => setMoveFor({ date: hereDay.date, id: hereEntry.id }), 400)],
-      hereEntry && hereDay && canFallThrough(trip, hereDay.date, hereEntry) && ["close-circle-outline", "못 가게 됐어요 · 대안 보기", () =>
+      hereEntry && hereDay && canFallThrough(trip, hereDay.date, hereEntry) && ["swap-horizontal-outline", "근처 다른 곳으로 바꾸기", () =>
         router.dismissTo({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date: hereDay.date, cantGo: hereEntry.id } })],
       hereEntry && hereDay && ["swap-horizontal-outline", "다른 장소로 바꾸기", () =>
         router.push({ pathname: "/trip/[tripId]/entry/[entryId]", params: { tripId, date: hereDay.date, entryId: hereEntry.id } })],
