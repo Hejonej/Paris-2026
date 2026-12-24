@@ -4539,3 +4539,45 @@ test("home: 건너뛰기 takes today's stop off without marking it done, and 되
   assert.ok(!words(view.tree).includes("되돌리기"));
   await act(async () => view.tree.unmount());
 });
+test("the schedule asks one photo for the next stop only, and leaving the hotel is one line that opens", async () => {
+  const place = (id, name) => ({
+    id, name, query: `${name}, Paris`, address: `${name}, Paris`, area: "Paris", category: "관광", description: "", image: "", sourcePostIds: [], matchStatus: "confirmed",
+  });
+  const stop = (id, name, time) => ({ id: "e-" + id, name, time, placeId: id, location: { label: name, query: `${name}, Paris`, description: "", placeId: id } });
+  const trip = {
+    id: "paris", name: "Paris", city: "Paris", start: "2026-11-13", end: "2026-11-15", candidates: [], inspirations: [],
+    planning: {
+      rangeStart: "2026-11-13", rangeEnd: "2026-11-15", pace: "balanced", mode: "mixed", modes: ["walking"], knownPlaceIds: [], start: "09:00", end: "20:00",
+      lunch: "12:30", dinner: "18:30", rest: "16:30", buffer: 30, selectedIds: [], mustIds: [], durations: {}, flights: [], fixed: [], notes: "",
+      stays: [{ id: "s1", name: "Lane Hotel", query: "Lane Hotel, Paris", checkIn: "2026-11-13", checkOut: "2026-11-15", inTime: "15:00", outTime: "11:00" }],
+    },
+    importedPlaces: [place("a", "Garden A"), place("b", "Museum B"), place("c", "Museum C")],
+    days: [{ date: "2026-11-14", items: [stop("a", "Garden A", "10:00"), stop("b", "Museum B", "15:00"), stop("c", "Museum C", "17:00")] }],
+  };
+  const photos = [];
+  const h = harness({ tripId: "paris", date: "2026-11-14" }, JSON.stringify([trip]), {
+    fetcher: async (url, config) => {
+      const body = JSON.parse(config.body);
+      if (String(url).endsWith("/photos")) {
+        photos.push([body.size, ...body.places.map((p) => p.query)]);
+        return { ok: true, json: async () => ({ photos: body.places.map(() => ({ status: "ok", googlePlaceId: "g", uri: "https://photo.test/1.jpg", credits: [{ name: "Jane", uri: "" }] })) }) };
+      }
+      return { ok: true, json: async () => ({ from: body.from, to: body.to, mode: body.mode, durationSeconds: 420, distanceMeters: 434, retrievedAt: "2026-11-14T00:00:00Z" }) };
+    },
+  });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  await act(async () => new Promise((r) => setTimeout(r, 30)));
+  assert.deepEqual(photos, [["large", "Garden A, Garden A, Paris"]]);
+  assert.ok(words(view.tree).includes("Lane Hotel에서 출발"));
+  assert.equal(words(view.tree).includes("첫 이동"), false);
+  await act(async () => tapLabel(view, "Lane Hotel에서 출발, 자세히 보기"));
+  assert.ok(words(view.tree).includes("첫 이동"));
+  // Rows redraw only when their own facts change: a visit must still show in the row.
+  const ticked = () => view.tree.root.findAll((n) => n.props.accessibilityLabel === "Garden A 방문 완료" && n.props.accessibilityState)[0].props.accessibilityState.checked;
+  assert.equal(ticked(), false);
+  await act(async () => tapLabel(view, "Garden A 완료"));
+  await act(async () => new Promise((r) => setTimeout(r, 30)));
+  assert.equal(ticked(), true);
+  assert.deepEqual(photos.map((p) => p[1]), ["Garden A, Garden A, Paris", "Museum B, Museum B, Paris"]);
+  await act(async () => view.tree.unmount());
+});

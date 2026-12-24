@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Image, Linking, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PLACE_PHOTOS_KEY, createPlacePhotos } from "./placePhotos";
 import type { PhotoSize, PhotoTarget, PlacePhoto } from "./placePhotos";
-import { ui } from "./theme";
+import { radius, ui } from "./theme";
 
 const PHOTOS_URL = "https://afield-claude-ai.luckyjungheywon.workers.dev/photos";
 const photos = createPlacePhotos({
@@ -88,4 +88,38 @@ export function PlacePhotoLarge({ target, height = 240 }: { target?: PhotoTarget
       <PhotoCredit credits={photo.credits} />
     </View>
   );
+}
+
+/**
+ * The photo on the 다음 card. Its space is held while the photo is on the way, so 완료 does not move
+ * under the finger when it arrives; with no photo (or none left this month) the space goes away.
+ */
+export function NextPhoto({ target, label }: { target?: PhotoTarget; label: string }) {
+  const photo = usePlacePhoto(target, "large");
+  const [asking, setAsking] = useState(!!target);
+  const query = target?.query;
+  useEffect(() => {
+    if (!target) return setAsking(false);
+    let here = true;
+    setAsking(true);
+    void photos.open(target).finally(() => here && setAsking(false));
+    return () => {
+      here = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+  if (!photo && !asking) return null;
+  return (
+    <View style={{ height: 156, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, backgroundColor: ui.subtle, overflow: "hidden" }}>
+      {!!photo && (
+        <Image source={{ uri: photo.uri }} onError={photo.failed} accessibilityLabel={label} style={{ width: "100%", height: 156 }} />
+      )}
+    </View>
+  );
+}
+
+/** The credit for NextPhoto, at the foot of the same card so the buttons stay close to the name. */
+export function NextPhotoCredit({ target }: { target?: PhotoTarget }) {
+  const photo = usePlacePhoto(target, "large");
+  return photo ? <PhotoCredit credits={photo.credits} /> : null;
 }

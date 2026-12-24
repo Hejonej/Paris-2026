@@ -84,7 +84,7 @@ export function RouteTime({
   }, [from, to, mode, needsMap, retry]);
   if (compact)
     return (
-      <Text numberOfLines={1} style={{ fontSize: 15, lineHeight: 21, color: ui.muted }}>
+      <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
         {needsMap
           ? "대중교통 시간 미확인"
           : fact
