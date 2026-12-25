@@ -43,8 +43,11 @@ import {
 } from "../../../footprints";
 import { localToday } from "../../../planner";
 
-const PIN = 26;
-const PIN_ON = 34;
+// Hearts (12-25 user pick): a heart narrows at the bottom, so it is drawn larger than its number needs.
+const PIN = 36;
+const PIN_ON = 44;
+// Least distance between two pins, so a neighbour never covers a number.
+const PIN_GAP = 31;
 // What lies on the map: the replay button above, the summary (or the picked place) below.
 const TOP = 48;
 const BOTTOM = 96;
@@ -111,11 +114,13 @@ function Pin({
         accessibilityRole="button"
         accessibilityLabel={`${number}번 ${name}`}
         accessibilityState={{ selected }}
-        hitSlop={6}
+        hitSlop={4}
         onPress={onPress}
-        style={[st.pin, { width: size, height: size, borderRadius: size / 2 }, selected && st.on]}
+        style={[st.pin, { width: size, height: size }]}
       >
-        <Text allowFontScaling={false} style={[st.pinText, selected && { fontSize: 16, color: "#FFFFFF" }]}>
+        <Ionicons name="heart" size={size} color="#FFFFFF" style={[st.heart, st.heartEdge]} />
+        <Ionicons name="heart" size={size - 5} color={selected ? ui.ink : ui.footprint} style={[st.heart, { left: 2.5, top: 2.5 }]} />
+        <Text allowFontScaling={false} style={[st.pinText, { marginTop: -3 }, selected && { fontSize: 17, color: "#FFFFFF" }]}>
           {number}
         </Text>
       </Pressable>
@@ -161,7 +166,7 @@ export default function Footprints() {
   );
   // Neighbours a few steps apart are nudged so that every number can be read.
   const shown = useMemo(
-    () => (region ? spreadPins(coords, region.longitudeDelta, size.width, PIN + 1) : coords),
+    () => (region ? spreadPins(coords, region.longitudeDelta, size.width, PIN_GAP) : coords),
     [region],
   );
   const photos = useMemo(
@@ -550,15 +555,10 @@ const st = StyleSheet.create({
   pin: {
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1.5,
-    borderColor: "#FFFFFF",
-    backgroundColor: ui.footprint,
-    shadowColor: "#000",
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
   },
+  heart: { position: "absolute", left: 0, top: 0 },
+  // A text shadow follows the heart's outline; a view shadow would draw its square.
+  heartEdge: { textShadowColor: "rgba(0,0,0,0.3)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
   pinText: { fontSize: 14, lineHeight: 18, fontWeight: "700", color: ui.ink, fontVariant: ["tabular-nums"] },
   on: { backgroundColor: ui.ink },
   replay: {
