@@ -1,0 +1,47 @@
+# Deploys the web build for the friends' test (Worker "afield-test"). See afield-mobile/TEST_WEB.md.
+# Never touches the go channel, afield-claude-ai, travel-ai or afield-share: they are only called.
+# Uses the same repository secret: CLOUDFLARE_API_TOKEN.
+# Runs when a commit message on a claude/* branch contains [deploy-test], or by hand.
+name: Deploy afield-test Worker
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-test]')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: afield-mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: afield-mobile/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: node --test tests/test-web.test.cjs
+      - run: npx expo export -p web --output-dir dist-test
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret is missing. Add it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          npx --yes wrangler@4 deploy -c worker-proposals/afield-test/wrangler.toml
+      - name: Check the page opens and nobody gets in without an invite
+        run: |
+          sleep 8
+          B=https://afield-test.luckyjungheywon.workers.dev
+          curl -sf $B/ | grep -q 'id="root"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' $B/api/me)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' $B/api/claude-ai/chat)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' $B/results)" = 404

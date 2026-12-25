@@ -1,3 +1,4 @@
+import { TestGate } from "../testGate"; // Must stay first: the web build prepares the browser here.
 import { AppHeader } from "../appHeader";
 import React from "react";
 import { Stack } from "expo-router";
@@ -131,10 +132,12 @@ function Shell() {
 }
 export default function Root() {
   return (
-    <TripProvider>
-      <InboxProvider>
-        <Shell />
-      </InboxProvider>
-    </TripProvider>
+    <TestGate>
+      <TripProvider>
+        <InboxProvider>
+          <Shell />
+        </InboxProvider>
+      </TripProvider>
+    </TestGate>
   );
 }
