@@ -284,10 +284,46 @@ export function addProducts(
 
 // Things to buy at one place: linked by the post reader (`place`) or typed as the shop (`where`).
 // Items of another trip stay out; items with no trip show everywhere that place is.
-export function placeShopping(list: ShoppingItem[], placeName: string, tripId?: string) {
-  const k = key(placeName);
-  if (k.length < 2) return [];
+export function placeShopping(list: ShoppingItem[], placeName: string | (string | undefined)[], tripId?: string) {
+  const names = new Set([placeName].flat().map((n) => key(n || "")).filter((k) => k.length >= 2));
+  if (!names.size) return [];
   return list.filter(
-    (s) => (key(s.place || "") === k || key(s.where) === k) && (!s.tripId || !tripId || s.tripId === tripId),
+    (s) => (names.has(key(s.place || "")) || names.has(key(s.where))) && (!s.tripId || !tripId || s.tripId === tripId),
   );
+}
+
+export type PlaceShoppingInput = { name: string; note?: string; bought?: boolean; place: string };
+/**
+ * A whole list for the places of one trip, in the order given. An item already on the list for that
+ * place, bought or not, is left as it is, so the same list can come in twice.
+ */
+export function newPlaceShopping(list: ShoppingItem[], inputs: PlaceShoppingInput[], tripId: string): PlaceShoppingInput[] {
+  const seen = new Set(list.filter((s) => !s.tripId || s.tripId === tripId).map((s) => `${key(s.brand + s.name)}|${key(s.place || s.where)}`));
+  const out: PlaceShoppingInput[] = [];
+  for (const x of inputs) {
+    const item = { ...x, name: one(x.name, 90), place: one(x.place, 90) };
+    const id = `${key(item.name)}|${key(item.place)}`;
+    if (!item.name || seen.has(id)) continue;
+    seen.add(id);
+    out.push(item);
+  }
+  return out;
+}
+export function addPlaceShopping(state: InboxState, inputs: PlaceShoppingInput[], tripId: string, now: string) {
+  const list = shoppingList(state);
+  const fresh: ShoppingItem[] = [];
+  for (const { name, place, ...x } of newPlaceShopping(list, inputs, tripId))
+    fresh.push({
+      id: newId([...list, ...fresh], ["place", tripId, place, name].join("|")),
+      name,
+      brand: "",
+      where: one(place, 80),
+      note: text(x.note, 1000),
+      tripId,
+      ...(place ? { place } : {}),
+      sourceUrl: "",
+      addedAt: now,
+      ...(x.bought ? { boughtAt: now } : {}),
+    });
+  return { state: fresh.length ? { ...state, shopping: [...fresh, ...list] } : state, added: fresh.length };
 }

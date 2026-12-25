@@ -1565,6 +1565,36 @@ test("a folded stop shows the first line of its description with a small arrow, 
   await act(async () => view.tree.unmount());
 });
 
+test("a stop shows what to buy there, ticked in place, with a long list folded", async () => {
+  const view = await mountScreen(
+    harness({ tripId: "paris", date: "2026-11-12" }),
+    "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
+  );
+  const before = view.store.trips[0].days[0].items;
+  // Listed under the saved place's name, which the stop's own name differs from.
+  await act(async () =>
+    view.store.bindLocation("paris", "2026-11-12", before[0].id, { label: "Pharmacie Test", description: "", query: "Pharmacie Test, Paris" }),
+  );
+  const order = view.store.trips[0].days[0].items.map((e) => `${e.id} ${e.time}`);
+  const items = Array.from({ length: 9 }, (_, i) => ({ name: `크림 ${i + 1}`, note: i ? "" : "선물용 4개", place: "Pharmacie Test" }));
+  await act(async () => view.inbox.addPlaceShopping(items, "paris"));
+  const line = view.tree.root.findAll(
+    (n) => n.type === "Pressable" && n.props.accessibilityLabel?.startsWith(`${before[0].name} 설명 더보기: `),
+  )[0];
+  assert.match(line.props.accessibilityLabel, /살 것 9/);
+  await act(async () => line.props.onPress());
+  assert.match(words(view.tree), /선물용 4개/);
+  assert.match(words(view.tree), /크림 6/);
+  assert.doesNotMatch(words(view.tree), /크림 7/);
+  await act(async () => tapLabel(view, `${before[0].name} 살 것 모두 보기`));
+  assert.match(words(view.tree), /크림 9/);
+  await act(async () => tapLabel(view, "크림 2 구매완료"));
+  assert.ok(view.inbox.state.shopping.find((s) => s.name === "크림 2").boughtAt);
+  assert.match(words(view.tree), /살 것 8/);
+  assert.deepEqual(view.store.trips[0].days[0].items.map((e) => `${e.id} ${e.time}`), order);
+  await act(async () => view.tree.unmount());
+});
+
 test("a row's bookmark keeps the stop as 꼭 갈 곳, and its ··· menu opens the details", async () => {
   const view = await mountScreen(
     harness({ tripId: "paris", date: "2026-11-12" }),

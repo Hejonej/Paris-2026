@@ -80,6 +80,7 @@ import { shownWhen } from "../../../../moveDay";
 import { useInbox } from "../../../../inboxStore";
 import { DayTips } from "../../../../tipsUI";
 import { placeShopping, shoppingList } from "../../../../shopping";
+import { StopShopping } from "../../../../shoppingUI";
 /**
  * The same building written two ways ("the lane house hotel" and its full address): no move to show.
  * Two addresses that differ stay two places, so a chain's branches are never merged.
@@ -1183,7 +1184,9 @@ export default function Itinerary() {
                     ],
                   )
                 : "";
-            const preview = (note || about || "").trim().replace(/\s+/g, " ");
+            const buys = placeShopping(shoppingList(inbox.state), [item.name, entryLocation(item)?.label], tripId);
+            const left = buys.filter((x) => !x.boughtAt).length;
+            const preview = [left ? `살 것 ${left}` : "", (note || about || "").trim().replace(/\s+/g, " ")].filter(Boolean).join(" · ");
             const more = (
               <Pressable
                 accessibilityRole="button"
@@ -1336,25 +1339,11 @@ export default function Itinerary() {
                         <Ionicons name="chevron-down" size={16} color={ui.faint} />
                       </Pressable>
                     )}
-                    {unfolded && (() => {
-                      const buy = placeShopping(shoppingList(inbox.state), item.name, tripId).filter((x) => !x.boughtAt).length;
-                      if (!buy) return null;
-                      return (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`${placeText(item.name)}에서 살 것 ${buy}개`}
-                          onPress={() =>
-                            detailId
-                              ? router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: detailId, date: day.date, entryId: item.id } })
-                              : router.push({ pathname: "/inbox", params: { tab: "shopping", trip: tripId } })
-                          }
-                          style={[styles.buyChip, hide]}
-                        >
-                          <Ionicons name="bag-handle-outline" size={15} color={ui.ink} />
-                          <Text style={{ fontSize: 16, color: ui.ink }}>살 것 {buy}</Text>
-                        </Pressable>
-                      );
-                    })()}
+                    {unfolded && (
+                      <View style={hide}>
+                        <StopShopping items={buys} name={placeText(item.name)} />
+                      </View>
+                    )}
                     <View style={hide}>
                       <StopHours
                         target={hoursOf(item)}
@@ -1887,11 +1876,18 @@ export default function Itinerary() {
           <PlanPaste
             key={String(pasteOpen)}
             trip={trip}
-            onApply={(days, removed, message, firstDate) => {
-              const problem = saveDays(days, message, removed);
+            shopping={shoppingList(inbox.state)}
+            onApply={(days, removed, message, firstDate, buy) => {
+              // Shopping only: the days are not touched at all.
+              const problem = days ? saveDays(days, message, removed) : "";
               if (problem) return problem;
+              if (buy.length) {
+                const r = inbox.addPlaceShopping(buy, tripId);
+                if (!r.ok) return r.message;
+                if (!days) showToast(r.message);
+              }
               setPasteOpen(false);
-              setSelection(firstDate);
+              if (firstDate) setSelection(firstDate);
               return "";
             }}
           />
@@ -2472,17 +2468,6 @@ const styles = StyleSheet.create({
   previewText: { flexShrink: 1, fontSize: 16, lineHeight: 22, color: ui.muted },
   content: { flex: 1, minWidth: 0 },
   title: { fontSize: 18, lineHeight: 24, fontWeight: "600", letterSpacing: -0.2, color: ui.ink },
-  buyChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    alignSelf: "flex-start",
-    minHeight: 32,
-    paddingHorizontal: 10,
-    marginBottom: 4,
-    borderRadius: radius.chip,
-    backgroundColor: ui.subtle,
-  },
   description: { fontSize: 16, color: ui.muted, lineHeight: 22, marginTop: 3 },
   location: { fontSize: 16, lineHeight: 22, color: ui.accent, marginTop: 5 },
   actions: {

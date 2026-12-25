@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { dateLabel } from "./data";
 import type { Day, Entry, Trip } from "./data";
-import { isCorrection, parsePlan, pastePlan, type PastedPlan } from "./planPaste";
+import { isCorrection, parsePlan, pastedShopping, pastePlan, type PastedPlan, type PastedShopping } from "./planPaste";
+import { newPlaceShopping, type PlaceShoppingInput, type ShoppingItem } from "./shopping";
 import { placeText } from "./placeText";
 import { ui } from "./theme";
 import { Tick } from "./tick";
@@ -12,13 +13,17 @@ import { Action } from "./ui";
 
 export function PlanPaste({
   trip,
+  shopping: saved = [],
   onApply,
 }: {
   trip: Trip;
-  /** Saves the days; returns an error message, or "" when saved. */
-  onApply: (days: Day[], removed: Entry[], message: string, firstDate: string) => string;
+  /** The shopping list now, so a list pasted twice shows only what is new. */
+  shopping?: ShoppingItem[];
+  /** Saves the days (null: leave them alone) and what to buy; returns an error message, or "" when saved. */
+  onApply: (days: Day[] | null, removed: Entry[], message: string, firstDate: string, buy: PlaceShoppingInput[]) => string;
 }) {
   const [plan, setPlan] = useState<PastedPlan | null>(null);
+  const [lists, setLists] = useState<PastedShopping[]>([]);
   const [typed, setTyped] = useState("");
   const [byHand, setByHand] = useState(false);
   const [replace, setReplace] = useState(true);
@@ -36,6 +41,7 @@ export function PlanPaste({
     if (!r.ok) return setError(r.message);
     setError("");
     setPlan(r.plan);
+    setLists(r.shopping);
   }
   async function fromClipboard() {
     const raw = await Clipboard.getStringAsync().catch(() => "");
@@ -79,6 +85,9 @@ export function PlanPaste({
     const put = c.added.length + c.moved.length;
     return n + (correcting ? Math.max(put, c.removed.length) : put);
   }, 0);
+  const buy = newPlaceShopping(saved, pastedShopping(trip, lists), trip.id);
+  const toBuy = buy.filter((x) => !x.bought).length;
+  const places = [...new Set(buy.map((x) => x.place))];
   return (
     <View>
       {!!old && (
@@ -108,14 +117,21 @@ export function PlanPaste({
           {!!c.removed.length && <Text style={styles.body}>뺌: {c.removed.map((e) => placeText(e.name)).join(", ")}</Text>}
         </View>
       ))}
+      {!!buy.length && (
+        <View style={styles.day}>
+          <Text style={styles.date}>살 것 {toBuy}개</Text>
+          <Text style={styles.body}>일정의 장소를 펼치면 체크 목록으로 보여요. 쇼핑 리스트에도 담겨요.</Text>
+          <Text style={styles.body}>{places.map((p) => `${p ? placeText(p) : "어디서든"} ${buy.filter((x) => x.place === p).length}개`).join("\n")}</Text>
+        </View>
+      )}
       {!!result.outside.length && (
         <Text style={[styles.error, { marginBottom: 14 }]}>이 여행에 없는 날짜는 넣지 않아요: {result.outside.map(dateLabel).join(", ")}</Text>
       )}
       {!!error && <Text accessibilityLiveRegion="polite" style={[styles.error, { marginBottom: 14 }]}>{error}</Text>}
       <Action
-        title={total ? (correcting ? `${total}곳 바꾸기` : `일정에 ${total}곳 넣기`) : correcting ? "바꿀 곳이 없어요" : "넣을 곳이 없어요"}
-        disabled={!total}
-        onPress={() => setError(onApply(result.days, result.removed, correcting ? `일정에서 ${total}곳을 바꿨어요.` : `일정에 ${total}곳을 넣었어요.`, result.changes[0].date))}
+        title={!total && buy.length ? `살 것 ${buy.length}개 담기` : !total && lists.length ? "이미 모두 담았어요" : total ? (correcting ? `${total}곳 바꾸기` : `일정에 ${total}곳 넣기`) : correcting ? "바꿀 곳이 없어요" : "넣을 곳이 없어요"}
+        disabled={!total && !buy.length}
+        onPress={() => setError(onApply(total ? result.days : null, result.removed, correcting ? `일정에서 ${total}곳을 바꿨어요.` : `일정에 ${total}곳을 넣었어요.`, total ? result.changes[0].date : "", buy))}
       />
     </View>
   );

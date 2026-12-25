@@ -39,8 +39,8 @@ function planDates(trips: Pick<Trip, "id" | "days" | "deletedAt">[], today: stri
   for (const t of trips) {
     if (t.deletedAt) continue;
     const m = new Map<string, string[]>();
-    for (const d of t.days) for (const e of d.items) {
-      const k = key(e.name);
+    // A stop may be called something else than the saved place it is, which its location names.
+    for (const d of t.days) for (const e of d.items) for (const k of new Set([key(e.name), key(e.location?.label || "")])) {
       if (k.length < 2) continue;
       m.set(k, [...(m.get(k) || []), d.date]);
     }

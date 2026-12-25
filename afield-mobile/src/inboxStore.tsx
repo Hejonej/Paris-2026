@@ -24,8 +24,8 @@ import {
   removeLibraryPlace,
 } from "./inbox";
 import type { InboxItem, InboxState, SharedInput } from "./inbox";
-import { addProducts, addShopping, candidatesToShopping, updateShopping, setBought, removeShopping } from "./shopping";
-import type { ShoppingInput, ProductDraft } from "./shopping";
+import { addPlaceShopping, addProducts, addShopping, candidatesToShopping, updateShopping, setBought, removeShopping } from "./shopping";
+import type { PlaceShoppingInput, ShoppingInput, ProductDraft } from "./shopping";
 import { applyPostReading, saveLines, saveReading } from "./postReading";
 import type { ReadProduct, ReadTip } from "./postReading";
 import type { ExtractionResult } from "./capture";
@@ -64,6 +64,7 @@ type Inbox = {
   removeLibrary: (placeId: string) => Result;
   restore: (incoming: InboxState) => Result & { added?: number };
   addShopping: (input: ShoppingInput) => Result & { id?: string };
+  addPlaceShopping: (inputs: PlaceShoppingInput[], tripId: string) => Result & { added?: number };
   shopCandidates: (itemId: string, candidateIds: string[], opts: { where?: string; tripId?: string }) => Result;
   editShopping: (id: string, patch: Partial<ShoppingInput>) => Result;
   setBought: (id: string, bought: boolean) => Result;
@@ -240,6 +241,12 @@ export function InboxProvider({ children }: { children: React.ReactNode }) {
       const r = addShopping(current.current, input, now());
       if (r.ok) save(r.state);
       return { ok: r.ok, message: r.message, id: "id" in r ? r.id : undefined };
+    },
+    addPlaceShopping: (inputs, tripId) => {
+      if (guard()) return blocked;
+      const r = addPlaceShopping(current.current, inputs, tripId, now());
+      if (r.added) save(r.state);
+      return { ok: true, added: r.added, message: `살 것 ${r.added}개를 담았어요.` };
     },
     shopCandidates: (itemId, ids, opts) => {
       if (guard()) return blocked;

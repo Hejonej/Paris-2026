@@ -185,6 +185,54 @@ function usePlaceLink(item: ShoppingItem) {
   return item.place ? { name: item.place, open: undefined } : null;
 }
 
+const STOP_ROWS = 6;
+// 일정의 장소를 펼쳤을 때 '살 것': the same list as on the place screen, ticked right there. A long
+// one shows its first rows until opened.
+export function StopShopping({ items, name }: { items: ShoppingItem[]; name: string }) {
+  const inbox = useOptionalInbox();
+  const [all, setAll] = useState(false);
+  if (!inbox || !items.length) return null;
+  const { toBuy, bought } = sortShopping(items);
+  const rows = [...toBuy, ...bought];
+  const long = rows.length > STOP_ROWS + 1;
+  return (
+    <View style={{ marginTop: 8, marginBottom: 4 }}>
+      <Text style={{ fontSize: 16, fontWeight: "700", color: ui.ink }}>{toBuy.length ? `살 것 ${toBuy.length}` : "다 샀어요"}</Text>
+      {(long && !all ? rows.slice(0, STOP_ROWS) : rows).map((x) => (
+        <ShopCheck key={x.id} item={x} onToggle={() => inbox.setBought(x.id, !x.boughtAt)} />
+      ))}
+      {long && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${name} 살 것 ${all ? "접기" : "모두 보기"}`}
+          onPress={() => setAll(!all)}
+          style={{ minHeight: 44, justifyContent: "center" }}
+        >
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.muted }}>{all ? "접기" : `${rows.length - STOP_ROWS}개 더 보기`}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function ShopCheck({ item: x, onToggle }: { item: ShoppingItem; onToggle: () => void }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 9 }}>
+      <View style={{ paddingTop: 1 }}>
+        <BoughtBox item={x} onToggle={onToggle} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 17, color: x.boughtAt ? ui.muted : ui.ink, textDecorationLine: x.boughtAt ? "line-through" : "none" }}>
+          {[x.brand, x.name].filter(Boolean).join(" ")}
+        </Text>
+        {!!x.note && !x.boughtAt && (
+          <Text numberOfLines={2} style={{ fontSize: 15, color: ui.muted, marginTop: 2, lineHeight: 21 }}>{x.note}</Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
 // 장소 화면 '여기서 살 것': items linked to this place; ticking here ticks the shopping list too.
 export function PlaceShopping({ placeName, tripId }: { placeName: string; tripId: string }) {
   const maybe = useOptionalInbox();
@@ -203,19 +251,7 @@ export function PlaceShopping({ placeName, tripId }: { placeName: string; tripId
   return (
     <View>
       {[...toBuy, ...bought].map((x) => (
-        <View key={x.id} style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 9 }}>
-          <View style={{ paddingTop: 1 }}>
-            <BoughtBox item={x} onToggle={() => inbox.setBought(x.id, !x.boughtAt)} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 17, color: x.boughtAt ? ui.muted : ui.ink, textDecorationLine: x.boughtAt ? "line-through" : "none" }}>
-              {[x.brand, x.name].filter(Boolean).join(" ")}
-            </Text>
-            {!!x.note && !x.boughtAt && (
-              <Text numberOfLines={2} style={{ fontSize: 15, color: ui.muted, marginTop: 2, lineHeight: 21 }}>{x.note}</Text>
-            )}
-          </View>
-        </View>
+        <ShopCheck key={x.id} item={x} onToggle={() => inbox.setBought(x.id, !x.boughtAt)} />
       ))}
       <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
         <View style={{ flex: 1 }}>
