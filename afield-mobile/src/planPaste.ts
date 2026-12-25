@@ -43,6 +43,8 @@ export type PastedStop = {
 };
 type StopRef = Pick<PastedStop, "name" | "place" | "saved">;
 export type PastedPlan = { date: string; items: PastedStop[] }[];
+/** 살 것 at a place: a stop on the plan, by the names it may have there. */
+export type PastedShopping = StopRef & { items: { name: string; note?: string; bought?: boolean }[] };
 
 const TAGS: ActivityTag[] = ["shopping", "sightseeing", "meal", "cafe", "stay", "transport", "other"];
 const NOT_A_PLAN = "복사한 내용에서 일정을 찾지 못했어요. 일정 페이지에서 복사 버튼을 다시 눌러 주세요.";
@@ -59,7 +61,7 @@ const ref = (x: any): StopRef => ({
   saved: text(x?.saved, 200) || undefined,
 });
 
-export function parsePlan(raw: string): { ok: true; plan: PastedPlan } | { ok: false; message: string } {
+export function parsePlan(raw: string): { ok: true; plan: PastedPlan; shopping: PastedShopping[] } | { ok: false; message: string } {
   const fail = (message: string) => ({ ok: false as const, message });
   const from = raw.indexOf("{"),
     to = raw.lastIndexOf("}");
@@ -110,7 +112,24 @@ export function parsePlan(raw: string): { ok: true; plan: PastedPlan } | { ok: f
     byDate.set(d.date, items);
   }
   const plan = [...byDate].map(([date, items]) => ({ date, items })).filter((d) => d.items.length);
-  return plan.length ? { ok: true, plan } : fail(NOT_A_PLAN);
+  const shopping = (Array.isArray(data.shopping) ? data.shopping : [])
+    .map((x: any) => ({
+      ...ref(x),
+      items: (Array.isArray(x?.items) ? x.items : [])
+        .map((i: any) => ({ name: text(i?.name, 90), note: text(i?.note, 500) || undefined, ...(i?.bought === true ? { bought: true } : {}) }))
+        .filter((i: { name: string }) => i.name)
+        .slice(0, 200),
+    }))
+    .filter((x: PastedShopping) => x.items.length);
+  return plan.length || shopping.length ? { ok: true, plan, shopping } : fail(NOT_A_PLAN);
+}
+
+/** The pasted lists as shopping items, each under the name its place has in this trip. No name: anywhere. */
+export function pastedShopping(trip: Trip, shopping: PastedShopping[]) {
+  return shopping.flatMap((s) => {
+    const saved = findSaved(trip, s);
+    return s.items.map((i) => ({ ...i, place: saved?.name || s.name }));
+  });
 }
 
 export type PasteDay = {
@@ -133,6 +152,10 @@ export type PasteResult = { days: Day[]; changes: PasteDay[]; outside: string[];
 
 export const isCorrection = (plan: PastedPlan) => plan.some((d) => d.items.some((s) => s.replaces || s.was || s.add || s.after || s.from || s.set || s.remove));
 
+const findSaved = (trip: Trip, s: StopRef): ImportedPlace | undefined => {
+  const saved = trip.importedPlaces || [];
+  return saved.find((p) => p.id === s.place) || (s.saved ? saved.find((p) => norm(p.name) === norm(s.saved!)) : undefined);
+};
 /** A stop an earlier AI plan put there that nothing else depends on. */
 const replaceable = (trip: Trip, date: string, e: Entry) => e.origin === "ai" && !lockReason(trip, date, e);
 
@@ -144,9 +167,7 @@ function timeAfter(list: Entry[], anchor: Entry) {
 }
 
 export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: boolean; now: number }): PasteResult {
-  const saved = trip.importedPlaces || [];
-  const find = (s: StopRef): ImportedPlace | undefined =>
-    saved.find((p) => p.id === s.place) || (s.saved ? saved.find((p) => norm(p.name) === norm(s.saved!)) : undefined);
+  const find = (s: StopRef) => findSaved(trip, s);
   const same = (e: Entry, s: StopRef) => {
     const place = find(s);
     return !!(place && (e.placeId === place.id || e.location?.placeId === place.id)) || norm(e.name) === norm(s.name);

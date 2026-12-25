@@ -67,3 +67,22 @@ test("an empty clipboard opens the paste box", async () => {
   await act(async () => button(tree, "복사한 일정 불러오기").props.onPress());
   assert.equal(tree.root.findAllByType("TextInput").length, 1);
 });
+
+test("what to buy comes in without touching the days, and only once", async () => {
+  const applied = [];
+  let tree;
+  clipboard = JSON.stringify({ afieldPlan: 2, days: [], shopping: [{ name: "약국", items: [{ name: "치약 4개" }, { name: "연고" }] }] });
+  const mount = async (shopping) => {
+    await act(async () => {
+      tree = create(React.createElement(PlanPaste, { trip, shopping, onApply: (...a) => (applied.push(a), "") }));
+    });
+    await act(async () => button(tree, "복사한 일정 불러오기").props.onPress());
+  };
+  await mount([]);
+  assert.match(words(tree), /약국 2개/);
+  await act(async () => button(tree, "살 것 2개 담기").props.onPress());
+  assert.equal(applied[0][0], null);
+  assert.deepEqual([...applied[0][4].map((x) => `${x.place}/${x.name}`)], ["약국/치약 4개", "약국/연고"]);
+  await mount(["치약 4개", "연고"].map((name, i) => ({ id: "" + i, name, brand: "", where: "약국", place: "약국", note: "", sourceUrl: "", addedAt: "", tripId: "t", boughtAt: "x" })));
+  assert.equal(button(tree, "이미 모두 담았어요").props.disabled, true);
+});

@@ -165,3 +165,18 @@ test("products read from screenshots are cleaned, deduped, and added with their 
   assert.equal(r.ok, false);
   assert.equal(r.state.shopping.length, 1);
 });
+
+test("a list for the places of a trip keeps its order and comes in once, bought or not", () => {
+  const list = [{ name: "치약 4개", note: "선물", place: "약국" }, { name: "연고", place: "약국" }, { name: "연고", place: "마트" }, { name: "패치", place: "", bought: true }];
+  const first = shop.addPlaceShopping(inbox.emptyInbox(), list, "t", now);
+  assert.equal(first.added, 4);
+  assert.equal(inbox.validInbox(plain(first.state)), true);
+  assert.equal(new Set(first.state.shopping.map((s) => s.id)).size, 4);
+  const here = shop.placeShopping(first.state.shopping, ["다른 이름", "약국"], "t");
+  assert.deepEqual([...shop.sortShopping(here).toBuy.map((s) => s.name)], ["치약 4개", "연고"]);
+  assert.equal(shop.placeShopping(first.state.shopping, ["", undefined], "t").length, 0);
+  const bought = shop.setBought(first.state, here[0].id, true, later).state;
+  const again = shop.addPlaceShopping(bought, list, "t", later);
+  assert.equal(again.added, 0);
+  assert.equal(again.state, bought);
+});
