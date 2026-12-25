@@ -4605,3 +4605,37 @@ test("a drag whose finger lift is lost never leaves the schedule stuck: a new to
   assert.equal(view.store.trips[0].days[0].items.map((e) => e.id).join(), before, "nothing moved");
   await act(async () => view.tree.unmount());
 });
+
+test("schedule: 건너뛰기 on the next card works like home's, with 되돌리기, and a booking opens the sheet instead", async () => {
+  const items = [
+    { id: "sauna", name: "사우나와 샤워", time: "08:00", tag: "stay" },
+    { id: "a", name: "Garden A", time: "10:00" },
+    { id: "b", name: "Museum B", time: "15:00", anchorKey: "fixed-b" },
+  ];
+  const trip = {
+    id: "paris", name: "Paris", city: "Paris", start: "2026-11-14", end: "2026-11-14", candidates: [], inspirations: [], importedPlaces: [],
+    days: [{ date: "2026-11-14", items }],
+  };
+  const h = harness({ tripId: "paris", date: "2026-11-14" }, JSON.stringify([trip]));
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  const ids = () => [...view.store.trips[0].days[0].items.map((e) => e.id)];
+  const settle = () => act(async () => new Promise((r) => setTimeout(r, 750)));
+  await act(async () => tapLabel(view, "사우나와 샤워 건너뛰기"));
+  assert.deepEqual(ids(), ["a", "b"]);
+  assert.deepEqual([...view.store.trips[0].candidates], []);
+  await act(async () => tapLabel(view, "Garden A 건너뛰기"));
+  assert.deepEqual(ids(), ["a", "b"]);
+  await act(async () => tapText(view, "되돌리기"));
+  assert.deepEqual(ids(), ["sauna", "a", "b"]);
+  assert.ok(view.store.trips[0].days[0].items.every((e) => !e.visitedOn));
+  for (const name of ["사우나와 샤워", "Garden A"]) {
+    await settle();
+    await act(async () => tapLabel(view, `${name} 건너뛰기`));
+  }
+  assert.deepEqual(ids(), ["b"]);
+  await settle();
+  await act(async () => tapLabel(view, "Museum B 건너뛰기"));
+  assert.deepEqual(ids(), ["b"]);
+  assert.ok(words(view.tree).includes("예약 취소는 앱이 대신 하지 않아요"));
+  await act(async () => view.tree.unmount());
+});

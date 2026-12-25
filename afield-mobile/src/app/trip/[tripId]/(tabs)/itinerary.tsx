@@ -71,7 +71,7 @@ import { JournalPhoto } from "../../../../journalUI";
 import { Keep } from "../../../../keep";
 import { cityName, citiesOn } from "../../../../segments";
 import { CantGo } from "../../../../cantGoUI";
-import { canFallThrough, kindsOf } from "../../../../cantGo";
+import { canFallThrough, kindsOf, skipStop } from "../../../../cantGo";
 import { MoveDay } from "../../../../moveDayUI";
 import { shownWhen } from "../../../../moveDay";
 import { useInbox } from "../../../../inboxStore";
@@ -134,6 +134,8 @@ export default function Itinerary() {
   const [error, setError] = useState("");
   const router = useRouter();
   const { width } = useWindowDimensions();
+  // Small phones: the next card's three buttons fit only as short words without icons.
+  const narrow = width < 380;
   const dateWidth = Math.max(
     52,
     (width - 40) / Math.min(trip?.days.length || 1, 7),
@@ -152,6 +154,17 @@ export default function Itinerary() {
     trip?.days.find((d) => d.date === selection) ||
     trip?.days.find((d) => d.date === localToday()) ||
     trip?.days[0];
+  // The date strip follows the open day: a long trip's later days start off screen.
+  const dateStrip = useRef<FlatList<Day> | null>(null);
+  function showOpenDate(animated: boolean) {
+    const index = trip?.days.findIndex((d) => d.date === day?.date) ?? -1;
+    if (!trip || index < 0) return;
+    const visible = width - 40;
+    const end = Math.max(0, trip.days.length * dateWidth - visible);
+    const centred = index * dateWidth - (visible - dateWidth) / 2;
+    dateStrip.current?.scrollToOffset({ offset: Math.min(end, Math.max(0, centred)), animated });
+  }
+  useEffect(() => showOpenDate(true), [day?.date, dateWidth]);
   const visits = trip && day ? dayVisits(trip, day) : null;
   const footprintTitle =
     day?.date === localToday() ? "오늘의 발자취" : "이날의 발자취";
@@ -233,6 +246,17 @@ export default function Itinerary() {
     editHaptic();
     showToast(message);
     return "";
+  }
+  const skippedAt = useRef(0);
+  /** 건너뛰기 on the next card, the same as on the home screen: off today, not marked done. */
+  function skip(entry: Entry) {
+    // The next stop's button lands in the same place, so a double tap must not skip that one too.
+    if (!trip || !day || Date.now() - skippedAt.current < 700) return;
+    const change = skipStop(trip, day.date, entry.id);
+    // A booking: the sheet says it still has to be cancelled.
+    if (!change) return setCantGoFor(entry.id);
+    const kept = change.returned.length ? " · 가고 싶은 곳에 남겨 뒀어요" : "";
+    if (!saveDays(change.days, `${placeText(entry.name)} 건너뜀${kept}`, change.returned)) skippedAt.current = Date.now();
   }
   const visibleItems = day?.items.filter((e) => e.id !== arrivalEntry?.id) || [];
   // Meal slots (아침 · 점심 · 저녁): a stop dropped under an empty slot becomes that meal.
@@ -543,6 +567,9 @@ export default function Itinerary() {
       >
         <Keep deps={[trip?.days, day?.date, dateWidth]} render={() => (
         <FlatList
+          ref={dateStrip}
+          getItemLayout={(_, index) => ({ length: dateWidth, offset: dateWidth * index, index })}
+          onContentSizeChange={() => showOpenDate(false)}
           data={trip?.days || []}
           keyExtractor={(d) => d.date}
           extraData={day?.date}
@@ -772,19 +799,29 @@ export default function Itinerary() {
                     onPress={() => open(navigationUrl(nextLocation, day.travelModes?.[legKey("origin", nextUp.id)] || planningModes(trip?.planning)[0]))}
                     style={styles.nextButton}
                   >
-                    <Ionicons name="navigate" size={16} color={ui.ink} />
-                    <Text style={styles.nextButtonText}>길찾기</Text>
+                    {!narrow && <Ionicons name="navigate" size={16} color={ui.ink} />}
+                    <Text style={styles.nextButtonText} numberOfLines={1}>길찾기</Text>
+                  </Pressable>
+                )}
+                {!!trip && canFallThrough(trip, day.date, nextUp) && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${placeText(nextUp.name)} 건너뛰기`}
+                    onPress={() => skip(nextUp)}
+                    style={styles.nextButton}
+                  >
+                    <Text style={styles.nextButtonText} numberOfLines={1}>건너뛰기</Text>
                   </Pressable>
                 )}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${placeText(nextUp.name)} 완료`}
                   onPress={() => toggleVisit(nextUp)}
-                  style={[styles.nextButton, { backgroundColor: ui.ink, borderColor: ui.ink }]}
+                  style={[styles.nextButton, { flex: narrow ? 1 : 1.25, backgroundColor: ui.ink, borderColor: ui.ink }]}
                 >
-                  <Ionicons name="checkmark" size={18} color="#fff" />
-                  <Text style={[styles.nextButtonText, { color: "#fff" }]}>
-                    {trip && visitEligible(nextUp, trip) ? "방문 완료" : "완료"}
+                  {!narrow && <Ionicons name="checkmark" size={18} color="#fff" />}
+                  <Text style={[styles.nextButtonText, { color: "#fff" }]} numberOfLines={1}>
+                    {!narrow && trip && visitEligible(nextUp, trip) ? "방문 완료" : "완료"}
                   </Text>
                 </Pressable>
               </View>
@@ -2112,10 +2149,10 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     justifyContent: "center",
-    gap: 8,
+    gap: 6,
     alignItems: "center",
     minHeight: 44,
-    paddingHorizontal: 18,
+    paddingHorizontal: 4,
     borderRadius: radius.control,
     borderWidth: 1,
     borderColor: ui.line,
