@@ -6,6 +6,7 @@ import { localToday, planPlaces } from "./planner";
 import { PLACE_HOURS_KEY, createPlaceHours } from "./placeHours";
 import { photoTarget } from "./placePhotos";
 import { byPriority } from "./recommended";
+import { chatHoursPlaces } from "./chatHours";
 
 const HOURS_URL = "https://afield-claude-ai.luckyjungheywon.workers.dev/hours";
 const PLAN_WAIT_MS = 25000;
@@ -66,10 +67,11 @@ export async function withPlanHours(trip: Trip, signal?: AbortSignal): Promise<T
 }
 
 /**
- * The trip with the hours the itinerary chat needs: the saved places of the city on the days ahead
- * and the stops already planned. Waits at most a few seconds; what does not arrive is left out.
+ * The trip with the hours the itinerary chat needs: the stops already planned on the days ahead and,
+ * only when the message is about putting a place in (chatHoursPlaces), the saved places it could be.
+ * Waits at most a few seconds; what does not arrive is left out.
  */
-export async function withChatHours(trip: Trip, focusDate?: string, signal?: AbortSignal): Promise<Trip> {
+export async function withChatHours(trip: Trip, focusDate?: string, signal?: AbortSignal, message = ""): Promise<Trip> {
   const today = localToday();
   const dates = trip.days.map((d) => d.date).filter((d) => d >= today).slice(0, 7);
   if (focusDate && !dates.includes(focusDate)) dates.unshift(focusDate);
@@ -77,16 +79,18 @@ export async function withChatHours(trip: Trip, focusDate?: string, signal?: Abo
   const priority = byPriority(trip);
   const saved = planPlaces(trip)
     .filter((p) => trip.candidates.includes(p.id) && datesMatchCity(trip, dates, cityOfPlace(trip, p.id)))
-    .sort((a, b) => priority(a.id, b.id))
-    .slice(0, 40);
+    .sort((a, b) => priority(a.id, b.id));
+  const asked = chatHoursPlaces(message, saved);
   // The stops already on those days too, so a move to another day can be checked against that day's hours.
   const known = new Map(planPlaces(trip).map((p) => [p.id, p]));
   const onDays = trip.days
     .filter((d) => dates.includes(d.date))
+    // The day being looked at first, in case there are more stops than the limit below.
+    .sort((a, b) => Number(b.date === focusDate) - Number(a.date === focusDate))
     .flatMap((d) => d.items)
     .flatMap((e) => {
       const id = e.placeId || e.location?.placeId;
-      if (!id || saved.some((p) => p.id === id)) return [];
+      if (!id || asked.some((p) => p.id === id)) return [];
       const p = known.get(id);
       const t = p ? hoursTarget(p) : e.location?.query ? hoursTarget({ name: e.name, query: e.location.query }) : undefined;
       return t ? [{ id, t }] : [];
@@ -94,14 +98,13 @@ export async function withChatHours(trip: Trip, focusDate?: string, signal?: Abo
     .slice(0, 30);
   const targets = [
     ...onDays,
-    ...saved.flatMap((p) => {
+    ...asked.flatMap((p) => {
       const t = hoursTarget(p);
       return t ? [{ id: p.id, t }] : [];
     }),
   ].filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i);
-  if (!targets.length) return trip;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([
+  if (targets.length) await Promise.race([
     hours.plan(targets.map((x) => x.t)),
     new Promise<void>((done) => {
       timer = setTimeout(done, 8000);
@@ -110,7 +113,12 @@ export async function withChatHours(trip: Trip, focusDate?: string, signal?: Abo
   ]).catch(() => undefined);
   clearTimeout(timer);
   const found: HoursById = {};
-  for (const { id, t } of targets) {
+  // Hours that are already here cost nothing, so the other saved places get theirs too.
+  const here = saved.flatMap((p) => {
+    const t = hoursTarget(p);
+    return t ? [{ id: p.id, t }] : [];
+  });
+  for (const { id, t } of [...targets, ...here]) {
     const h = hours.get(t);
     if (h && typeof h === "object") found[id] = h;
   }

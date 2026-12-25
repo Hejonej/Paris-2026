@@ -153,7 +153,9 @@ export default function Candidates() {
           .sort((a, b) => found(b) - found(a))
           .map((place) => ({ kind: "place", id: place.id, place }));
   // The places on screen (this city, search and filters) as text to paste elsewhere.
-  const photoOf = (p: (typeof list)[number]) => (p.image ? undefined : photoTarget(p, confirmed(p)));
+  // Google photos only for places already on the schedule (each one counts in the monthly limit);
+  // the others keep the 종류 icon, and their own page still shows the photo.
+  const photoOf = (p: (typeof list)[number]) => (p.image || !scheduled(p.id).length ? undefined : photoTarget(p, confirmed(p)));
   const photoList = usePhotoList((r: Row) => (r.kind === "place" ? photoOf(r.place) : undefined));
   const shownPlaces = rows.flatMap((r) => (r.kind === "place" ? [r.place] : []));
   function exportText() {
