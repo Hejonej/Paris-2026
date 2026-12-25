@@ -3,7 +3,7 @@
 // Rows have different heights (route legs, notes), so positions come from each row's onLayout.
 // Plain PanResponder + Animated so it runs in Expo Go without extra native modules.
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, PanResponder, ScrollView, View, useWindowDimensions } from "react-native";
+import { Animated, AppState, PanResponder, ScrollView, View, useWindowDimensions } from "react-native";
 import { SwipeRow } from "./swipeRow";
 import { ui } from "./theme";
 import { editHaptic } from "./haptics";
@@ -59,6 +59,20 @@ export function useLiveReorder({
   const live = useRef({ ids, onDrop, screenH });
   live.current = { ids, onDrop, screenH };
   useEffect(() => () => stopAuto(), []);
+  // Safety nets so a drag can never stay stuck (rows folded, page frozen) if the finger's lift is lost:
+  // leaving the app, a new touch anywhere on the screen, or no movement for a while ends it.
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const poke = () => {
+    if (idle.current) clearTimeout(idle.current);
+    idle.current = setTimeout(() => apiRef.current.cancel(), 8000);
+  };
+  useEffect(() => {
+    const sub = AppState?.addEventListener?.("change", (s) => s !== "active" && apiRef.current.cancel());
+    return () => {
+      sub?.remove();
+      if (idle.current) clearTimeout(idle.current);
+    };
+  }, []);
 
   function target() {
     const s = g.current,
@@ -130,6 +144,8 @@ export function useLiveReorder({
       };
       anchor.current = { id, top: fingerY, center: true };
       setReserve(live.current.ids.reduce((sum, k) => sum + (boxes.current[k]?.h || 0), 0));
+      startedAt.current = Date.now();
+      poke();
       dy.setValue(0);
       guardUntil.current = Date.now() + 60_000;
       editHaptic();
@@ -138,6 +154,7 @@ export function useLiveReorder({
     move(d: number, moveY: number) {
       if (!g.current.id) return;
       // The first move after the fold re-anchor starts its own count.
+      poke();
       g.current.raw = d;
       g.current.dy = d - g.current.grantDy;
       g.current.moveY = moveY;
@@ -187,7 +204,14 @@ export function useLiveReorder({
         apiRef.current.laidOut(id);
       }
     },
+    /** Stop a drag without moving anything. */
+    cancel() {
+      if (!g.current.id) return;
+      g.current.to = g.current.from;
+      apiRef.current.end();
+    },
     end() {
+      if (idle.current) clearTimeout(idle.current);
       stopAuto();
       const { id, from, to, moveY } = g.current;
       // Rows open up again after the drop: keep the dropped stop where the finger left it.
@@ -201,6 +225,7 @@ export function useLiveReorder({
     },
   };
   const apiRef = useRef(api);
+  const startedAt = useRef(0);
   apiRef.current = api;
   const shiftOf = (id: string) => {
     if (!drag || id === drag.id) return 0;
@@ -220,6 +245,11 @@ export function useLiveReorder({
     reserve: drag ? reserve : 0,
     setSwiping,
     pressBlocked: () => Date.now() < guardUntil.current,
+    /** Put on the screen's outer view (onTouchStart): a new touch while a drag is still on means the
+     * lift of the dragging finger was lost; end that drag where it started. */
+    rescue: () => {
+      if (g.current.id && Date.now() - startedAt.current > 150) apiRef.current.cancel();
+    },
     rowProps: (id: string) => ({
       id,
       views,
