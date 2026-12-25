@@ -1676,7 +1676,7 @@ export default function Itinerary() {
           {!!visits?.done.length && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${footprintTitle} 보기, 하트 도장 ${visits.done.length}개`}
+              accessibilityLabel={`${footprintTitle} 보기, 다녀온 곳 ${visits.done.length}곳`}
               onPress={openFootprints}
               style={styles.footRow}
             >
@@ -1684,7 +1684,7 @@ export default function Itinerary() {
                 <Ionicons name="footsteps" size={18} color={ui.blue} />
               </View>
               <Text style={styles.footText}>{footprintTitle}</Text>
-              <Text style={styles.footCount}>하트 {visits.done.length}</Text>
+              <Text style={styles.footCount}>{visits.done.length}곳</Text>
               <Ionicons name="chevron-forward" size={18} color={ui.muted} />
             </Pressable>
           )}

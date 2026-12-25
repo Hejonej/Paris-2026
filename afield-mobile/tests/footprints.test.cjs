@@ -36,3 +36,26 @@ test('stored memory ignores broken values; steps and region helpers',()=>{
   const w=f.dayWindow('2026-12-19',new Date(2026,11,19,15));assert.equal(w.start.getDate(),19);assert.equal(w.end.getHours(),15);assert.equal(w.future,false);
   assert.equal(f.dayWindow('2026-12-25',new Date(2026,11,19)).future,true);
 });
+test('each footprint carries its kind for the list',()=>{
+  assert.deepEqual(f.dayFootprints(trip,trip.days[0],f.emptyMemory()).map(x=>typeof x.kind),['string','string']);
+  const tagged={...trip,days:[{...trip.days[0],items:[{...trip.days[0].items[0],tag:'sightseeing'},{...trip.days[0].items[1],customTag:'골목'}]}]};
+  assert.deepEqual(f.dayFootprints(tagged,tagged.days[0],f.emptyMemory()).map(x=>x.kind),['관광','골목']);
+});
+test('every pin lands in the clear part of the map card',()=>{
+  const size={width:361,height:372},top=48,bottom=96;
+  for(const pts of [[{lat:-37.814,lng:144.955},{lat:-37.868,lng:144.98},{lat:-37.847,lng:144.992}],[{lat:31.23,lng:121.4},{lat:31.231,lng:121.6}],[{lat:-37.8,lng:144.9}]]){
+    const r=f.cardRegion(pts,size,top,bottom);
+    for(const p of pts){
+      const x=((p.lng-r.longitude)/r.longitudeDelta+0.5)*size.width,y=(0.5-(p.lat-r.latitude)/r.latitudeDelta)*size.height;
+      assert.ok(x>=19&&x<=size.width-19,`x ${x}`);assert.ok(y>=top+19&&y<=size.height-bottom-19,`y ${y}`);
+    }
+  }
+  assert.equal(f.cardRegion([],size,top,bottom),undefined);
+});
+test('the soft path passes through every stop in order',()=>{
+  const pts=[{lat:0,lng:0},{lat:1,lng:1},{lat:0,lng:2},{lat:2,lng:3}];
+  const path=f.softPath(pts);
+  let at=-1;
+  for(const p of pts){const i=path.findIndex((q,n)=>n>at&&q.lat===p.lat&&q.lng===p.lng);assert.ok(i>at);at=i;}
+  assert.equal(f.softPath(pts.slice(0,2)).length,2);
+});

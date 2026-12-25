@@ -6,10 +6,14 @@ import type { LatLng } from "./dayGroups";
 import { dayVisits } from "./visits";
 import { entryLocation } from "./routing";
 import { placeText } from "./placeText";
+import { activityLabels, entryActivity } from "./activities";
+import { fitRegion } from "./dayMap";
 
 export type Footprint = {
   entryId: string;
   name: string;
+  /** "관광", "카페/디저트" or the traveler's own tag. */
+  kind: string;
   time: string;
   query: string;
   visitedAt?: string;
@@ -72,6 +76,7 @@ export function dayFootprints(trip: Trip, day: Day, memory: FootprintMemory): Fo
   const list = dayVisits(trip, day).done.map((e: Entry, i) => ({
     entryId: e.id,
     name: placeText(e.name),
+    kind: e.customTag || activityLabels[entryActivity(e, trip)],
     time: e.time,
     query: entryLocation(e)?.query || "",
     visitedAt: memory.visitedAt[visitKey(trip.id, day.date, e.id)],
@@ -100,6 +105,37 @@ export function regionFor(points: LatLng[]) {
     latitudeDelta: Math.max(0.012, (maxLat - minLat) * 1.7),
     longitudeDelta: Math.max(0.012, (maxLng - minLng) * 1.7),
   };
+}
+
+/** The whole path in the clear part of the map card: `top` and `bottom` are covered by what lies on the map. */
+export function cardRegion(points: LatLng[], size: { width: number; height: number }, top: number, bottom: number) {
+  const clear = { width: size.width, height: size.height - top - bottom };
+  const r = fitRegion(points, clear, 20);
+  if (!r) return undefined;
+  const perPoint = r.latitudeDelta / clear.height;
+  return {
+    ...r,
+    latitude: r.latitude + (perPoint * (top - bottom)) / 2,
+    latitudeDelta: perPoint * size.height,
+  };
+}
+
+/** A soft curve that still passes through every stop, in order. */
+export function softPath(points: LatLng[], steps = 14): LatLng[] {
+  if (points.length < 3) return points;
+  const pull = 0.17;
+  const out: LatLng[] = [points[0]];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i], b = points[i + 1];
+    const before = points[i - 1] || a, after = points[i + 2] || b;
+    const at = (k: "lat" | "lng", t: number) => {
+      const c1 = a[k] + (b[k] - before[k]) * pull, c2 = b[k] - (after[k] - a[k]) * pull;
+      const u = 1 - t;
+      return u * u * u * a[k] + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * b[k];
+    };
+    for (let n = 1; n <= steps; n++) out.push(n === steps ? b : { lat: at("lat", n / steps), lng: at("lng", n / steps) });
+  }
+  return out;
 }
 
 // Straight-line walk between stamps, as a rough "how far between places" figure.

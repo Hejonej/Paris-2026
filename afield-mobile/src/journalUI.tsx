@@ -173,7 +173,7 @@ export function PhotoViewer({
   photos: JournalEntry[];
   startId: string;
   onClose: () => void;
-  onEdit: (record: JournalEntry) => void;
+  onEdit?: (record: JournalEntry) => void;
 }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -191,14 +191,18 @@ export function PhotoViewer({
           <Text style={{ flex: 1, textAlign: "center", fontSize: 16, color: "#FFFFFF" }}>
             {photos.length > 1 ? `${index + 1} / ${photos.length}` : ""}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="이 사진의 기록 수정"
-            onPress={() => onEdit(now)}
-            style={d.viewerButton}
-          >
-            <Text style={{ fontSize: 16, fontWeight: "600", color: "#FFFFFF" }}>수정</Text>
-          </Pressable>
+          {onEdit ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="이 사진의 기록 수정"
+              onPress={() => onEdit(now)}
+              style={d.viewerButton}
+            >
+              <Text style={{ fontSize: 16, fontWeight: "600", color: "#FFFFFF" }}>수정</Text>
+            </Pressable>
+          ) : (
+            <View style={d.viewerButton} />
+          )}
         </View>
         <ScrollView
           horizontal

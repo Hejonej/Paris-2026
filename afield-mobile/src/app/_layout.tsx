@@ -86,7 +86,7 @@ function Shell() {
         />
         <Stack.Screen
           name="trip/[tripId]/footprints"
-          options={{ title: "발자취" }}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="trip/[tripId]/edit-itinerary"

@@ -2,8 +2,10 @@ import React from "react";
 import { Pressable, Text } from "react-native";
 import { useGlobalSearchParams, useRouter } from "expo-router";
 import { routeValue } from "./route";
+import { Ionicons } from "@expo/vector-icons";
 import { ui } from "./theme";
-export function DetailBack() {
+/** `bare`: only a thin chevron, for screens that carry their own big title. */
+export function DetailBack({ bare = false }: { bare?: boolean } = {}) {
   const router = useRouter();
   const params = useGlobalSearchParams<{
     tripId?: string | string[];
@@ -34,14 +36,18 @@ export function DetailBack() {
       }}
       style={{
         minHeight: 48,
-        minWidth: 80,
+        minWidth: bare ? 48 : 80,
         justifyContent: "center",
-        paddingHorizontal: 16,
+        paddingHorizontal: bare ? 12 : 16,
       }}
     >
-      <Text style={{ fontSize: 18, fontWeight: "600", color: ui.accent }}>
-        ‹ 뒤로
-      </Text>
+      {bare ? (
+        <Ionicons name="chevron-back" size={26} color={ui.ink} />
+      ) : (
+        <Text style={{ fontSize: 18, fontWeight: "600", color: ui.accent }}>
+          ‹ 뒤로
+        </Text>
+      )}
     </Pressable>
   );
 }

@@ -2,124 +2,124 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
-  Easing,
   Platform,
   Pressable,
   ScrollView,
+  Share,
+  StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from "react-native";
 import MapView, { Polyline } from "react-native-maps";
+import { captureRef } from "react-native-view-shot";
 import { Pedometer } from "expo-sensors";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppHeader } from "../../../appHeader";
+import { DetailBack } from "../../../back";
 import { useTripParams } from "../../../route";
 import { useTrips } from "../../../store";
-import { dateLabel } from "../../../data";
+import { dateLabel, type JournalEntry } from "../../../data";
+import { diaryDays } from "../../../journalDiary";
+import { JournalPhoto, PhotoViewer } from "../../../journalUI";
+import { citiesOn, cityName } from "../../../segments";
 import { ui } from "../../../theme";
 import { locatePlaces } from "../../../liveRoutes";
+import { mainPoints, spreadPins } from "../../../dayMap";
 import type { LatLng } from "../../../dayGroups";
 import {
+  cardRegion,
   dayFootprints,
   dayWindow,
   emptyMemory,
   loadMemory,
   pathKm,
-  regionFor,
   rememberGeo,
+  softPath,
   stepLine,
   type FootprintMemory,
 } from "../../../footprints";
 import { localToday } from "../../../planner";
 
-const HEART = "#E5484D";
+const PIN = 26;
+const PIN_ON = 34;
+// What lies on the map: the replay button above, the summary (or the picked place) below.
+const TOP = 48;
+const BOTTOM = 96;
+const STAMP_GAP = 320;
 type Steps =
   | { state: "loading" }
   | { state: "ok"; steps: number }
-  | { state: "none"; message: string };
+  /** `help`: something the traveler can fix, so it is worth a line on screen. */
+  | { state: "none"; help?: string };
 
-function Stamp({
+function Pin({
   x,
   y,
-  index,
+  number,
+  name,
+  selected,
   delay,
   playKey,
+  onPress,
 }: {
   x: number;
   y: number;
-  index: number;
+  number: number;
+  name: string;
+  selected: boolean;
   delay: number;
   playKey: number;
+  onPress: () => void;
 }) {
   const scale = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(0)).current;
-  const ring = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    scale.setValue(2.6);
+    scale.setValue(1.7);
     opacity.setValue(0);
-    ring.setValue(0);
     const t = setTimeout(() => {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    }, delay + 160);
-    Animated.sequence([
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }, delay + 100);
+    const play = Animated.sequence([
       Animated.delay(delay),
       Animated.parallel([
-        Animated.timing(opacity, { toValue: 1, duration: 120, useNativeDriver: true }),
-        Animated.spring(scale, {
-          toValue: 1,
-          friction: 4,
-          tension: 140,
-          useNativeDriver: true,
-        }),
-        Animated.timing(ring, {
-          toValue: 1,
-          duration: 520,
-          delay: 140,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
+        Animated.timing(opacity, { toValue: 1, duration: 140, useNativeDriver: true }),
+        Animated.spring(scale, { toValue: 1, friction: 7, tension: 120, useNativeDriver: true }),
       ]),
-    ]).start();
-    return () => clearTimeout(t);
+    ]);
+    play.start();
+    return () => {
+      clearTimeout(t);
+      play.stop();
+    };
   }, [playKey]);
-  const size = 40;
+  const size = selected ? PIN_ON : PIN;
   return (
-    <View
-      pointerEvents="none"
-      style={{ position: "absolute", left: x - size / 2, top: y - size + 4, width: size, height: size }}
+    <Animated.View
+      style={{
+        position: "absolute",
+        left: x - size / 2,
+        top: y - size / 2,
+        zIndex: selected ? 2 : 1,
+        opacity,
+        transform: [{ scale }],
+      }}
     >
-      <Animated.View
-        style={{
-          position: "absolute",
-          left: 2,
-          top: 6,
-          width: size - 4,
-          height: size - 4,
-          borderRadius: size,
-          borderWidth: 2,
-          borderColor: HEART,
-          opacity: ring.interpolate({ inputRange: [0, 0.1, 1], outputRange: [0, 0.7, 0] }),
-          transform: [{ scale: ring.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.9] }) }],
-        }}
-      />
-      <Animated.View
-        style={{
-          width: size,
-          height: size,
-          alignItems: "center",
-          justifyContent: "center",
-          opacity,
-          transform: [{ scale }, { rotate: index % 2 ? "8deg" : "-8deg" }],
-        }}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${number}번 ${name}`}
+        accessibilityState={{ selected }}
+        hitSlop={6}
+        onPress={onPress}
+        style={[st.pin, { width: size, height: size, borderRadius: size / 2 }, selected && st.on]}
       >
-        <Ionicons name="heart" size={size} color={HEART} style={{ position: "absolute" }} />
-        <Ionicons name="heart-outline" size={size} color="#FFFFFF" style={{ position: "absolute" }} />
-        <Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: 16, marginTop: -2 }}>
-          {index + 1}
+        <Text allowFontScaling={false} style={[st.pinText, selected && { fontSize: 16, color: "#FFFFFF" }]}>
+          {number}
         </Text>
-      </Animated.View>
-    </View>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -137,9 +137,16 @@ export default function Footprints() {
   const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
   const [playKey, setPlayKey] = useState(0);
   const [lineShown, setLineShown] = useState(false);
+  const [selected, setSelected] = useState("");
+  const [viewing, setViewing] = useState<JournalEntry | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [shareError, setShareError] = useState("");
   const map = useRef<MapView>(null);
+  const scroll = useRef<ScrollView>(null);
+  const picture = useRef<View>(null);
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const mapHeight = Math.round(Math.min(460, width * 1.05));
+  const size = { width: width - 32, height: Math.round(Math.min(420, width * 0.95)) };
 
   const prints = useMemo(
     () => (trip && day ? dayFootprints(trip, day, memory) : []),
@@ -147,7 +154,20 @@ export default function Footprints() {
   );
   const placed = prints.filter((f) => memory.geo[f.query]);
   const coords: LatLng[] = placed.map((f) => memory.geo[f.query]);
-  const region = useMemo(() => regionFor(coords), [JSON.stringify(coords)]);
+  const near = mainPoints(coords);
+  const region = useMemo(
+    () => cardRegion(near, size, TOP, BOTTOM),
+    [JSON.stringify(coords), size.width, size.height],
+  );
+  // Neighbours a few steps apart are nudged so that every number can be read.
+  const shown = useMemo(
+    () => (region ? spreadPins(coords, region.longitudeDelta, size.width, PIN + 1) : coords),
+    [region],
+  );
+  const photos = useMemo(
+    () => (trip && day ? diaryDays(trip).find((d) => d.date === day.date)?.photos || [] : []),
+    [trip, day],
+  );
   const today = trip ? localToday() : "";
   const title = day && day.date === today ? "오늘의 발자취" : "이날의 발자취";
 
@@ -188,24 +208,24 @@ export default function Footprints() {
     const set = (v: Steps) => alive && setSteps(v);
     (async () => {
       const w = dayWindow(day.date);
-      if (w.future) return set({ state: "none", message: "아직 오지 않은 날이에요." });
+      if (w.future) return set({ state: "none" });
       if (Platform.OS !== "ios")
-        return set({ state: "none", message: "이 휴대폰에서는 하루 걸음 수를 읽을 수 없어요." });
+        return set({ state: "none" });
       try {
         if (!(await Pedometer.isAvailableAsync()))
-          return set({ state: "none", message: "이 휴대폰에서는 걸음 수를 쓸 수 없어요." });
+          return set({ state: "none" });
         const p = await Pedometer.requestPermissionsAsync();
         if (!p.granted)
           return set({
             state: "none",
-            message: "걸음 수를 보려면 설정 > 개인정보 보호 > 동작 및 피트니스에서 Expo Go를 켜 주세요.",
+            help: "걸음 수를 보려면 설정 > 개인정보 보호 > 동작 및 피트니스에서 Expo Go를 켜 주세요.",
           });
         if (Date.now() - w.start.getTime() > 7 * 86400000)
-          return set({ state: "none", message: "아이폰은 최근 7일 걸음 수만 알려줘요." });
+          return set({ state: "none" });
         const r = await Pedometer.getStepCountAsync(w.start, w.end);
         set({ state: "ok", steps: r.steps });
       } catch {
-        set({ state: "none", message: "걸음 수를 불러오지 못했어요." });
+        set({ state: "none" });
       }
     })();
     return () => {
@@ -217,182 +237,371 @@ export default function Footprints() {
     if (!map.current || !coords.length) return;
     try {
       const pts = await Promise.all(
-        coords.map((c) => map.current!.pointForCoordinate({ latitude: c.lat, longitude: c.lng })),
+        shown.map((c) => map.current!.pointForCoordinate({ latitude: c.lat, longitude: c.lng })),
       );
       setPoints(pts.map((p) => ({ x: p.x, y: p.y })));
     } catch {}
-  }, [JSON.stringify(coords)]);
+  }, [shown]);
 
-  // Stamp hearts one by one once the map has settled; draw the path after the last one.
+  // Stamp the numbers one by one once the map has settled; draw the path after the last one.
   useEffect(() => {
     setLineShown(false);
     if (!points.length) return;
-    const t = setTimeout(() => setLineShown(true), 420 * points.length + 500);
+    const t = setTimeout(() => setLineShown(true), STAMP_GAP * points.length + 300);
     return () => clearTimeout(t);
   }, [points.length, playKey]);
 
   if (!trip || !day)
     return (
-      <View style={{ flex: 1, padding: 20 }}>
-        <Text style={{ fontSize: 16, color: ui.ink }}>여행이나 날짜를 찾지 못했어요.</Text>
+      <View style={{ flex: 1, backgroundColor: ui.bg }}>
+        <AppHeader title="" line={false} backContent={<DetailBack bare />} />
+        <Text style={[st.body, { padding: 20 }]}>여행이나 날짜를 찾지 못했어요.</Text>
       </View>
     );
-  const km = pathKm(coords);
-  const unplaced = prints.filter((f) => !memory.geo[f.query]);
+  const km = pathKm(near);
+  const kmLine = km < 0.05 ? "" : `${km < 10 ? km.toFixed(1) : Math.round(km)}`;
+  const far = coords.length - near.length;
+  const city = cityName(citiesOn(trip, day.date).at(-1)?.city || "");
+  const under = [dateLabel(day.date), city].filter(Boolean).join(" · ");
+  const picked = prints.find((f) => f.entryId === selected);
+  const pickedPhoto = picked && photos.find((p) => p.entryId === picked.entryId);
+  const kindLine = (f: (typeof prints)[number]) =>
+    f.kind + (memory.geo[f.query] || locating || !loaded ? "" : " · 지도 위치 없음");
+  const mapReady = !!region && loaded && !locating;
+
+  function pick(id: string, fromList = false) {
+    setSelected((now) => (now === id ? "" : id));
+    if (fromList) scroll.current?.scrollTo({ y: 0, animated: true });
+  }
+  async function share() {
+    if (sharing) return;
+    setSelected("");
+    setSharing(true);
+    setShareError("");
+    const words = [`${title} · ${under}`, ...prints.map((f, i) => `${i + 1}. ${f.name}`)].join("\n");
+    try {
+      // One beat for the replay button to leave the picture.
+      await new Promise((done) => setTimeout(done, 120));
+      const file =
+        Platform.OS === "ios" && picture.current
+          ? await captureRef(picture, { format: "png", result: "tmpfile" }).catch(() => "")
+          : "";
+      setSharing(false);
+      await Share.share(file ? { url: file.startsWith("file://") ? file : `file://${file}` } : { message: words });
+    } catch {
+      setShareError("공유하지 못했어요. 다시 눌러 주세요.");
+    } finally {
+      setSharing(false);
+    }
+  }
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: ui.bg }} contentContainerStyle={{ paddingBottom: 40 }}>
-      <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 }}>
-        <Text style={{ fontSize: 16, color: ui.muted }}>{dateLabel(day.date)}</Text>
-        <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "800", color: ui.ink, marginTop: 2 }}>
-          {title}
-        </Text>
-      </View>
-
-      <View style={{ flexDirection: "row", paddingHorizontal: 20, gap: 24, marginBottom: 14 }}>
-        <View>
-          <Text style={{ fontSize: 16, color: ui.muted }}>다녀온 곳</Text>
-          <Text style={{ fontSize: 24, fontWeight: "800", color: ui.ink }}>
-            {prints.length}
-            <Text style={{ fontSize: 16, fontWeight: "600" }}>곳</Text>
-          </Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 16, color: ui.muted }}>걸음 수</Text>
-          {steps.state === "ok" ? (
-            <Text style={{ fontSize: 24, fontWeight: "800", color: ui.ink }}>{stepLine(steps.steps)}</Text>
-          ) : steps.state === "loading" ? (
-            <Text style={{ fontSize: 16, color: ui.muted, marginTop: 6 }}>세는 중…</Text>
-          ) : (
-            <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 4 }}>{steps.message}</Text>
-          )}
-        </View>
-      </View>
-
-      {prints.length === 0 ? (
-        <View style={{ paddingHorizontal: 20 }}>
-          <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
-            아직 다녀온 곳으로 체크한 장소가 없어요. 일정에서 장소 옆 동그라미를 눌러 완료 표시하면 여기에 하트 도장이 찍혀요.
-          </Text>
-        </View>
-      ) : (
-        <View style={{ height: mapHeight, backgroundColor: ui.subtle }}>
-          {region ? (
-            <>
-              <MapView
-                ref={map}
-                style={{ flex: 1 }}
-                initialRegion={region}
-                scrollEnabled={false}
-                zoomEnabled={false}
-                rotateEnabled={false}
-                pitchEnabled={false}
-                toolbarEnabled={false}
-                showsPointsOfInterest={false}
-                onMapReady={() => setTimeout(measure, 350)}
-                onRegionChangeComplete={() => void measure()}
-              >
-                {lineShown && coords.length > 1 && (
-                  <Polyline
-                    coordinates={coords.map((c) => ({ latitude: c.lat, longitude: c.lng }))}
-                    strokeColor={HEART}
-                    strokeWidth={3}
-                    lineDashPattern={[6, 6]}
-                  />
-                )}
-              </MapView>
-              {points.map((p, i) => (
-                <Stamp key={i} x={p.x} y={p.y} index={i} delay={300 + i * 420} playKey={playKey} />
-              ))}
-            </>
-          ) : (
-            <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 20 }}>
-              <Text style={{ fontSize: 16, color: ui.muted, textAlign: "center" }}>
-                {locating ? "지도에서 다녀온 곳을 찾는 중…" : geoError || "지도에 찍을 위치가 없어요."}
-              </Text>
+    <View style={{ flex: 1, backgroundColor: ui.bg }}>
+      <AppHeader
+        title=""
+        line={false}
+        backContent={<DetailBack bare />}
+        right={
+          prints.length ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${title} 공유`}
+              accessibilityState={{ disabled: sharing }}
+              onPress={() => void share()}
+              style={st.icon}
+            >
+              <Ionicons name="share-outline" size={24} color={ui.ink} />
+            </Pressable>
+          ) : undefined
+        }
+      />
+      <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
+        <View ref={picture} collapsable={false} style={{ backgroundColor: ui.bg, paddingBottom: 14 }}>
+          <View style={st.head}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={st.muted}>{under}</Text>
+              <Text accessibilityRole="header" style={st.title}>{title}</Text>
             </View>
-          )}
-        </View>
-      )}
-
-      {!!prints.length && (
-        <View style={{ paddingHorizontal: 20, paddingTop: 14 }}>
-          {!!region && (
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Text style={{ fontSize: 16, color: ui.muted }}>
-                {coords.length > 1 ? `도장 사이 직선거리 약 ${km < 10 ? km.toFixed(1) : Math.round(km)}km` : " "}
-              </Text>
+            {!!photos.length && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="하트 도장 다시 찍기"
-                onPress={() => setPlayKey((k) => k + 1)}
-                style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 }}
+                accessibilityLabel={`이날 기록 사진 ${photos.length}장 보기`}
+                onPress={() => setViewing(photos[0])}
+                style={{ width: photos.length > 1 ? 112 : 82, height: 88 }}
               >
-                <Ionicons name="refresh" size={16} color={ui.blue} />
-                <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue }}>다시 찍기</Text>
+                {photos.length > 1 && (
+                  <View style={[st.photo, st.photoBack]}>
+                    <JournalPhoto uri={photos[1].photoUri!} label="기록 사진" style={{ width: 58, height: 58, borderRadius: 13 }} />
+                  </View>
+                )}
+                <View style={[st.photo, st.photoFront]}>
+                  <JournalPhoto uri={photos[0].photoUri!} label="기록 사진" style={{ width: 72, height: 72, borderRadius: 15 }} />
+                </View>
               </Pressable>
+            )}
+          </View>
+
+          {!!prints.length && (
+            <View style={st.shadow}>
+              <View style={[st.card, { height: size.height }]}>
+                {mapReady ? (
+                  <>
+                    <MapView
+                      key={day.date + placed.map((f) => f.entryId).join("|")}
+                      ref={map}
+                      style={{ flex: 1 }}
+                      initialRegion={region}
+                      mapType={Platform.OS === "ios" ? "mutedStandard" : "standard"}
+                      scrollEnabled={false}
+                      zoomEnabled={false}
+                      rotateEnabled={false}
+                      pitchEnabled={false}
+                      toolbarEnabled={false}
+                      showsPointsOfInterest={false}
+                      legalLabelInsets={{ top: 0, left: 10, right: 0, bottom: 72 }}
+                      onPress={() => setSelected("")}
+                      onMapReady={() => setTimeout(measure, 350)}
+                      onRegionChangeComplete={() => void measure()}
+                    >
+                      {lineShown && shown.length > 1 && (
+                        <Polyline
+                          coordinates={softPath(shown).map((c) => ({ latitude: c.lat, longitude: c.lng }))}
+                          strokeColor="rgba(61,61,58,0.62)"
+                          strokeWidth={2}
+                        />
+                      )}
+                    </MapView>
+                    {points.map((p, i) => {
+                      const f = placed[i];
+                      return f ? (
+                        <Pin
+                          key={f.entryId}
+                          x={p.x}
+                          y={p.y}
+                          number={prints.indexOf(f) + 1}
+                          name={f.name}
+                          selected={f.entryId === selected}
+                          delay={200 + i * STAMP_GAP}
+                          playKey={playKey}
+                          onPress={() => pick(f.entryId)}
+                        />
+                      ) : null;
+                    })}
+                    {!sharing && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="발자취 처음부터 다시 보기"
+                        hitSlop={6}
+                        onPress={() => {
+                          setSelected("");
+                          setPlayKey((k) => k + 1);
+                        }}
+                        style={st.replay}
+                      >
+                        <Ionicons name="refresh" size={16} color={ui.ink} />
+                        <Text style={{ fontSize: 16, color: ui.ink }}>다시 보기</Text>
+                      </Pressable>
+                    )}
+                  </>
+                ) : (
+                  <View style={st.empty}>
+                    <Text style={[st.muted, { textAlign: "center" }]}>
+                      {locating || !loaded
+                        ? "지도에서 다녀온 곳을 찾는 중…"
+                        : geoError || "지도에 표시할 위치가 없어요."}
+                    </Text>
+                  </View>
+                )}
+                {picked ? (
+                  <View style={[st.over, st.place]}>
+                    {!!pickedPhoto && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${picked.name} 사진 크게 보기`}
+                        onPress={() => setViewing(pickedPhoto)}
+                      >
+                        <JournalPhoto uri={pickedPhoto.photoUri!} label={`${picked.name} 기록 사진`} style={{ width: 56, height: 56, borderRadius: 13 }} />
+                      </Pressable>
+                    )}
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={st.name} numberOfLines={1}>{picked.name}</Text>
+                      <Text style={st.muted} numberOfLines={1}>{kindLine(picked)}</Text>
+                    </View>
+                    <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={() => setSelected("")} style={st.icon}>
+                      <Ionicons name="close" size={20} color={ui.muted} />
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={[st.over, st.bar]}>
+                    <Text style={st.stat} numberOfLines={1} adjustsFontSizeToFit>
+                      <Text style={st.value}>{prints.length}</Text>곳 방문
+                    </Text>
+                    {mapReady && !!kmLine && (
+                      <>
+                        <View style={st.split} />
+                        <Text style={st.stat} numberOfLines={1} adjustsFontSizeToFit>
+                          약 <Text style={st.value}>{kmLine}</Text>km
+                        </Text>
+                      </>
+                    )}
+                    {steps.state === "ok" && (
+                      <>
+                        <View style={st.split} />
+                        <Text style={st.stat} numberOfLines={1} adjustsFontSizeToFit>
+                          <Text style={st.value}>{stepLine(steps.steps).replace("걸음", "")}</Text>걸음
+                        </Text>
+                      </>
+                    )}
+                  </View>
+                )}
+              </View>
             </View>
           )}
-          {!!geoError && !!region && (
-            <Text style={{ fontSize: 16, color: ui.muted, marginBottom: 6 }}>{geoError}</Text>
-          )}
-          {prints.map((f, i) => {
-            const at = f.visitedAt ? new Date(f.visitedAt) : undefined;
-            const onMap = !!memory.geo[f.query];
-            const n = placed.findIndex((p) => p.entryId === f.entryId);
-            return (
-              <View
-                key={f.entryId}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  paddingVertical: 10,
-                  borderTopWidth: i ? 1 : 0,
-                  borderTopColor: ui.line,
-                }}
-              >
-                <View style={{ width: 26, height: 26, alignItems: "center", justifyContent: "center" }}>
-                  <Ionicons name={onMap ? "heart" : "heart-outline"} size={26} color={HEART} style={{ position: "absolute" }} />
-                  {onMap && (
-                    <Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: 11 }}>{n + 1}</Text>
-                  )}
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }} numberOfLines={1}>
-                    {f.name}
-                  </Text>
-                  <Text style={{ fontSize: 16, color: ui.muted, marginTop: 2 }}>
-                    {at
-                      ? `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")} 체크`
-                      : `일정 ${f.time}`}
-                    {onMap ? "" : " · 지도 위치 없음"}
-                  </Text>
-                </View>
-              </View>
-            );
-          })}
-          {!!unplaced.length && !geoError && locating && (
-            <Text style={{ fontSize: 16, color: ui.muted }}>지도 위치를 찾는 중…</Text>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              router.navigate({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date: day.date } })
-            }
-            style={{
-              marginTop: 16,
-              minHeight: 50,
-              borderRadius: 10,
-              backgroundColor: ui.ink,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Text style={{ color: "#FFFFFF", fontSize: 17, fontWeight: "600" }}>일정으로 돌아가기</Text>
-          </Pressable>
         </View>
-      )}
-    </ScrollView>
+
+        {!!shareError && <Text accessibilityRole="alert" style={[st.muted, st.note]}>{shareError}</Text>}
+        {mapReady && !!geoError && <Text style={[st.muted, st.note]}>{geoError}</Text>}
+        {mapReady && far > 0 && (
+          <Text style={[st.muted, st.note]}>{`${far}곳은 멀리 있어 지도 밖에 있어요.`}</Text>
+        )}
+        {steps.state === "none" && !!steps.help && !!prints.length && (
+          <Text style={[st.muted, st.note]}>{steps.help}</Text>
+        )}
+
+        {prints.length ? (
+          <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
+            <Text accessibilityRole="header" style={st.section}>방문한 곳</Text>
+            {prints.map((f, i) => {
+              const on = f.entryId === selected;
+              return (
+                <Pressable
+                  key={f.entryId}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${i + 1}번 ${f.name}, 지도에서 보기`}
+                  accessibilityState={{ selected: on }}
+                  onPress={() => pick(f.entryId, true)}
+                  style={st.row}
+                >
+                  {i < prints.length - 1 && <View style={st.thread} />}
+                  <View style={[st.badge, on && st.on]}>
+                    <Text allowFontScaling={false} style={[st.pinText, on && { color: "#FFFFFF" }]}>{i + 1}</Text>
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={st.name} numberOfLines={1}>{f.name}</Text>
+                    <Text style={st.muted} numberOfLines={1}>{kindLine(f)}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : (
+          <View style={{ paddingHorizontal: 20 }}>
+            <Text style={st.muted}>
+              아직 다녀온 곳이 없어요. 일정에서 장소를 완료로 표시하면 여기에 하루의 발자취가 그려져요.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() =>
+                router.navigate({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date: day.date } })
+              }
+              style={st.toPlan}
+            >
+              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>일정 보기</Text>
+            </Pressable>
+          </View>
+        )}
+      </ScrollView>
+      {!!viewing && <PhotoViewer photos={photos} startId={viewing.id} onClose={() => setViewing(null)} />}
+    </View>
   );
 }
+
+const st = StyleSheet.create({
+  body: { fontSize: 16, lineHeight: 22, color: ui.ink },
+  muted: { fontSize: 16, lineHeight: 22, color: ui.muted },
+  icon: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  head: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 100, paddingHorizontal: 20, paddingBottom: 14 },
+  title: { fontSize: 30, lineHeight: 38, fontWeight: "700", letterSpacing: -0.6, color: ui.ink, marginTop: 2 },
+  photo: {
+    position: "absolute",
+    borderWidth: 3,
+    borderColor: "#FFFFFF",
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#000",
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  photoFront: { left: 0, top: 5, borderRadius: 18, transform: [{ rotate: "-6deg" }] },
+  photoBack: { right: 0, top: 4, borderRadius: 16, transform: [{ rotate: "9deg" }] },
+  shadow: {
+    marginHorizontal: 16,
+    borderRadius: 24,
+    backgroundColor: ui.surface,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 1,
+  },
+  card: { borderRadius: 24, overflow: "hidden", backgroundColor: ui.subtle },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, paddingBottom: BOTTOM },
+  pin: {
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+    backgroundColor: ui.footprint,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
+  },
+  pinText: { fontSize: 14, lineHeight: 18, fontWeight: "700", color: ui.ink, fontVariant: ["tabular-nums"] },
+  on: { backgroundColor: ui.ink },
+  replay: {
+    position: "absolute",
+    right: 12,
+    top: 12,
+    minHeight: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingLeft: 11,
+    paddingRight: 13,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.88)",
+  },
+  over: { position: "absolute", left: 12, right: 12, bottom: 12, flexDirection: "row", alignItems: "center" },
+  bar: {
+    minHeight: 50,
+    justifyContent: "space-evenly",
+    paddingHorizontal: 8,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.93)",
+  },
+  stat: { flexShrink: 1, fontSize: 16, color: ui.muted },
+  value: { fontSize: 17, fontWeight: "700", color: ui.ink },
+  split: { width: 1, height: 16, backgroundColor: ui.line },
+  place: { minHeight: 74, gap: 12, paddingLeft: 9, paddingVertical: 9, borderRadius: 20, backgroundColor: ui.surface },
+  note: { paddingHorizontal: 20, paddingBottom: 8 },
+  section: { fontSize: 20, lineHeight: 28, fontWeight: "700", color: ui.ink, marginBottom: 4 },
+  row: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 66, paddingVertical: 8 },
+  badge: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", backgroundColor: ui.footprint },
+  // Joins one number to the next, like the line on the map.
+  thread: { position: "absolute", left: 12.5, top: "50%", marginTop: 17, height: 32, width: 1, backgroundColor: ui.line },
+  name: { fontSize: 17, lineHeight: 24, fontWeight: "600", color: ui.ink },
+  toPlan: {
+    alignSelf: "flex-start",
+    minHeight: 48,
+    marginTop: 16,
+    paddingHorizontal: 18,
+    justifyContent: "center",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: ui.line,
+    backgroundColor: ui.surface,
+  },
+});
