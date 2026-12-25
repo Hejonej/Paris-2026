@@ -1514,7 +1514,7 @@ test("ten imported posts resume as nine remaining after one is scheduled, while 
   assert.ok(words(list.tree).includes("일정에 연결됨"));
   await act(async () => list.tree.unmount());
 });
-test("activity pill is compact beside the place title with a separate larger touch target", async () => {
+test("the 종류 is quiet text under the place name with a larger touch target", async () => {
   const view = await mountScreen(
     harness({ tripId: "paris", date: "2026-11-12" }),
     "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
@@ -1522,15 +1522,46 @@ test("activity pill is compact beside the place title with a separate larger tou
   const component = view.tree.root.findAll(
     (n) => typeof n.type === "function" && n.type.name === "ActivityButton",
   )[0];
-  assert.equal(component.parent.props.style.flexDirection, "row");
   const touch = component.findAll((n) => n.type === "Pressable")[0];
-  assert.equal(touch.props.style.minHeight, 44);
-  assert.equal(touch.props.style.backgroundColor, undefined);
-  const pill = touch.findAll(
-    (n) => n.type === "View" && n.props.style.backgroundColor === "#F1F1F1",
-  )[0];
-  assert.equal(pill.props.style.minHeight, 26);
-  assert.equal(pill.findByType("Text").props.style.fontSize, 16);
+  assert.ok(touch.props.style.minHeight + touch.props.hitSlop.top + touch.props.hitSlop.bottom >= 44);
+  assert.equal(
+    touch.findAll((n) => n.type === "View" && n.props.style?.backgroundColor).length,
+    0,
+  );
+  const text = touch.findByType("Text");
+  assert.equal(text.props.style.fontSize, 16);
+  assert.equal([].concat(text.props.children).join("").includes("▾"), false);
+  await act(async () => view.tree.unmount());
+});
+
+test("a folded stop shows the first line of its description with 더보기, and nothing when it has none", async () => {
+  const view = await mountScreen(
+    harness({ tripId: "paris", date: "2026-11-12" }),
+    "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
+  );
+  const entries = view.store.trips[0].days[0].items;
+  const line = (name) =>
+    view.tree.root.findAll(
+      (n) => n.type === "Pressable" && n.props.accessibilityLabel?.startsWith(`${name} 설명 더보기: `),
+    );
+  await act(async () =>
+    view.store.bindLocation("paris", "2026-11-12", entries[0].id, {
+      label: "Le Marais", description: "골목이 예뻐서 아침에 걷기 좋아요.", query: "Le Marais, Paris",
+    }),
+  );
+  await act(async () =>
+    view.store.bindLocation("paris", "2026-11-12", entries[1].id, {
+      label: "Ofr.", description: "", query: "Ofr., 20 Rue Dupetit-Thouars, Paris",
+    }),
+  );
+  const first = line(entries[0].name);
+  assert.equal(first.length, 1);
+  assert.ok(first[0].props.accessibilityLabel.endsWith("아침에 걷기 좋아요."));
+  assert.equal(first[0].findAllByType("Text")[0].props.numberOfLines, 1);
+  assert.equal(line(entries[1].name).length, 0);
+  await act(async () => first[0].props.onPress());
+  assert.equal(line(entries[0].name).length, 0, "the preview gives way to the full text");
+  assert.ok(words(view.tree).includes("골목이 예뻐서 아침에 걷기 좋아요."));
   await act(async () => view.tree.unmount());
 });
 

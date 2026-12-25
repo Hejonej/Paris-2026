@@ -9,11 +9,14 @@ export function ActivityButton({
   onChange,
   name,
   customValue,
+  quiet = false,
 }: {
   value: ActivityTag;
   onChange: (tag: ActivityTag, customTag?: string) => void;
   customValue?: string;
   name: string;
+  /** Plain muted text for a list row, instead of a chip. */
+  quiet?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState(customValue || "");
@@ -27,16 +30,16 @@ export function ActivityButton({
           setOpen(true);
         }}
         style={{
-          minHeight: 44,
-          maxWidth: 128,
-          flexShrink: 0,
+          minHeight: quiet ? 24 : 44,
+          maxWidth: quiet ? undefined : 128,
+          flexShrink: quiet ? 1 : 0,
           justifyContent: "center",
           alignSelf: "center",
         }}
-        hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+        hitSlop={{ top: quiet ? 8 : 6, bottom: quiet ? 12 : 6, left: 4, right: 4 }}
       >
         <View
-          style={{
+          style={quiet ? undefined : {
             minHeight: 26,
             justifyContent: "center",
             paddingHorizontal: 8,
@@ -46,10 +49,10 @@ export function ActivityButton({
           }}
         >
           <Text
-            numberOfLines={2}
-            style={{ fontSize: 16, color: ui.muted }}
+            numberOfLines={quiet ? 1 : 2}
+            style={{ fontSize: 16, lineHeight: quiet ? 22 : undefined, color: ui.muted }}
           >
-            {customValue || activityLabels[value]} ▾
+            {customValue || activityLabels[value]}{quiet ? "" : " ▾"}
           </Text>
         </View>
       </Pressable>

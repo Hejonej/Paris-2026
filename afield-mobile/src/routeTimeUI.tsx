@@ -6,6 +6,14 @@ import type { RouteFact } from "./routeFacts";
 import { liveLeg } from "./liveRoutes";
 import { modeLabels } from "./routing";
 import { ui } from "./theme";
+import { Ionicons } from "@expo/vector-icons";
+const MODE_ICON: Record<TravelMode, React.ComponentProps<typeof Ionicons>["name"]> = {
+  walking: "walk-outline",
+  transit: "bus-outline",
+  driving: "car-outline",
+};
+/** From here a walk is worth a second look (take a tram?), so it is no longer just a caption. */
+const LONG_WALK_SECONDS = 20 * 60;
 const distanceText = (m: number) => (m < 1000 ? `${Math.round(m)}m` : `${(m / 1000).toFixed(1)}km`);
 /** Where a move starts and ends, as two labelled stops joined by a thin line. */
 export function RouteEnds({ from, to }: { from: string; to: string }) {
@@ -42,6 +50,7 @@ export function RouteTime({
   pendingTransit = false,
   unavailableTransit = false,
   compact = false,
+  line = false,
 }: {
   from: string;
   to: string;
@@ -50,6 +59,8 @@ export function RouteTime({
   unavailableTransit?: boolean;
   /** One quiet line for a folded schedule: "도보 13분 · 1.0km". */
   compact?: boolean;
+  /** With compact: an icon instead of the mode's name. A long move or a ride stands out a little. */
+  line?: boolean;
 }) {
   const [fact, setFact] = useState<RouteFact>();
   const [busy, setBusy] = useState(false);
@@ -82,6 +93,29 @@ export function RouteTime({
       });
     return () => controller.abort();
   }, [from, to, mode, needsMap, retry]);
+  if (compact && line) {
+    const long = needsMap || mode !== "walking" || (!!fact && fact.durationSeconds >= LONG_WALK_SECONDS);
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Ionicons name={MODE_ICON[mode]} size={16} color={long ? ui.ink : ui.faint} />
+        <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 22, color: ui.muted }}>
+          {needsMap ? (
+            "대중교통 시간 미확인"
+          ) : fact ? (
+            <>
+              <Text style={long && { fontWeight: "600", color: ui.ink }}>{formatSeconds(fact.durationSeconds)}</Text>
+              {` · ${distanceText(fact.distanceMeters)}`}
+            </>
+          ) : busy ? (
+            "시간 불러오는 중…"
+          ) : (
+            modeLabels[mode]
+          )}
+        </Text>
+        {long && <Ionicons name="chevron-down" size={16} color={ui.faint} />}
+      </View>
+    );
+  }
   if (compact)
     return (
       <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>

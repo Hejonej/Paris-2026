@@ -352,23 +352,33 @@ export default function Itinerary() {
               onPress={() => !live.pressBlocked() && setSlotFor(t.meal)}
               style={styles.slotBody}
             >
-              <Ionicons name="restaurant-outline" size={20} color={ui.ink} />
-              <View style={{ flex: 1 }}>
+              <View style={styles.slotIcon}>
+                <Ionicons name="restaurant-outline" size={18} color={ui.ink} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={styles.slotTitle}>{t.meal}</Text>
-                <Text style={styles.slotHint}>끌어오거나 고르기</Text>
+                <Text style={styles.slotHint} numberOfLines={1}>장소를 추가해 보세요</Text>
               </View>
             </Pressable>
             <Pressable
-              accessibilityRole="checkbox"
+              accessibilityRole="button"
               accessibilityLabel={`${t.meal} 건너뛰기`}
-              accessibilityState={{ checked: false }}
               disabled={!!sortPick}
               onPress={() => toggleSkip(t.meal)}
               hitSlop={6}
               style={styles.slotSkip}
             >
-              <Ionicons name="square-outline" size={18} color={ui.muted} />
-              <Text style={styles.slotSkipText}>Skip</Text>
+              <Text style={styles.slotHint}>건너뛰기</Text>
+            </Pressable>
+            {/* The same as tapping the row; screen readers already have that one. */}
+            <Pressable
+              accessible={false}
+              disabled={!!sortPick}
+              onPress={() => !live.pressBlocked() && setSlotFor(t.meal)}
+              hitSlop={4}
+              style={styles.slotAdd}
+            >
+              <Ionicons name="add" size={20} color={ui.ink} />
             </Pressable>
           </View>
         )}
@@ -485,49 +495,94 @@ export default function Itinerary() {
   const departureOpen = (day && openDepartures[day.date]) ?? travelDay;
   // While the first stop is still ahead, the line sits right on top of its card.
   const departsToNext = !!departure && departure.entry.id === nextUp?.id;
-  function renderDeparture() {
-    if (!departure || !day) return null;
-    const { origin, stop, entry } = departure;
+  // The day's first and last move look the same: a quiet line that opens on a tap.
+  function renderEnd(end: {
+    key: string;
+    icon: React.ComponentProps<typeof Ionicons>["name"];
+    title: string;
+    line: string;
+    from: { name: string; query: string };
+    to: { name: string; query: string };
+    legId: string;
+    entry: Entry;
+    open: boolean;
+  }) {
+    const { from, to, entry } = end;
     const time = (compact: boolean) => (
       <RouteTime
         compact={compact}
-        key={origin.query + stop.query}
+        key={from.query + to.query}
         unavailableTransit={japanTransit}
-        from={origin.query}
-        to={stop.query}
+        from={from.query}
+        to={to.query}
         mode={
-          day.travelModes?.[legKey("origin", entry.id)] ||
+          day?.travelModes?.[end.legId] ||
           (entry.needsTransitCheck ? "transit" : planningModes(trip?.planning)[0])
         }
         pendingTransit={!!entry.needsTransitCheck}
       />
     );
     return (
-      <View style={departureOpen ? [styles.legBox, { marginBottom: 14 }] : styles.departure}>
+      <View style={end.open ? [styles.legBox, { marginBottom: 14 }] : styles.departure}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${origin.name}에서 출발, ${departureOpen ? "접기" : "자세히 보기"}`}
-          accessibilityState={{ expanded: departureOpen }}
-          onPress={() => setOpenDepartures((old) => ({ ...old, [day.date]: !departureOpen }))}
+          accessibilityLabel={`${end.line}, ${end.open ? "접기" : "자세히 보기"}`}
+          accessibilityState={{ expanded: end.open }}
+          onPress={() => setOpenDepartures((old) => ({ ...old, [end.key]: !end.open }))}
           style={styles.departureRow}
         >
-          <Ionicons name="navigate-outline" size={16} color={ui.faint} />
+          <View style={{ width: end.open ? undefined : 36, alignItems: "center" }}>
+            <Ionicons name={end.icon} size={16} color={ui.faint} />
+          </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={styles.departureText}>
-              {departureOpen ? "첫 이동" : `${origin.name}에서 출발`}
+              {end.open ? end.title : end.line}
             </Text>
-            {!departureOpen && time(true)}
+            {!end.open && time(true)}
           </View>
-          <Ionicons name={departureOpen ? "chevron-up" : "chevron-down"} size={18} color={ui.faint} />
+          <Ionicons name={end.open ? "chevron-up" : "chevron-down"} size={18} color={ui.faint} />
         </Pressable>
-        {departureOpen && (
+        {end.open && (
           <>
-            <RouteEnds from={origin.name} to={placeText(entry.name)} />
+            <RouteEnds from={from.name} to={to.name} />
             {time(false)}
           </>
         )}
       </View>
     );
+  }
+  function renderDeparture() {
+    if (!departure || !day) return null;
+    const { origin, stop, entry } = departure;
+    return renderEnd({
+      key: day.date,
+      icon: "navigate-outline",
+      title: "첫 이동",
+      line: `${origin.name}에서 출발`,
+      from: origin,
+      to: { name: placeText(entry.name), query: stop.query },
+      legId: legKey("origin", entry.id),
+      entry,
+      open: departureOpen,
+    });
+  }
+  function renderReturn() {
+    const destination = base?.destination;
+    const entry = locatedStops[locatedStops.length - 1]?.entry;
+    if (!day || !destination || !lastStop || !entry) return null;
+    if (destination.query.trim().toLowerCase() === lastStop.query.trim().toLowerCase()) return null;
+    const key = `${day.date}|end`;
+    return renderEnd({
+      key,
+      icon: "bed-outline",
+      title: "마지막 이동",
+      line: `${destination.name}까지`,
+      from: { name: placeText(entry.name), query: lastStop.query },
+      to: destination,
+      legId: legKey(entry.id, "destination"),
+      entry,
+      open: openDepartures[key] ?? false,
+    });
   }
   const manualEdit = (entryId?: string) => {
     editHaptic();
@@ -683,13 +738,9 @@ export default function Itinerary() {
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text
                   accessibilityRole="header"
-                  style={{ fontSize: 21, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3, color: ui.ink }}
+                  style={{ fontSize: 24, lineHeight: 31, fontWeight: "700", letterSpacing: -0.4, color: ui.ink }}
                 >
                   {dateLabel(day.date)}
-                </Text>
-                <Text style={styles.dayCount}>
-                  {day.items.length + (arrivalFlight && !arrivalEntry ? 1 : 0)}개 일정
-                  {visits?.places.length ? ` · 방문 ${visits.done.length}/${visits.places.length}` : ""}
                 </Text>
               </View>
               {!sortPick && locatedStops.length > 0 && (
@@ -727,6 +778,13 @@ export default function Itinerary() {
                 <Ionicons name="ellipsis-horizontal" size={20} color={ui.ink} />
               </Pressable>
             </View>
+            <Text style={styles.dayCount} numberOfLines={2}>
+              {[
+                trip ? citiesOn(trip, day.date).map((c) => cityName(c.city)).filter(Boolean).join(" → ") : "",
+                `${day.items.length + (arrivalFlight && !arrivalEntry ? 1 : 0)}개 일정`,
+                visits?.places.length ? `방문 ${visits.done.length}/${visits.places.length}` : "",
+              ].filter(Boolean).join(" · ")}
+            </Text>
             {!!visits?.places.length && (
               <View
                 accessibilityRole="progressbar"
@@ -877,9 +935,8 @@ export default function Itinerary() {
             </View>
           )}
           {arrivalFlight && (
-            <View style={styles.entry}>
-              <View style={{ width: 44, alignItems: "center" }}>
-                <Text style={styles.time}>{arrivalFlight.time}</Text>
+            <View style={[styles.entry, styles.event]}>
+              <View style={{ width: 36, alignItems: "center", justifyContent: "center" }}>
                 {arrivalEntry ? (
                   <Pressable
                     accessibilityRole="checkbox"
@@ -905,40 +962,14 @@ export default function Itinerary() {
                 )}
               </View>
               <View style={styles.content}>
-                <Text
-                  style={{
-                    fontSize: 16,
-                    lineHeight: 22,
-                    color: ui.muted,
-                    marginTop: 6,
-                  }}
-                >
-                  공항 도착
-                  {arrivalFlight.number ? ` · ${arrivalFlight.number}` : ""}
+                <Text style={styles.eventLabel}>
+                  <Text style={styles.eventTime}>{arrivalFlight.time}</Text>
+                  {`  공항 도착${arrivalFlight.number ? ` · ${arrivalFlight.number}` : ""}`}
                 </Text>
-                <Text
-                  style={{
-                    fontSize: 17,
-                    lineHeight: 25,
-                    fontWeight: "600",
-                    color: ui.ink,
-                    marginTop: 4,
-                  }}
-                >
-                  {arrivalFlight.toAirport || arrivalFlight.query}
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 16,
-                    lineHeight: 22,
-                    color: ui.muted,
-                    marginTop: 5,
-                  }}
-                >
-                  입국·수하물 수령 후 이동
-                </Text>
+                <Text style={styles.title}>{arrivalFlight.toAirport || arrivalFlight.query}</Text>
+                <Text style={styles.eventLabel}>입국·수하물 수령 후 이동</Text>
                 {airportNext?.location && (
-                  <View style={[styles.legBox, { marginTop: 12 }]}>
+                  <View style={styles.eventNext}>
                     <Text style={styles.legTitle}>
                       다음 · {placeText(airportNext.entry.name)}
                     </Text>
@@ -981,7 +1012,7 @@ export default function Itinerary() {
               <Keep
                 deps={[
                   trips, tripId, day.date, compact, unfolded, row.dragging, row.shift, sortPick, inbox.state,
-                  openNotes.has(item.id), expandedReasons.has(item.id),
+                  openNotes.has(item.id), expandedReasons.has(item.id), nextUp?.id === item.id,
                 ]}
                 render={() => {
             const flight = trip ? flightStep(item, trip) : undefined;
@@ -1022,6 +1053,37 @@ export default function Itinerary() {
             const when = trip && exactTime(trip, day.date, item) ? item.time : stretch[item.id] || "";
             const mealHere = meals[item.id];
             const detailId = trip && placeIdOfEntry(trip, day.date, item);
+            const isNext = nextUp?.id === item.id;
+            const done = !!item.visitedOn;
+            const exact = !!trip && exactTime(trip, day.date, item);
+            const booked = !!trip && !flight && pinnedTime(trip, day.date, item);
+            // What the stop says about itself. Folded, its first line shows with 더보기; a stop with
+            // nothing to say shows only its name and 종류, so the line itself means "there is more".
+            const about =
+              item.note?.trim() || entryLocation(item)
+                ? typedLine(item) || currentRouteNote(
+                    entryDescription(stop.suggestion ? stop.entry : item),
+                    [
+                      ...day.items.slice(0, index).flatMap((e) => [e.name, entryLocation(e)?.label || ""]),
+                      ...(trip!.planning?.stays || []).map((s) => s.name),
+                    ],
+                  )
+                : "";
+            const preview = (note || about || "").trim().replace(/\s+/g, " ");
+            const more = (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${flight ? flight.airport : placeText(item.name)} ${unfolded ? "접기" : "자세히 보기"}`}
+                accessibilityState={{ expanded: unfolded }}
+                onPress={() => !live.pressBlocked() && toggleStop(item.id)}
+                hitSlop={{ top: 8, bottom: 10 }}
+                style={[styles.more, (!!flight || (done && !unfolded)) && { flexGrow: 0 }, hide]}
+              >
+                <Text style={styles.moreText}>
+                  {unfolded ? "접기" : flight || (done && preview) ? "더보기" : ""}
+                </Text>
+              </Pressable>
+            );
             const myPhoto = trip?.journal?.find((x) => x.entryId === item.id && x.photoUri)?.photoUri;
             return (
               <LiveRow
@@ -1031,25 +1093,8 @@ export default function Itinerary() {
                 onErase={() => eraseEntry(item)}
                 onSwiping={live.setSwiping}
               >
-                <View style={[styles.entry, compact && styles.entryCompact]}>
-                  <View style={{ width: 44, alignItems: "center" }}>
-                    {/* Stays mounted while folded for a drag: removing the touched view would lose the touch. */}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${placeText(item.name)} 끼니 정하기${mealHere ? `, 지금 ${mealHere}` : ""}`}
-                      disabled={!trip || !!sortPick}
-                      onPress={() => !live.pressBlocked() && setMealFor(item)}
-                      hitSlop={6}
-                      style={compact ? styles.hidden : { minHeight: 22, minWidth: 44, alignItems: "center" }}
-                    >
-                      {mealHere ? (
-                        <View style={styles.mealTag}>
-                          <Text style={styles.mealTagText}>{mealHere}</Text>
-                        </View>
-                      ) : (
-                        <Text style={[styles.time, { width: undefined }]}>{when}</Text>
-                      )}
-                    </Pressable>
+                <View style={[styles.entry, !!flight && styles.event, compact && styles.entryCompact]}>
+                  <View style={{ width: 36, alignItems: "center" }}>
                     {!!trip && (
                       <Pressable
                         accessibilityRole="checkbox"
@@ -1072,6 +1117,7 @@ export default function Itinerary() {
                           alignItems: "center",
                           justifyContent: "center",
                         }}
+                        hitSlop={{ left: 8 }}
                       >
                         {sortPick ? (
                           <Ionicons
@@ -1084,6 +1130,7 @@ export default function Itinerary() {
                             visited={!!item.visitedOn}
                             kind={kind}
                             number={stopNumber}
+                            next={isNext}
                           />
                         )}
                       </Pressable>
@@ -1091,54 +1138,15 @@ export default function Itinerary() {
                   </View>
                   {flight ? (
                     <View style={styles.content}>
-                      {<Text style={[{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 6 }, hide]}>
-                        {flight.label}
-                      </Text>}
-                      <Text
-                        style={{
-                          fontSize: 17,
-                          lineHeight: 25,
-                          fontWeight: "600",
-                          color: item.visitedOn ? ui.muted : ui.ink,
-                          marginTop: 4,
-                        }}
-                      >
-                        {flight.airport}
+                      <Text style={[styles.eventLabel, hide]}>
+                        <Text style={[styles.eventTime, done && styles.doneText]}>{item.time}</Text>
+                        {`  ${flight.label}`}
                       </Text>
-                      {unfolded && <Text style={[{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 5 }, hide]}>
-                        {flight.sub}
-                      </Text>}
+                      <Text style={[styles.title, done && styles.doneText, compact && { lineHeight: 44 }]}>{flight.airport}</Text>
+                      {unfolded && <Text style={[styles.eventLabel, hide]}>{flight.sub}</Text>}
                     </View>
                   ) : (
                   <View style={[styles.content, (!unfolded || compact) && { justifyContent: "center" }]}>
-                    {!!item.visitedOn && unfolded && (
-                      <View
-                        style={{
-                          ...hide,
-                          alignSelf: "flex-start",
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 4,
-                          backgroundColor: ui.subtle,
-                          paddingHorizontal: 8,
-                          paddingVertical: 4,
-                          borderRadius: 6,
-                          marginTop: 4,
-                          marginBottom: 4,
-                        }}
-                      >
-                        <Ionicons name="checkmark" size={14} color={ui.blue} />
-                        <Text
-                          style={{
-                            fontSize: 16,
-                            fontWeight: "600",
-                            color: ui.blue,
-                          }}
-                        >
-                          {trip && visitEligible(item, trip) ? "방문 완료!" : "완료"}
-                        </Text>
-                      </View>
-                    )}
                     <View
                       style={{
                         flexDirection: "row",
@@ -1169,11 +1177,7 @@ export default function Itinerary() {
                         <Text
                           style={[
                             styles.title,
-                            item.visitedOn && {
-                              textDecorationLine: "line-through",
-                              textDecorationColor: ui.muted,
-                              color: ui.muted,
-                            },
+                            done && styles.doneText,
                           ]}
                         >
                           {placeText(item.name)}
@@ -1182,34 +1186,53 @@ export default function Itinerary() {
                       {!!myPhoto && (
                         <JournalPhoto uri={myPhoto} label={`${placeText(item.name)} 내 사진`} style={[styles.rowPhoto, hide]} />
                       )}
+                      {done && !unfolded && more}
+                    </View>
+                    {/* One quiet line: 때 only where it changes (a clock only for bookings), then the 종류. */}
+                    <View style={[styles.meta, ((done && !unfolded) || compact) && styles.gone]}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${placeText(item.name)} 끼니 정하기${mealHere ? `, 지금 ${mealHere}` : ""}`}
+                        disabled={!trip || !!sortPick}
+                        onPress={() => !live.pressBlocked() && setMealFor(item)}
+                        hitSlop={{ top: 6, bottom: 10, left: 6 }}
+                        style={!mealHere && !when && !unfolded && styles.gone}
+                      >
+                        <Text style={exact || mealHere ? styles.metaStrong : styles.metaText}>
+                          {(exact ? when : mealHere || when) || "때 정하기"}
+                        </Text>
+                      </Pressable>
+                      {booked ? <Text style={styles.booked}>예약</Text> : (!!mealHere || !!when) && <Text style={styles.metaDot}>·</Text>}
                       <ActivityButton
+                        quiet
                         name={placeText(item.name)}
                         value={entryActivity(item, trip)}
                         customValue={item.customTag}
                         onChange={(tag, customTag) => {
-                          const result = setTag(
-                            tripId,
-                            day.date,
-                            item.id,
-                            tag,
-                            customTag,
-                          );
+                          const result = setTag(tripId, day.date, item.id, tag, customTag);
                           if (!result.ok) setError(result.message);
                         }}
                       />
-                      {(
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`${placeText(item.name)} ${unfolded ? "접기" : "자세히 보기"}`}
-                          accessibilityState={{ expanded: unfolded }}
-                          onPress={() => !live.pressBlocked() && toggleStop(item.id)}
-                          hitSlop={6}
-                          style={[styles.fold, hide]}
-                        >
-                          <Ionicons name={unfolded ? "chevron-up" : "chevron-down"} size={20} color={ui.muted} />
-                        </Pressable>
+                      {item.must && (
+                        <View style={styles.must}>
+                          <Ionicons name="pin" size={14} color={ui.ink} />
+                          <Text style={styles.metaStrong}>꼭 갈 곳</Text>
+                        </View>
                       )}
+                      {!(done && !unfolded) && more}
                     </View>
+                    {!!preview && !unfolded && !done && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${placeText(item.name)} 설명 더보기: ${preview}`}
+                        onPress={() => !live.pressBlocked() && toggleStop(item.id)}
+                        hitSlop={{ bottom: 8 }}
+                        style={[styles.preview, hide]}
+                      >
+                        <Text numberOfLines={1} style={styles.previewText}>{preview}</Text>
+                        <Text style={styles.moreText}>더보기</Text>
+                      </Pressable>
+                    )}
                     {unfolded && (() => {
                       const buy = placeShopping(shoppingList(inbox.state), item.name, tripId).filter((x) => !x.boughtAt).length;
                       if (!buy) return null;
@@ -1332,19 +1355,9 @@ export default function Itinerary() {
                         </Text>
                       </Pressable>
                     )}
-                    {!!entryDescription(
-                      stop.suggestion ? stop.entry : item,
-                    )?.trim() && (
+                    {!!(about || entryDescription(item)).trim() && (
                       <Text style={styles.description} numberOfLines={item.origin === "ai" ? 2 : 5}>
-                        {typedLine(item) || currentRouteNote(
-                          entryDescription(stop.suggestion ? stop.entry : item),
-                          [
-                            ...day.items
-                              .slice(0, index)
-                              .flatMap((e) => [e.name, entryLocation(e)?.label || ""]),
-                            ...(trip!.planning?.stays || []).map((s) => s.name),
-                          ],
-                        )}
+                        {about || entryDescription(item)}
                       </Text>
                     )}
                     {location &&
@@ -1401,7 +1414,6 @@ export default function Itinerary() {
                       </Text>
                     )}
                     <View style={styles.actions}>
-                      {item.must && <Text style={styles.must}>MUST</Text>}
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`${placeText(item.name)} ${location ? "현재 위치에서 경로 찾기" : "방문할 곳 선택"}`}
@@ -1445,18 +1457,7 @@ export default function Itinerary() {
                     </View>)}
                   </View>
                   )}
-                  {!!flight && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${flight.airport} ${unfolded ? "접기" : "자세히 보기"}`}
-                      accessibilityState={{ expanded: unfolded }}
-                      onPress={() => !live.pressBlocked() && toggleStop(item.id)}
-                      hitSlop={6}
-                      style={[styles.fold, { marginTop: 6 }, hide]}
-                    >
-                      <Ionicons name={unfolded ? "chevron-up" : "chevron-down"} size={20} color={ui.muted} />
-                    </Pressable>
-                  )}
+                  {!!flight && more}
                 </View>
                 {location && laterLocated?.location && !flyingLater && !unfolded && (
                   <Pressable
@@ -1467,6 +1468,7 @@ export default function Itinerary() {
                   >
                     <RouteTime
                       compact
+                      line
                       unavailableTransit={japanTransit}
                       from={location.query}
                       to={laterLocated.location.query}
@@ -1518,6 +1520,7 @@ export default function Itinerary() {
                     ) : (
                       <RouteTime
                         compact
+                        line
                         unavailableTransit={japanTransit}
                         from={location!.query}
                         to={nextStop!.location!.query}
@@ -1674,42 +1677,7 @@ export default function Itinerary() {
           })()}
           {!!live.reserve && <View style={{ height: live.reserve }} />}
           <HoursSource targets={dayHours} />
-          {base?.destination &&
-            lastStop &&
-            base.destination.query.trim().toLowerCase() !==
-              lastStop.query.trim().toLowerCase() && (
-              <View
-                style={[styles.leg, { marginTop: 12 }]}
-              >
-                <Text style={styles.legTitle}>마지막 이동</Text>
-                <RouteEnds
-                  from={placeText(locatedStops[locatedStops.length - 1].entry.name)}
-                  to={base.destination.name}
-                />
-                <RouteTime
-                  unavailableTransit={japanTransit}
-                  key={lastStop.query + base.destination.query}
-                  from={lastStop.query}
-                  to={base.destination.query}
-                  mode={
-                    day.travelModes?.[
-                      legKey(
-                        locatedStops[locatedStops.length - 1].entry.id,
-                        "destination",
-                      )
-                    ] ||
-                    (locatedStops[locatedStops.length - 1]?.entry
-                      .needsTransitCheck
-                      ? "transit"
-                      : planningModes(trip?.planning)[0])
-                  }
-                  pendingTransit={
-                    !!locatedStops[locatedStops.length - 1]?.entry
-                      .needsTransitCheck
-                  }
-                />
-              </View>
-            )}
+          {renderReturn()}
           {!!visits?.done.length && (
             <Pressable
               accessibilityRole="button"
@@ -2179,51 +2147,34 @@ const styles = StyleSheet.create({
     borderColor: ui.hair,
     backgroundColor: ui.surface,
   },
-  departure: { marginBottom: 10 },
-  departureRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44, paddingHorizontal: 4 },
+  departure: { marginBottom: 6 },
+  departureRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
   departureText: { fontSize: 16, lineHeight: 22, color: ui.muted },
   rowPhoto: { width: 44, height: 44, borderRadius: radius.media, backgroundColor: ui.subtle },
   menuGroup: { fontSize: 16, fontWeight: "400", color: ui.muted, marginTop: 12, marginBottom: 2 },
-  mealTag: {
-    marginTop: 10,
-    paddingHorizontal: 4,
-    paddingVertical: 3,
-    borderRadius: 10,
-    backgroundColor: ui.subtle,
-  },
-  mealTagText: { color: ui.ink, fontSize: 16 },
+  // An empty meal: a soft butter row in line with the stops, not a form field.
   slot: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
     marginVertical: 6,
-    marginLeft: 44,
-    paddingLeft: 14,
     paddingRight: 10,
-    minHeight: 58,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: ui.slotLine,
+    minHeight: 60,
+    borderRadius: radius.control,
     backgroundColor: ui.lemon,
   },
-  slotBody: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
-  slotTitle: { color: ui.ink, fontSize: 17, fontWeight: "600" },
-  slotHint: { color: ui.muted, fontSize: 16, marginTop: 1 },
-  slotSkip: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44, paddingHorizontal: 4 },
-  slotSkipText: { color: ui.muted, fontSize: 16 },
+  slotBody: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
+  slotIcon: { width: 36, alignItems: "center" },
+  slotTitle: { color: ui.ink, fontSize: 17, lineHeight: 23, fontWeight: "600" },
+  slotHint: { color: ui.muted, fontSize: 16, lineHeight: 22 },
+  slotSkip: { minHeight: 44, justifyContent: "center" },
+  slotAdd: { width: 36, height: 36, borderRadius: 18, backgroundColor: ui.surface, alignItems: "center", justifyContent: "center" },
   slotSkipped: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginLeft: 44,
-    marginVertical: 4,
-    paddingHorizontal: 14,
-    minHeight: 36,
-    borderRadius: radius.chip,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: ui.line,
+    marginLeft: 48,
+    minHeight: 40,
   },
   slotSkippedText: { color: ui.muted, fontSize: 16 },
   footRow: {
@@ -2287,36 +2238,46 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: ui.ink,
   },
-  entry: { flexDirection: "row", gap: 12, paddingTop: 14, paddingBottom: 14 },
-  entryCompact: { paddingTop: 4, paddingBottom: 4 },
-  hidden: { height: 0, overflow: "hidden", opacity: 0 },
+  entry: { flexDirection: "row", gap: 12, paddingVertical: 6 },
+  // A flight is an event, not a stop: the one kind of row with its own surface.
+  event: {
+    marginVertical: 6,
+    paddingVertical: 12,
+    paddingRight: 14,
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: ui.line,
+    backgroundColor: ui.surface,
+  },
+  eventLabel: { fontSize: 16, lineHeight: 22, color: ui.muted },
+  eventTime: { fontSize: 16, fontWeight: "600", color: ui.ink, fontVariant: ["tabular-nums"] },
+  eventNext: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderColor: ui.hair },
+  entryCompact: { paddingVertical: 4, marginVertical: 0 },
   gone: { display: "none" },
-  fold: { width: 36, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  // A folded move: one quiet line under the stop, tap to open it.
-  legLine: {
-    marginLeft: 56,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-    minHeight: 32,
-    justifyContent: "center",
-    backgroundColor: ui.subtle,
-    borderRadius: 16,
-  },
-  time: {
-    width: 44,
-    color: ui.muted,
+  meta: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 24, marginTop: -6 },
+  metaText: { fontSize: 16, lineHeight: 22, color: ui.muted },
+  metaDot: { fontSize: 16, lineHeight: 22, color: ui.muted, marginHorizontal: -3 },
+  metaStrong: { fontSize: 16, lineHeight: 22, fontWeight: "600", color: ui.ink, fontVariant: ["tabular-nums"] },
+  booked: {
     fontSize: 16,
-    paddingTop: 13,
-    fontVariant: ["tabular-nums"],
+    lineHeight: 22,
+    color: ui.ink,
+    paddingHorizontal: 7,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: ui.charcoal,
+    overflow: "hidden",
   },
-  content: {
-    flex: 1,
-    minWidth: 0,
-    borderLeftWidth: 1,
-    borderColor: ui.hair,
-    paddingLeft: 14,
-  },
-  title: { fontSize: 18, fontWeight: "600", color: ui.ink },
+  must: { flexDirection: "row", alignItems: "center", gap: 3 },
+  doneText: { fontWeight: "400", color: ui.muted },
+  more: { flexGrow: 1, minWidth: 48, minHeight: 24, alignItems: "flex-end", justifyContent: "center" },
+  moreText: { flexShrink: 0, fontSize: 16, lineHeight: 22, color: ui.faint },
+  preview: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 1 },
+  previewText: { flexShrink: 1, fontSize: 16, lineHeight: 22, color: ui.muted },
+  // A move: plain text under the stop it leaves from, tap to open it.
+  legLine: { marginLeft: 48, minHeight: 28, justifyContent: "center" },
+  content: { flex: 1, minWidth: 0 },
+  title: { fontSize: 19, lineHeight: 25, fontWeight: "600", letterSpacing: -0.2, color: ui.ink },
   buyChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -2337,15 +2298,6 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 4,
   },
-  must: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: ui.accent,
-    backgroundColor: ui.subtle,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
-  },
   smallButton: {
     minHeight: 40,
     justifyContent: "center",
@@ -2361,7 +2313,7 @@ const styles = StyleSheet.create({
   // A move between two stops: a quiet grey strip, so stops (white) and moves (grey) alternate
   // and each place reads as its own block.
   leg: {
-    marginLeft: 56,
+    marginLeft: 48,
     marginBottom: 4,
     paddingHorizontal: 14,
     paddingVertical: 14,
@@ -2407,13 +2359,16 @@ function StopMarker({
   visited,
   kind,
   number,
+  next = false,
 }: {
   visited: boolean;
   kind: string;
   number?: number;
+  /** The stop to go to now: the only yellow number of the day. */
+  next?: boolean;
 }) {
   if (visited)
-    return <Ionicons name="checkmark-circle" size={26} color={ui.blue} />;
+    return <Ionicons name="checkmark-circle" size={22} color={ui.faint} />;
   // Stays, moves and flights carry an icon instead of a number, still inside the same
   // tappable ring so they read as something you can tick off.
   const icon =
@@ -2428,11 +2383,10 @@ function StopMarker({
     return (
       <View
         style={{
-          width: 26,
-          height: 26,
-          borderRadius: 13,
-          borderWidth: 1,
-          borderColor: ui.charcoal,
+          width: 28,
+          height: 28,
+          borderRadius: 14,
+          backgroundColor: next ? ui.lemon : ui.subtle,
           alignItems: "center",
           justifyContent: "center",
         }}
@@ -2443,11 +2397,10 @@ function StopMarker({
   return (
     <View
       style={{
-        width: 26,
-        height: 26,
-        borderRadius: 13,
-        borderWidth: 1,
-        borderColor: ui.charcoal,
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        backgroundColor: next ? ui.lemon : ui.subtle,
         alignItems: "center",
         justifyContent: "center",
       }}
@@ -2455,6 +2408,7 @@ function StopMarker({
       <Text
         style={{
           fontSize: 16,
+          fontWeight: next ? "600" : "400",
           color: ui.ink,
           fontVariant: ["tabular-nums"],
         }}
