@@ -522,7 +522,7 @@ export default function Itinerary() {
       setError("지도를 열지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요."),
     );
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1 }} onTouchStart={live.rescue}>
     <Page
       stickyHeaderIndices={[0]}
       scrollEnabled={!live.scrollLocked}
@@ -931,8 +931,11 @@ export default function Itinerary() {
             for (let k = tokens.findIndex((t) => tokenId(t) === item.id) - 1; k >= 0 && tokens[k].type === "slot"; k--)
               before.unshift(tokens[k]);
             // While any stop is dragged every row is one title line; otherwise folded unless opened.
+            // During a drag, parts are hidden with display:none, never unmounted: removing the view a
+            // finger is on loses that touch's end, and the drag would never finish (screen stuck).
             const compact = !!live.active;
-            const unfolded = !compact && openStops.has(item.id);
+            const unfolded = openStops.has(item.id);
+            const hide = compact ? styles.gone : undefined;
             const row = live.rowProps(item.id);
             return (
               <React.Fragment key={item.id}>
@@ -1051,7 +1054,7 @@ export default function Itinerary() {
                   </View>
                   {flight ? (
                     <View style={styles.content}>
-                      {!compact && <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 6 }}>
+                      {<Text style={[{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 6 }, hide]}>
                         {flight.label}
                       </Text>}
                       <Text
@@ -1065,15 +1068,16 @@ export default function Itinerary() {
                       >
                         {flight.airport}
                       </Text>
-                      {unfolded && <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 5 }}>
+                      {unfolded && <Text style={[{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 5 }, hide]}>
                         {flight.sub}
                       </Text>}
                     </View>
                   ) : (
-                  <View style={[styles.content, !unfolded && { justifyContent: "center" }]}>
+                  <View style={[styles.content, (!unfolded || compact) && { justifyContent: "center" }]}>
                     {!!item.visitedOn && unfolded && (
                       <View
                         style={{
+                          ...hide,
                           alignSelf: "flex-start",
                           flexDirection: "row",
                           alignItems: "center",
@@ -1138,8 +1142,8 @@ export default function Itinerary() {
                           {placeText(item.name)}
                         </Text>
                       </Pressable>
-                      {!!myPhoto && !compact && (
-                        <JournalPhoto uri={myPhoto} label={`${placeText(item.name)} 내 사진`} style={styles.rowPhoto} />
+                      {!!myPhoto && (
+                        <JournalPhoto uri={myPhoto} label={`${placeText(item.name)} 내 사진`} style={[styles.rowPhoto, hide]} />
                       )}
                       <ActivityButton
                         name={placeText(item.name)}
@@ -1156,14 +1160,14 @@ export default function Itinerary() {
                           if (!result.ok) setError(result.message);
                         }}
                       />
-                      {!compact && (
+                      {(
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`${placeText(item.name)} ${unfolded ? "접기" : "자세히 보기"}`}
                           accessibilityState={{ expanded: unfolded }}
                           onPress={() => !live.pressBlocked() && toggleStop(item.id)}
                           hitSlop={6}
-                          style={styles.fold}
+                          style={[styles.fold, hide]}
                         >
                           <Ionicons name={unfolded ? "chevron-up" : "chevron-down"} size={20} color={ui.muted} />
                         </Pressable>
@@ -1181,22 +1185,22 @@ export default function Itinerary() {
                               ? router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: detailId, date: day.date, entryId: item.id } })
                               : router.push({ pathname: "/inbox", params: { tab: "shopping", trip: tripId } })
                           }
-                          style={styles.buyChip}
+                          style={[styles.buyChip, hide]}
                         >
                           <Ionicons name="bag-handle-outline" size={15} color={ui.ink} />
                           <Text style={{ fontSize: 16, color: ui.ink }}>살 것 {buy}</Text>
                         </Pressable>
                       );
                     })()}
-                    {!compact && (
+                    <View style={hide}>
                       <StopHours
                         target={hoursOf(item)}
                         date={day.date}
                         when={mealHere || whenLabel(trip, day.date, item)}
                         problemOnly={!unfolded}
                       />
-                    )}
-                    {unfolded && (<>
+                    </View>
+                    {unfolded && (<View style={hide}>
                     {!!item.visitedOn && (
                       <Pressable
                         accessibilityRole="button"
@@ -1401,28 +1405,28 @@ export default function Itinerary() {
                         </Pressable>
                       )}
                     </View>
-                    </>)}
+                    </View>)}
                   </View>
                   )}
-                  {!!flight && !compact && (
+                  {!!flight && (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`${flight.airport} ${unfolded ? "접기" : "자세히 보기"}`}
                       accessibilityState={{ expanded: unfolded }}
                       onPress={() => !live.pressBlocked() && toggleStop(item.id)}
                       hitSlop={6}
-                      style={[styles.fold, { marginTop: 6 }]}
+                      style={[styles.fold, { marginTop: 6 }, hide]}
                     >
                       <Ionicons name={unfolded ? "chevron-up" : "chevron-down"} size={20} color={ui.muted} />
                     </Pressable>
                   )}
                 </View>
-                {location && laterLocated?.location && !flyingLater && !compact && !unfolded && (
+                {location && laterLocated?.location && !flyingLater && !unfolded && (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${placeText(item.name)} 다음 이동 자세히 보기`}
                     onPress={() => !live.pressBlocked() && toggleStop(item.id)}
-                    style={styles.legLine}
+                    style={[styles.legLine, hide]}
                   >
                     <RouteTime
                       compact
@@ -1438,7 +1442,7 @@ export default function Itinerary() {
                   </Pressable>
                 )}
                 {location && laterLocated?.location && !flyingLater && unfolded && (
-                  <View style={styles.leg}>
+                  <View style={[styles.leg, hide]}>
                     <Text style={styles.legTitle}>
                       다음 주소가 정해진 장소 ·{" "}
                       {placeText(laterLocated.entry.name)}
@@ -1465,12 +1469,12 @@ export default function Itinerary() {
                     </Text>
                   </View>
                 )}
-                {next && !flying && !compact && !unfolded && (route || sameStart) && (
+                {next && !flying && !unfolded && (route || sameStart) && (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${placeText(item.name)}에서 다음 장소까지 자세히 보기`}
                     onPress={() => !live.pressBlocked() && toggleStop(item.id)}
-                    style={styles.legLine}
+                    style={[styles.legLine, hide]}
                   >
                     {sameStart ? (
                       <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>바로 이어서 산책</Text>
@@ -1487,7 +1491,7 @@ export default function Itinerary() {
                   </Pressable>
                 )}
                 {next && !flying && unfolded && (
-                  <View style={styles.leg}>
+                  <View style={[styles.leg, hide]}>
                     <Text style={styles.legTitle}>다음 장소까지</Text>
                     {sameStart ? (
                       <Text style={styles.duration}>
@@ -2249,6 +2253,7 @@ const styles = StyleSheet.create({
   entry: { flexDirection: "row", gap: 12, paddingTop: 14, paddingBottom: 14 },
   entryCompact: { paddingTop: 4, paddingBottom: 4 },
   hidden: { height: 0, overflow: "hidden", opacity: 0 },
+  gone: { display: "none" },
   fold: { width: 36, minHeight: 44, alignItems: "center", justifyContent: "center" },
   // A folded move: one quiet line under the stop, tap to open it.
   legLine: {

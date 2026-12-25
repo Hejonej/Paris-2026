@@ -4578,3 +4578,30 @@ test("the schedule asks one photo for the next stop only, and leaving the hotel 
   assert.deepEqual(photos.map((p) => p[1]), ["Garden A, Garden A, Paris", "Museum B, Museum B, Paris"]);
   await act(async () => view.tree.unmount());
 });
+
+test("a drag whose finger lift is lost never leaves the schedule stuck: a new touch ends it without moving anything", async () => {
+  const h = harness({ tripId: "paris", date: "2026-11-12" });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  const before = view.store.trips[0].days[0].items.map((e) => e.id).join();
+  const row = view.tree.root.findAll((n) => typeof n.props.onTouchStart === "function" && typeof n.props.onTouchEnd === "function")[0];
+  assert.ok(row, "schedule rows listen for a hold");
+  const chevrons = () =>
+    view.tree.root.findAll((n) => n.type === "Pressable" && / (자세히 보기|접기)$/.test(n.props.accessibilityLabel || "") && !/다음/.test(n.props.accessibilityLabel))
+      .filter((n) => ![n.props.style].flat(3).some((st) => st && st.display === "none")).length;
+  const shown = chevrons();
+  assert.ok(shown > 0);
+  await act(async () => {
+    row.props.onTouchStart({ nativeEvent: { pageX: 100, pageY: 300, touches: [{ pageX: 100, pageY: 300 }] } });
+    await new Promise((r) => setTimeout(r, 450));
+  });
+  assert.equal(chevrons(), 0, "while dragging every row is just its title");
+  // The lift never arrives. Later the traveler taps somewhere else.
+  const screen = view.tree.root.findAll((n) => n.props.onTouchStart && n !== row && n.props.style && n.props.style.flex === 1)[0];
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 200));
+    screen.props.onTouchStart({ nativeEvent: {} });
+  });
+  assert.equal(chevrons(), shown, "rows open back up");
+  assert.equal(view.store.trips[0].days[0].items.map((e) => e.id).join(), before, "nothing moved");
+  await act(async () => view.tree.unmount());
+});
