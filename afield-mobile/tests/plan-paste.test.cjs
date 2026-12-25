@@ -274,3 +274,27 @@ test("the traveler's own stop keeps following the stop it was put after", () => 
   assert.equal(r.removed.length, 0);
   assert.deepEqual(plain(fixed({ ...t, days: r.days }, items).days), plain(r.days));
 });
+
+test("a 꼭 갈 곳 named by the correction moves to its new day once, and stays 꼭", () => {
+  const t = trip();
+  t.days[0].items = [
+    { id: "m", time: "14:10", name: "Cafe One", origin: "ai", placeId: "p1", must: true },
+    { id: "seen", time: "15:00", name: "Shop Two", placeId: "p2", must: true, visitedOn: D1 },
+  ];
+  const plan = parsePlan(JSON.stringify({ afieldPlan: 2, days: [
+    { date: D1, items: [{ name: "Cafe One", place: "p1", remove: true }, { name: "Shop Two", place: "p2", remove: true }] },
+    { date: D2, items: [
+      { name: "Cafe One", place: "p1", remove: true },
+      { time: "07:30", name: "카페", place: "p1", add: true, must: true },
+      { time: "10:00", name: "산책", add: true },
+    ] },
+  ] }));
+  assert.equal(plan.ok, true);
+  const run = (trip) => pastePlan(trip, plan.plan, { replace: true, now: 1 });
+  const r = run(t);
+  assert.deepEqual([...r.days[0].items.map((e) => e.id)], ["seen"]);
+  assert.deepEqual([...r.changes[0].skipped], ["Shop Two"]);
+  assert.deepEqual([...r.days[1].items.map((e) => `${e.time} ${e.name} ${!!e.must}`)], ["07:30 카페 true", "09:00 다음 날 false", "10:00 산책 false"]);
+  assert.equal(applyChatDays([t], "t", r.days, editSnapshot(t), r.removed).ok, true);
+  assert.deepEqual([...run({ ...t, days: r.days }).days[1].items.map((e) => e.name)], ["카페", "다음 날", "산책"]);
+});

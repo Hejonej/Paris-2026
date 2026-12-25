@@ -36,8 +36,10 @@ export type PastedStop = {
   set?: boolean;
   /** Correction: with add, not needed when a stop on the day already has this word in its name. */
   unless?: string;
-  /** Correction: take the stop off the day; a saved place stays in 가고 싶은 곳. */
+  /** Correction: take the stop off the day, a 꼭 갈 곳 too; a saved place stays in 가고 싶은 곳. */
   remove?: boolean;
+  /** A new stop is marked 꼭 갈 곳. */
+  must?: boolean;
 };
 type StopRef = Pick<PastedStop, "name" | "place" | "saved">;
 export type PastedPlan = { date: string; items: PastedStop[] }[];
@@ -102,6 +104,7 @@ export function parsePlan(raw: string): { ok: true; plan: PastedPlan } | { ok: f
         ...(x.set === true ? { set: true } : {}),
         ...(text(x.unless, 40) ? { unless: text(x.unless, 40) } : {}),
         ...(x.remove === true ? { remove: true } : {}),
+        ...(x.must === true ? { must: true } : {}),
       });
     }
     byDate.set(d.date, items);
@@ -193,7 +196,7 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
         const note = s.note && (!s.wasNote || (e?.note && s.wasNote.includes(e.note))) ? s.note : e?.note;
         if (!e) {
           if (s.set) skipped.push(s.name);
-        } else if (s.remove ? lockReason(trip, day.date, e) : pickLock(trip, day.date, e)) skipped.push(s.name);
+        } else if (pickLock(trip, day.date, e)) skipped.push(s.name);
         else if (s.remove) {
           list = list.filter((x) => x !== e);
           removed.push(e);
@@ -255,6 +258,7 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
           : {}),
         ...(s.note ? { note: s.note } : {}),
         ...(s.tag ? { tag: s.tag } : {}),
+        ...(s.must ? { must: true } : {}),
         ...(s.meal && day.mealsSet ? { meal: s.meal } : {}),
       };
       added.push(entry);
