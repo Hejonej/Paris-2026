@@ -1919,7 +1919,7 @@ export default function Itinerary() {
               const latest = trip;
               const snapshot = editSnapshot(latest);
               // Opening hours of the saved places ahead, so "a coffee place" is one that is open that day.
-              const withOpen = await withChatHours(latest, day?.date, signal);
+              const withOpen = await withChatHours(latest, day?.date, signal, message);
               const r = await askItineraryChat(withOpen, message, history, day?.date, signal, fetch, files);
               const saved = r.changes.length
                 ? applyChatDays(trip.id, r.days, snapshot, removedStops(latest.days, r.days)).ok

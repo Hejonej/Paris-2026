@@ -85,7 +85,10 @@ export default function SavedPlaces() {
   ];
   // Trip names only tell places apart when more than one trip is in the list.
   const manyTrips = new Set(entries.flatMap((e) => e.homes.map((h) => h.tripId))).size > 1;
-  const photoList = usePhotoList((e: BookEntry) => (e.image ? undefined : photoTarget(e, e.confirmed)));
+  // As in 가고 싶은 곳: Google photos only for places already on a schedule.
+  const photoOf = (e: BookEntry) =>
+    e.image || !e.homes.some((h) => h.scheduled.length) ? undefined : photoTarget(e, e.confirmed);
+  const photoList = usePhotoList(photoOf);
   const opened = entries.find((e) => e.key === openKey);
 
   const openPlace = (e: BookEntry) => {
