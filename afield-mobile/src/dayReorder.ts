@@ -173,3 +173,16 @@ export function nearestOrder(
   slots.forEach((slot, k) => (out[slot] = fill[k]));
   return out;
 }
+
+/** Straight-line length of a day's stops in this order; stops without coordinates are passed over. */
+export function pathKm(items: Entry[], where: (entry: Entry) => { lat: number; lng: number } | undefined): number {
+  const rad = (n: number) => (n * Math.PI) / 180;
+  const spots = items.map(where).filter((p) => !!p);
+  return spots.slice(1).reduce((sum, b, i) => {
+    const a = spots[i]!;
+    const q =
+      Math.sin(rad(b!.lat - a.lat) / 2) ** 2 +
+      Math.cos(rad(a.lat)) * Math.cos(rad(b!.lat)) * Math.sin(rad(b!.lng - a.lng) / 2) ** 2;
+    return sum + 12742 * Math.asin(Math.sqrt(q));
+  }, 0);
+}

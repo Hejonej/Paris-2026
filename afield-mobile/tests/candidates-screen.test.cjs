@@ -1592,6 +1592,49 @@ test("a row's bookmark keeps the stop as 꼭 갈 곳, and its ··· menu opens 
   await act(async () => view.tree.unmount());
 });
 
+test("가까운 순 sorts what lies ahead in one tap, keeps meals and evening places, and can be undone", async () => {
+  const lng = { A: 2.3, Lunch: 2.34, B: 2.38, C: 2.32, D: 2.36, "Wine Bar": 2.31 };
+  const stop = (name, time, extra = {}) => ({
+    id: "e-" + name, name, time, location: { label: name, query: `${name}, Paris`, description: "" }, ...extra,
+  });
+  const trip = {
+    id: "paris", name: "Paris", city: "Paris", start: "2026-11-14", end: "2026-11-14", candidates: [], inspirations: [], importedPlaces: [],
+    days: [{ date: "2026-11-14", mealsSet: true, items: [
+      stop("A", "09:00", { visitedOn: "2026-11-14" }), stop("B", "10:00"), stop("Lunch", "12:30", { meal: "점심" }),
+      stop("C", "14:00"), stop("D", "16:00"), stop("Wine Bar", "20:00"),
+    ] }],
+  };
+  let offline = true;
+  const h = harness({ tripId: "paris", date: "2026-11-14" }, JSON.stringify([trip]), {
+    routeFetcher: async (_url, config) => {
+      if (offline) throw Error("offline");
+      const body = JSON.parse(config.body);
+      return { ok: true, json: async () => body.kind === "locate"
+        ? { located: Object.fromEntries(body.addresses.map((q) => [q, { lat: 48.85, lng: lng[q.replace(", Paris", "")] }])) }
+        : { from: body.from, to: body.to, mode: body.mode, durationSeconds: 300, distanceMeters: 900, retrievedAt: "2026-11-14T00:00:00Z" } };
+    },
+  });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  const items = () => view.store.trips[0].days[0].items;
+  const names = () => [...items().map((e) => e.name)];
+  const before = names();
+  await act(async () => tapLabel(view, "가까운 순으로 정렬"));
+  assert.ok(words(view.tree).includes("위치를 불러오지 못했어요"));
+  assert.deepEqual(names(), before);
+  offline = false;
+  await act(async () => tapLabel(view, "가까운 순으로 정렬"));
+  assert.deepEqual(names(), ["A", "C", "Lunch", "D", "B", "Wine Bar"]);
+  assert.equal(items()[2].meal, "점심");
+  assert.match(words(view.tree), /직선거리로 약 [\d.]+km 줄었어요/);
+  // Again: nothing gets shorter, so nothing changes and no shorter distance is claimed.
+  await act(async () => tapLabel(view, "가까운 순으로 정렬"));
+  assert.ok(words(view.tree).includes("이미 가까운 순이에요."));
+  assert.deepEqual(names(), ["A", "C", "Lunch", "D", "B", "Wine Bar"]);
+  await act(async () => view.store.undoManualEdit("paris"));
+  assert.deepEqual(names(), before);
+  await act(async () => view.tree.unmount());
+});
+
 test("native planning flows from a manual saved place to review, then explicit application and the correct day", async () => {
   let sent;
   const h = harness({ tripId: "paris" }, null, {

@@ -113,7 +113,7 @@ export default function TripTabs() {
         headerTitleStyle: { fontWeight: "700" },
         tabBarActiveTintColor: ui.ink,
         tabBarInactiveTintColor: ui.faint,
-        // Quiet on purpose; 일정 has its own bar floating right above.
+        // Quiet on purpose; 일정 has its own bar docked right above, which already draws the edge.
         tabBarStyle: {
           backgroundColor: ui.bg,
           borderTopColor: pathname.endsWith("/itinerary") ? "transparent" : ui.hair,

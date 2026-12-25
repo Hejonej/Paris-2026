@@ -4,7 +4,7 @@ import { dayVisits, visitEligible } from "../../../../visits";
 import { Sheet } from "../../../../sheet";
 import { LiveRow, StaticRow, useLiveReorder } from "../../../../liveReorder";
 import { MEALS, type Meal, type Token, dayMeals, dayTokens, dropToken, slotId, stretchLabels, tokenId, withMeals } from "../../../../mealSlots";
-import { moveItem, nearestOrder, pinnedTime, reorderedDays } from "../../../../dayReorder";
+import { moveItem, nearestOrder, pathKm, pinnedTime, reorderedDays } from "../../../../dayReorder";
 import { locatePlaces } from "../../../../liveRoutes";
 import { QuickAdd } from "../../../../quickAddUI";
 import { PlanPaste } from "../../../../planPasteUI";
@@ -22,7 +22,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { routeMode } from "../../../../planner";
 import { inspirationProgress } from "../../../../inspirationProgress";
 import { ActivityButton } from "../../../../activityUI";
-import { activityLabels, entryActivity } from "../../../../activities";
+import { activityLabels, entryActivity, visitWindow } from "../../../../activities";
+import { kmText } from "../../../../dayMap";
 import { KIND_ICON } from "../../../../placeRow";
 import { placeCity } from "../../../../tripCity";
 import {
@@ -345,7 +346,7 @@ export default function Itinerary() {
     const id = slotId(t.meal);
     const props = live.rowProps(id);
     return (
-      <StaticRow key={id} id={id} shift={props.shift} boxes={props.boxes}>
+      <StaticRow key={id} id={id} shift={props.shift} slow={props.slow} boxes={props.boxes}>
         {t.skipped ? (
           <View style={styles.slotSkipped}>
             <Rail top={railTop(id)} bottom={railBottom(id)} dot />
@@ -462,15 +463,28 @@ export default function Itinerary() {
     editHaptic();
     setSortPick(new Set(day.items.filter((e) => sortable(e) && !e.visitedOn && !e.anchorKey).map((e) => e.id)));
   }
-  async function runSort() {
-    if (!trip || !day || !sortPick) return;
+  async function runSort(picked: Set<string>) {
+    if (!trip || !day || sortBusy) return;
+    editHaptic();
     setSortBusy(true);
     try {
-      const queries = day.items.map((e) => entryLocation(e)?.query || "").filter(Boolean);
-      const coords = await locatePlaces(queries);
-      const order = nearestOrder(trip, day.date, day.items, sortPick, (e) => coords.get(entryLocation(e)?.query || ""));
-      if (order.every((e, i) => e.id === day.items[i].id)) setToast("이미 가까운 순이에요.");
-      else saveDays(reorderedDays(trip, day.date, order), "가까운 순으로 정렬했어요.", false);
+      const at = (e: Entry) => entryLocation(e)?.query || "";
+      const coords = await locatePlaces(day.items.map(at).filter(Boolean));
+      const where = (e: Entry) => coords.get(at(e));
+      const order = nearestOrder(trip, day.date, day.items, picked, where);
+      if (day.items.filter((e) => picked.has(e.id) && where(e)).length < 2) throw Error("no coordinates");
+      const saved = pathKm(day.items, where) - pathKm(order, where);
+      // Always taking the nearest next stop can still end up longer overall: then today's order stays.
+      if (saved < 0.05) showToast("이미 가까운 순이에요.");
+      else {
+        const message = `직선거리로 ${kmText(saved)} 줄었어요.`;
+        // Meals that kept their place also keep their name, instead of being guessed again from the new order.
+        const shown = order.filter((e) => e.id !== arrivalEntry?.id);
+        await live.glideTo(dayTokens(shown, meals, day.skipMeals).map(tokenId), () => {
+          if (Object.keys(meals).some((id) => picked.has(id))) saveDays(reorderedDays(trip, day.date, order), message, false);
+          else saveMeals(shown, meals, message);
+        });
+      }
       setSortPick(null);
     } catch {
       setError("위치를 불러오지 못했어요. 잠시 뒤 다시 해 주세요.");
@@ -481,6 +495,13 @@ export default function Itinerary() {
   const isToday = day?.date === localToday();
   // Opening hours only where they still matter: stops ahead, at places with a confirmed address.
   const savedPlaces = new Map(tripPlaces(trip).map((p) => [p.id, p]));
+  // One tap: what still lies ahead and can happen at any hour. Meals, bookings and places that belong
+  // to a time of day (a brunch, a bar) stay where they are, and the rest is ordered around them.
+  const easyToMove = (day?.items || []).filter(
+    (e) =>
+      sortable(e) && !e.visitedOn && !e.anchorKey && !meals[e.id] &&
+      !visitWindow(e.name, `${e.customTag || ""} ${savedPlaces.get(entryLocation(e)?.placeId || e.placeId || "")?.category || ""}`),
+  );
   const hoursOf = (e?: Entry) => {
     const p = e && savedPlaces.get(entryLocation(e)?.placeId || e.placeId || "");
     if (!p || !trip || !day || !canFallThrough(trip, day.date, e)) return undefined;
@@ -997,6 +1018,36 @@ export default function Itinerary() {
                   ? `방문할 장소를 연결했어요. 앞 산책은 ${updatedWalk.location.label}에서 시작하도록 추천했어요.`
                   : "방문할 장소를 연결했어요. 이제 경로 찾기로 이동할 수 있어요."}
               </Text>
+            </View>
+          )}
+          {day.items.length > 1 && !sortPick && (
+            <View style={styles.orderRow}>
+              {easyToMove.length > 1 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="가까운 순으로 정렬"
+                  accessibilityHint="끼니와 예약은 그대로 두고 남은 장소만 가까운 순으로 바꿔요"
+                  accessibilityState={{ busy: sortBusy, disabled: sortBusy }}
+                  disabled={sortBusy}
+                  onPress={() => runSort(new Set(easyToMove.map((e) => e.id)))}
+                  hitSlop={{ top: 4, bottom: 4 }}
+                  style={styles.nearPill}
+                >
+                  <View style={styles.nearIcon}>
+                    <Ionicons name="sparkles" size={14} color={ui.ink} />
+                  </View>
+                  <Text style={styles.nearText}>{sortBusy ? "찾는 중…" : "가까운 순"}</Text>
+                </Pressable>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="이 날 순서 편집"
+                onPress={() => manualEdit()}
+                hitSlop={4}
+                style={[styles.roundButton, { width: 38, height: 38 }]}
+              >
+                <Ionicons name="swap-vertical" size={18} color={ui.ink} />
+              </Pressable>
             </View>
           )}
           {arrivalFlight && (
@@ -2043,7 +2094,7 @@ export default function Itinerary() {
               [
                 "이 날",
                 [
-                  (day?.items.filter(sortable).length || 0) >= 2 && ["git-commit-outline", "가까운 순으로 빠르게 정렬", startSort],
+                  (day?.items.filter(sortable).length || 0) >= 2 && ["git-commit-outline", "장소를 골라 가까운 순으로 정렬", startSort],
                   !!day?.items.length && ["calendar-outline", "장소 날짜 변경", () => setTimeout(() => setMoveFor(""), 400)],
                   !!trip && day?.items.some((e) => canFallThrough(trip, day.date, e)) && ["swap-horizontal-outline", "근처 다른 곳으로 바꾸기", () => setTimeout(() => setCantGoFor(""), 400)],
                   day && !!visits?.remaining.length && ["git-branch-outline", "못 간 곳, 남은 날짜에 나눠 넣기", () =>
@@ -2127,7 +2178,7 @@ export default function Itinerary() {
           accessibilityRole="button"
           accessibilityState={{ disabled: sortPick.size < 2 || sortBusy }}
           disabled={sortPick.size < 2 || sortBusy}
-          onPress={runSort}
+          onPress={() => runSort(sortPick)}
           style={[styles.chatBar, { backgroundColor: ui.ink, borderColor: ui.ink, justifyContent: "center", opacity: sortPick.size < 2 ? 0.4 : 1 }]}
         >
           <Text style={{ fontSize: 16, fontWeight: "600", color: "#fff" }}>
@@ -2137,22 +2188,29 @@ export default function Itinerary() {
       </View>
     )}
     {!!trip?.days.length && !sortPick && (
-      <View style={styles.floatBar}>
-        {(
-          [
-            ["add", "일정 추가", "이 날 일정에 장소 바로 추가", () => { editHaptic(); setAddOpen(true); }],
-            ["sparkles-outline", "말로 고치기", "말로 일정 고치기", () => setChatOpen(true)],
-            ["swap-vertical", "순서 편집", "이 날 순서 편집", () => manualEdit()],
-          ] as [React.ComponentProps<typeof Ionicons>["name"], string, string, () => void][]
-        ).map(([icon, label, spoken, go], i) => (
-          <React.Fragment key={label}>
-            {i > 0 && <View style={styles.floatDivider} />}
-            <Pressable accessibilityRole="button" accessibilityLabel={spoken} onPress={go} style={styles.floatButton}>
-              {!narrow && <Ionicons name={icon} size={18} color={ui.ink} />}
-              <Text style={styles.floatText} numberOfLines={1}>{label}</Text>
-            </Pressable>
-          </React.Fragment>
-        ))}
+      <View style={styles.bottomBar}>
+        {!!day && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="이 날 일정에 장소 바로 추가"
+            onPress={() => {
+              editHaptic();
+              setAddOpen(true);
+            }}
+            style={styles.addButton}
+          >
+            <Ionicons name="add" size={26} color="white" />
+          </Pressable>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="말로 일정 고치기"
+          onPress={() => setChatOpen(true)}
+          style={styles.chatBar}
+        >
+          <Ionicons name="chatbubble-ellipses-outline" size={17} color={ui.faint} />
+          <Text style={styles.chatBarText} numberOfLines={1}>말로 고치기</Text>
+        </Pressable>
       </View>
     )}
     {!!photoAsk && !toast && (
@@ -2199,7 +2257,7 @@ export default function Itinerary() {
         <Text style={{ flex: 1, color: "white", fontSize: 16 }} numberOfLines={2}>
           {toast}
         </Text>
-        {toast !== "되돌렸어요." && <Pressable
+        {toast !== "되돌렸어요." && toast !== "이미 가까운 순이에요." && <Pressable
           accessibilityRole="button"
           onPress={() => {
             const r = undoManualEdit(tripId);
@@ -2330,24 +2388,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  // One white pill floating over the list: add, change by talking, reorder.
-  floatBar: {
-    ...cardLayer,
-    position: "absolute",
-    left: 14,
-    right: 14,
-    bottom: 10,
-    height: 56,
-    borderRadius: 28,
+  // Right above the list it changes: one tap to sort, one to reorder by hand.
+  orderRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 },
+  nearPill: {
     flexDirection: "row",
     alignItems: "center",
-    shadowOpacity: 0.1,
-    shadowRadius: 16,
-    elevation: 6,
+    gap: 8,
+    height: 38,
+    paddingLeft: 6,
+    paddingRight: 15,
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: ui.line,
+    backgroundColor: ui.surface,
   },
-  floatDivider: { width: 1, height: 20, backgroundColor: ui.line },
-  floatButton: { flex: 1, height: 56, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 },
-  floatText: { fontSize: 16, color: ui.ink },
+  nearIcon: { width: 26, height: 26, borderRadius: 13, backgroundColor: ui.footprint, alignItems: "center", justifyContent: "center" },
+  nearText: { fontSize: 16, fontWeight: "600", color: ui.ink },
+  addButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center" },
   chatBar: {
     flex: 1,
     minHeight: 44,
@@ -2358,6 +2415,7 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: ui.subtle,
   },
+  chatBarText: { fontSize: 16, color: ui.muted, flex: 1 },
   photoAsk: {
     position: "absolute",
     left: 16,

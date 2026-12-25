@@ -2,7 +2,7 @@
 // hold a stop (~0.4 s) and drag it up or down; swipe it left to delete.
 // Rows have different heights (route legs, notes), so positions come from each row's onLayout.
 // Plain PanResponder + Animated so it runs in Expo Go without extra native modules.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Animated, AppState, PanResponder, ScrollView, View, useWindowDimensions } from "react-native";
 import { SwipeRow } from "./swipeRow";
 import { ui } from "./theme";
@@ -10,6 +10,7 @@ import { editHaptic } from "./haptics";
 
 const HOLD_MS = 380;
 const SLOP = 8;
+const GLIDE_MS = 320;
 
 type Box = { y: number; h: number };
 
@@ -30,6 +31,9 @@ export function useLiveReorder({
   // the scroll position jumps, and that jump makes the list take the touch away from the row.
   const [reserve, setReserve] = useState(0);
   const [swiping, setSwiping] = useState(false);
+  // Rows sliding to a new order on their own (가까운 순): how far each one still has to go.
+  const [glide, setGlide] = useState<Record<string, number> | null>(null);
+  const gliding = useRef(false);
   const dy = useRef(new Animated.Value(0)).current;
   const boxes = useRef<Record<string, Box>>({});
   const views = useRef<Record<string, View | null>>({});
@@ -128,7 +132,7 @@ export function useLiveReorder({
   const api = {
     start(id: string, fingerY: number, owns: boolean) {
       const from = live.current.ids.indexOf(id);
-      if (from < 0) return;
+      if (from < 0 || gliding.current) return;
       g.current = {
         id,
         from,
@@ -228,7 +232,8 @@ export function useLiveReorder({
   const startedAt = useRef(0);
   apiRef.current = api;
   const shiftOf = (id: string) => {
-    if (!drag || id === drag.id) return 0;
+    if (!drag) return glide?.[id] || 0;
+    if (id === drag.id) return 0;
     const list = ids,
       from = list.indexOf(drag.id),
       i = list.indexOf(id),
@@ -237,7 +242,30 @@ export function useLiveReorder({
     if (from > drag.to && i >= drag.to && i < from) return h;
     return 0;
   };
+  /**
+   * Slides the rows to where they will be in this order, then runs `save`, which must put them there
+   * for real. Only transforms move, like the rows making room in a drag; nothing is folded or unmounted.
+   */
+  async function glideTo(order: string[], save: () => void) {
+    const spots = order.map((id) => boxes.current[id]).filter(Boolean);
+    if (gliding.current || g.current.id || !spots.length) return save();
+    const shifts: Record<string, number> = {};
+    let y = Math.min(...spots.map((b) => b.y));
+    for (const id of order) {
+      const b = boxes.current[id];
+      if (!b) continue;
+      if (Math.abs(y - b.y) > 1) shifts[id] = y - b.y;
+      y += b.h;
+    }
+    gliding.current = true;
+    setGlide(shifts);
+    await new Promise((done) => setTimeout(done, GLIDE_MS + 20));
+    gliding.current = false;
+    save();
+    setGlide(null);
+  }
   return {
+    glideTo,
     active: drag?.id || "",
     /** Turn the page's scrolling off while a row is dragged or swiped. */
     scrollLocked: !!drag || swiping,
@@ -255,6 +283,7 @@ export function useLiveReorder({
       views,
       dragging: drag?.id === id,
       shift: shiftOf(id),
+      slow: !!glide,
       dy,
       api: apiRef,
       boxes,
@@ -266,6 +295,7 @@ export function LiveRow({
   id,
   dragging,
   shift,
+  slow = false,
   dy,
   api,
   boxes,
@@ -279,6 +309,8 @@ export function LiveRow({
   id: string;
   dragging: boolean;
   shift: number;
+  /** Sliding to a new order by itself, not making room for a finger. */
+  slow?: boolean;
   dy: Animated.Value;
   api: React.MutableRefObject<{
     start: (id: string, fingerY: number, owns: boolean) => void;
@@ -301,8 +333,9 @@ export function LiveRow({
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touch = useRef({ x: 0, y: 0 });
   // Make room while dragging; back to 0 snaps, so rows don't slide after the list re-renders in the new order.
-  useEffect(() => {
-    if (shift) Animated.timing(offset, { toValue: shift, duration: 140, useNativeDriver: true }).start();
+  // Layout effect: the reset must land in the same frame as the new order, or the rows jump once.
+  useLayoutEffect(() => {
+    if (shift) Animated.timing(offset, { toValue: shift, duration: slow ? GLIDE_MS : 140, useNativeDriver: true }).start();
     else offset.setValue(0);
   }, [shift]);
   const cancelHold = () => {
@@ -405,17 +438,20 @@ export function LiveRow({
 export function StaticRow({
   id,
   shift,
+  slow = false,
   boxes,
   children,
 }: {
   id: string;
   shift: number;
+  slow?: boolean;
   boxes: React.MutableRefObject<Record<string, Box>>;
   children: React.ReactNode;
 }) {
   const offset = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (shift) Animated.timing(offset, { toValue: shift, duration: 140, useNativeDriver: true }).start();
+  // Layout effect: the reset must land in the same frame as the new order, or the rows jump once.
+  useLayoutEffect(() => {
+    if (shift) Animated.timing(offset, { toValue: shift, duration: slow ? GLIDE_MS : 140, useNativeDriver: true }).start();
     else offset.setValue(0);
   }, [shift]);
   return (
