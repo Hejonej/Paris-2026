@@ -1,10 +1,9 @@
-// 지인 테스트용 웹 버전의 바깥 틀: 초대 확인, 처음 안내, 의견 보내기. 아이폰 앱은 _layout.tsx를 그대로 씀.
-import { inviteCode, whenLimited } from "../web/setup";
+// 지인 테스트용 웹 버전의 바깥 틀: 초대 확인, 처음 안내, 의견 보내기. 아이폰 앱은 testGate.tsx(아무것도 안 함)를 씀.
+import { inviteCode, whenLimited } from "./web/setup";
 import React, { useEffect, useState } from "react";
 import { Modal, Pressable, Text, TextInput, View } from "react-native";
 import { usePathname } from "expo-router";
-import { radius, ui } from "../theme";
-import Root from "./_layout.tsx";
+import { radius, ui } from "./theme";
 
 const SEEN = "afield-test-started";
 const installed = () => window.matchMedia("(display-mode: standalone)").matches || !!(navigator as any).standalone;
@@ -68,7 +67,7 @@ function Feedback() {
   );
 }
 
-export default function TestRoot() {
+export function TestGate({ children }: { children: React.ReactNode }) {
   const [invited, setInvited] = useState<boolean | "offline">();
   const [started, setStarted] = useState(() => !!localStorage.getItem(SEEN));
   const [limit, setLimit] = useState("");
@@ -89,7 +88,7 @@ export default function TestRoot() {
     );
   return (
     <View style={{ flex: 1 }}>
-      <Root />
+      {children}
       {!!limit && (
         <Pressable accessibilityRole="alert" onPress={() => setLimit("")} style={{ position: "absolute", left: 16, right: 16, bottom: 100, padding: 16, borderRadius: radius.control, backgroundColor: ui.ink }}>
           <Text style={{ fontSize: 16, lineHeight: 23, color: ui.surface }}>{limit} 직접 짜기와 저장은 계속 할 수 있어요.</Text>
