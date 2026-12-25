@@ -1534,7 +1534,7 @@ test("the 종류 is quiet text under the place name with a larger touch target",
   await act(async () => view.tree.unmount());
 });
 
-test("a folded stop shows the first line of its description with 더보기, and nothing when it has none", async () => {
+test("a folded stop shows the first line of its description with a small arrow, and nothing when it has none", async () => {
   const view = await mountScreen(
     harness({ tripId: "paris", date: "2026-11-12" }),
     "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
@@ -1562,6 +1562,33 @@ test("a folded stop shows the first line of its description with 더보기, and 
   await act(async () => first[0].props.onPress());
   assert.equal(line(entries[0].name).length, 0, "the preview gives way to the full text");
   assert.ok(words(view.tree).includes("골목이 예뻐서 아침에 걷기 좋아요."));
+  await act(async () => view.tree.unmount());
+});
+
+test("a row's bookmark keeps the stop as 꼭 갈 곳, and its ··· menu opens the details", async () => {
+  const view = await mountScreen(
+    harness({ tripId: "paris", date: "2026-11-12" }),
+    "src/app/trip/[tripId]/(tabs)/itinerary.tsx",
+  );
+  await act(async () =>
+    view.store.bindLocation("paris", "2026-11-12", view.store.trips[0].days[0].items[0].id, {
+      label: "Le Marais", description: "", query: "Le Marais, Paris",
+    }),
+  );
+  const marks = () =>
+    view.tree.root.findAll(
+      (n) => n.type === "Pressable" && / 꼭 갈 곳(으로 표시| 해제)$/.test(n.props.accessibilityLabel || ""),
+    );
+  const name = marks()[0].props.accessibilityLabel.replace(/ 꼭 갈 곳.*$/, "");
+  const entry = () => view.store.trips[0].days[0].items.find((e) => e.name === name);
+  const was = !!entry().must;
+  await act(async () => marks()[0].props.onPress());
+  assert.equal(!!entry().must, !was);
+  await act(async () => marks()[0].props.onPress());
+  assert.equal(!!entry().must, was);
+  await act(async () => tapLabel(view, `${name} 메뉴`));
+  await act(async () => tapText(view, "자세히 펼치기"));
+  assert.ok(view.tree.root.findAll((n) => n.props?.accessibilityLabel === `${name} 접기`).length);
   await act(async () => view.tree.unmount());
 });
 

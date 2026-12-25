@@ -59,7 +59,7 @@ export function RouteTime({
   unavailableTransit?: boolean;
   /** One quiet line for a folded schedule: "도보 13분 · 1.0km". */
   compact?: boolean;
-  /** With compact: an icon instead of the mode's name. A long move or a ride stands out a little. */
+  /** With compact: an icon in front, for the pill on the timeline. A long move or a ride is bold. */
   line?: boolean;
 }) {
   const [fact, setFact] = useState<RouteFact>();
@@ -103,7 +103,7 @@ export function RouteTime({
             "대중교통 시간 미확인"
           ) : fact ? (
             <>
-              <Text style={long && { fontWeight: "600", color: ui.ink }}>{formatSeconds(fact.durationSeconds)}</Text>
+              <Text style={long && { fontWeight: "600", color: ui.ink }}>{`${modeLabels[mode]} ${formatSeconds(fact.durationSeconds)}`}</Text>
               {` · ${distanceText(fact.distanceMeters)}`}
             </>
           ) : busy ? (
@@ -112,7 +112,6 @@ export function RouteTime({
             modeLabels[mode]
           )}
         </Text>
-        {long && <Ionicons name="chevron-down" size={16} color={ui.faint} />}
       </View>
     );
   }

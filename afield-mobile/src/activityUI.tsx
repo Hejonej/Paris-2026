@@ -15,7 +15,7 @@ export function ActivityButton({
   onChange: (tag: ActivityTag, customTag?: string) => void;
   customValue?: string;
   name: string;
-  /** Plain muted text for a list row, instead of a chip. */
+  /** A thin outlined chip for a list row, instead of the grey one. */
   quiet?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -30,16 +30,23 @@ export function ActivityButton({
           setOpen(true);
         }}
         style={{
-          minHeight: quiet ? 24 : 44,
+          minHeight: quiet ? 28 : 44,
           maxWidth: quiet ? undefined : 128,
           flexShrink: quiet ? 1 : 0,
           justifyContent: "center",
           alignSelf: "center",
         }}
-        hitSlop={{ top: quiet ? 8 : 6, bottom: quiet ? 12 : 6, left: 4, right: 4 }}
+        hitSlop={{ top: 6, bottom: quiet ? 10 : 6, left: 4, right: 4 }}
       >
         <View
-          style={quiet ? undefined : {
+          style={quiet ? {
+            minHeight: 28,
+            justifyContent: "center",
+            paddingHorizontal: 10,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: ui.line,
+          } : {
             minHeight: 26,
             justifyContent: "center",
             paddingHorizontal: 8,
@@ -50,9 +57,9 @@ export function ActivityButton({
         >
           <Text
             numberOfLines={quiet ? 1 : 2}
-            style={{ fontSize: 16, lineHeight: quiet ? 22 : undefined, color: ui.muted }}
+            style={{ fontSize: 16, lineHeight: quiet ? 22 : undefined, color: quiet ? ui.ink : ui.muted }}
           >
-            {customValue || activityLabels[value]}{quiet ? "" : " ▾"}
+            {customValue || (quiet ? activityLabels[value].replace("/", " · ") : activityLabels[value])}{quiet ? "" : " ▾"}
           </Text>
         </View>
       </Pressable>
