@@ -14,7 +14,8 @@ import { CHAPTERS, chapterLabel, guessChapters, kindsInOrder } from "./placeBook
 export const SHARE_SERVER = "https://afield-share.luckyjungheywon.workers.dev";
 export const TRIP_SHARE_KEY = "afield:trip-share:v1";
 
-export type ShareOptions = { stays: boolean; flights: boolean; wish: boolean; notes: boolean };
+/** `dates`: only these days are shown. Without it, the whole trip (days added later too). */
+export type ShareOptions = { stays: boolean; flights: boolean; wish: boolean; notes: boolean; dates?: string[] };
 export const DEFAULT_OPTIONS: ShareOptions = { stays: true, flights: true, wish: true, notes: false };
 
 export type SharedStop = { when?: string; name: string; map?: string; gid?: string; line?: string; note?: string; must?: true; move?: true };
@@ -23,6 +24,8 @@ export type SharedTrip = {
   name: string;
   start: string;
   end: string;
+  /** Only some days of the trip. */
+  part?: true;
   cities: { name: string; start: string; end: string }[];
   days: { date: string; city?: string; items: SharedStop[] }[];
   stays?: { name: string; address?: string; checkIn: string; checkOut: string }[];
@@ -95,6 +98,11 @@ function flight(f: Flight) {
 /** `kinds`: the traveler's own sorting of saved places (place book), by place id. */
 export function sharedTrip(trip: Trip, o: ShareOptions, kinds: (id: string) => string[] | undefined = () => undefined): SharedTrip {
   const many = multiCity(trip);
+  const picked = o.dates && new Set(o.dates);
+  const days = picked ? trip.days.filter((d) => picked.has(d.date)) : trip.days;
+  const shown = (from?: string, to = from) => !picked || days.some((d) => (from || "") <= d.date && d.date <= (to || ""));
+  // Places to go only for the cities of the picked days.
+  const near = picked && many ? new Set(days.flatMap((d) => citiesOn(trip, d.date).map((c) => cityName(c.city)))) : undefined;
   const scheduled = new Set(trip.days.flatMap((d) => d.items.map((e) => e.placeId || e.location?.placeId)));
   const order = (label: string) => {
     const i = CHAPTERS.findIndex((c) => c.label === label);
@@ -103,10 +111,15 @@ export function sharedTrip(trip: Trip, o: ShareOptions, kinds: (id: string) => s
   return pack({
     v: 1 as const,
     name: clean(trip.name, 80) || "여행",
-    start: trip.start,
-    end: trip.end,
-    cities: tripSegments(trip).map((s) => ({ name: cityName(s.city), start: s.start, end: s.end })),
-    days: trip.days.map((d) => {
+    start: picked ? days[0]?.date || "" : trip.start,
+    end: picked ? days[days.length - 1]?.date || "" : trip.end,
+    part: picked ? true : undefined,
+    cities: tripSegments(trip).flatMap((s) => {
+      if (!picked) return [{ name: cityName(s.city), start: s.start, end: s.end }];
+      const here = days.filter((d) => !s.start || (s.start <= d.date && d.date <= s.end));
+      return here.length ? [{ name: cityName(s.city), start: here[0].date, end: here[here.length - 1].date }] : [];
+    }),
+    days: days.map((d) => {
       const when = whenLabels(trip, d.date, d.items);
       return pack({
         date: d.date,
@@ -116,12 +129,12 @@ export function sharedTrip(trip: Trip, o: ShareOptions, kinds: (id: string) => s
     }),
     stays: o.stays
       ? (trip.planning?.stays || [])
-          .filter((s) => s.name || s.query)
+          .filter((s) => (s.name || s.query) && shown(s.checkIn, s.checkOut))
           .map((s) => pack({ name: clean(s.name || s.query, 120), address: clean(s.query, 300), checkIn: at(s.checkIn, s.inTime), checkOut: at(s.checkOut, s.outTime) }))
           .sort((a, b) => a.checkIn.localeCompare(b.checkIn))
       : undefined,
     flights: o.flights
-      ? (trip.planning?.flights || []).filter((f) => !f.pending).map(flight).sort((a, b) => (a.depart || a.arrive).localeCompare(b.depart || b.arrive))
+      ? (trip.planning?.flights || []).filter((f) => !f.pending && (shown(f.departDate || f.date) || shown(f.arriveDate || f.date))).map(flight).sort((a, b) => (a.depart || a.arrive).localeCompare(b.depart || b.arrive))
       : undefined,
     wish: o.wish
       ? tripPlaces(trip)
@@ -143,10 +156,32 @@ export function sharedTrip(trip: Trip, o: ShareOptions, kinds: (id: string) => s
               must: trip.planning?.mustIds?.includes(p.id) || undefined,
             });
           })
+          .filter((p) => !near || near.has(p.city))
           .sort((a, b) => order(a.kind) - order(b.kind))
           .slice(0, 1000)
       : undefined,
   }) as SharedTrip;
+}
+
+/** Tapping a day while choosing which days to send. The last picked day stays: no days is not "all days". */
+export function toggleDate(all: string[], dates: string[] | undefined, date: string): string[] | undefined {
+  // From "all days", the first tap means "only this one".
+  if (!dates) return all.length > 1 ? [date] : undefined;
+  const now = all.filter((d) => (d === date ? !dates.includes(d) : dates.includes(d)));
+  if (!now.length) return dates;
+  return now.length === all.length ? undefined : now;
+}
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+/** "전체 12일", "12/23–12/25 · 3일", "12/23, 12/27 · 2일" */
+export function datesLabel(all: string[], dates?: string[]): string {
+  if (!dates) return all.length ? `전체 ${all.length}일` : "전체";
+  const on = all.filter((d) => dates.includes(d));
+  if (!on.length) return "날짜를 골라 주세요";
+  if (on.length === 1) return `${md(on[0])} 하루`;
+  const from = all.indexOf(on[0]);
+  const inRow = on.every((d, i) => all[from + i] === d);
+  const text = inRow ? `${md(on[0])}–${md(on[on.length - 1])}` : on.length <= 3 ? on.map(md).join(", ") : `${md(on[0])} 외`;
+  return `${text} · ${on.length}일`;
 }
 
 /** Short fingerprint (cyrb53) to tell whether the link already shows this version. */
@@ -166,6 +201,11 @@ export type TripShare = { id: string; editKey: string; options: ShareOptions; se
 export type TripShares = Record<string, TripShare>;
 export const shareUrl = (s: Pick<TripShare, "id">) => `${SHARE_SERVER}/t/${s.id}`;
 
+/** A damaged list of days shows nothing rather than the whole trip. */
+function savedOptions(o?: ShareOptions): ShareOptions {
+  const { dates, ...rest } = { ...DEFAULT_OPTIONS, ...o };
+  return dates == null ? rest : { ...rest, dates: Array.isArray(dates) ? dates.filter((d) => typeof d === "string") : [] };
+}
 export function parseShares(raw: string | null): TripShares {
   try {
     const v = JSON.parse(raw || "{}");
@@ -173,7 +213,7 @@ export function parseShares(raw: string | null): TripShares {
     return Object.fromEntries(
       Object.entries(v as TripShares)
         .filter(([, s]) => s && typeof s.id === "string" && typeof s.editKey === "string")
-        .map(([k, s]) => [k, { ...s, sent: s.sent || "", sentAt: s.sentAt || "", options: { ...DEFAULT_OPTIONS, ...s.options } }]),
+        .map(([k, s]) => [k, { ...s, sent: s.sent || "", sentAt: s.sentAt || "", options: savedOptions(s.options) }]),
     );
   } catch {
     return {};
@@ -196,6 +236,7 @@ export function createTripShares({ fetch, read, write, now = Date.now }: Deps) {
   let failed: Record<string, boolean> = {};
   let loading: Promise<void> | undefined;
   let queue: Promise<unknown> = Promise.resolve();
+  let writes: Promise<unknown> = Promise.resolve();
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());
   const load = () =>
@@ -209,7 +250,10 @@ export function createTripShares({ fetch, read, write, now = Date.now }: Deps) {
     const { [tripId]: _, ...rest } = state;
     state = share ? { ...rest, [tripId]: share } : rest;
     emit();
-    await write(JSON.stringify(state));
+    const raw = JSON.stringify(state);
+    const saved = writes.then(() => write(raw));
+    writes = saved.catch(() => undefined);
+    await saved;
   }
   function fail(tripId: string, on: boolean) {
     if (!!failed[tripId] === on) return;
@@ -270,10 +314,10 @@ export function createTripShares({ fetch, read, write, now = Date.now }: Deps) {
           return { ok: false, message: OFFLINE };
         }
       }),
-    setOptions: (tripId: string, options: ShareOptions) =>
-      inTurn(async () => {
-        if (state[tripId]) await set(tripId, { ...state[tripId], options }).catch(() => undefined);
-      }),
+    // Right away, not in turn: quick taps must each build on the one before, even while sending.
+    setOptions: async (tripId: string, options: ShareOptions) => {
+      if (state[tripId]) await set(tripId, { ...state[tripId], options }).catch(() => undefined);
+    },
     /** Sends the trip when it differs from what the link shows. False: not sent, try again later. */
     push: (tripId: string, build: (o: ShareOptions) => SharedTrip): Promise<boolean> =>
       inTurn(async () => {
@@ -293,7 +337,7 @@ export function createTripShares({ fetch, read, write, now = Date.now }: Deps) {
             return true;
           }
           if (!r.ok) throw Error("share " + r.status);
-          await set(tripId, { ...share, sent: print, sentAt: stamp() }).catch(() => undefined);
+          await set(tripId, { ...(state[tripId] || share), sent: print, sentAt: stamp() }).catch(() => undefined);
           fail(tripId, false);
           return true;
         } catch {

@@ -178,3 +178,70 @@ test("a link that could not be saved on the phone is taken back", async () => {
   assert.equal(s.env.SHARES.m.size, 0);
   assert.deepEqual(store.all(), {});
 });
+
+test("picked days only: other days, their stays, flights and cities stay home", async () => {
+  const hotel2 = { id: "s2", name: "Bund Inn", query: "2 Bund, Shanghai", checkIn: "2027-03-02", checkOut: "2027-03-03", inTime: "15:00", outTime: "11:00" };
+  const t = trip();
+  t.planning.stays.push(hotel2);
+  t.importedPlaces.push(place("p4", "Yuyuan", { area: "Shanghai", query: "Yuyuan, Shanghai", address: "Yuyuan, Shanghai" }));
+  t.candidates.push("p4");
+  const first = S.sharedTrip(t, { ...all, dates: ["2027-03-01"] });
+  const text = JSON.stringify(first);
+  for (const hidden of ["Shanghai", "Bund", "TA1", "Yuyuan", "2027-03-03"]) assert.ok(!text.includes(hidden), hidden);
+  assert.ok(text.includes("Hotel Alba") && text.includes("Market Lane"));
+  assert.deepEqual([first.start, first.end, first.part, first.days.length], ["2027-03-01", "2027-03-01", true, 1]);
+  const last = JSON.stringify(S.sharedTrip(t, { ...all, dates: ["2027-03-03"] }));
+  assert.ok(last.includes("Bund Inn") && last.includes("Yuyuan") && !last.includes("Alba") && !last.includes("Lune"));
+  // Days that are no longer in the trip never turn into "everything".
+  const none = S.sharedTrip(t, { ...all, dates: ["2030-01-01"] });
+  assert.deepEqual([none.days.length, none.stays.length, none.flights.length, none.wish.length], [0, 0, 0, 0]);
+  assert.equal(S.sharedTrip(t, all).part, undefined);
+
+  const { cleanTrip, tripPage } = await worker();
+  const page = (o) => tripPage(cleanTrip(JSON.parse(JSON.stringify(S.sharedTrip(t, o)))), 0);
+  assert.ok(page(all).body.includes("2일째"));
+  const gap = page({ ...all, dates: ["2027-03-01", "2027-03-03"] });
+  assert.ok(gap.description.startsWith("2027.03.01 – 03.03 중 2일"));
+  assert.ok(!gap.body.includes("일째"));
+  assert.ok(page({ ...all, dates: ["2027-03-01"] }).description.startsWith("2027.03.01 ·"));
+});
+
+test("choosing days: first tap means only that day, the last one can't be removed", () => {
+  const days = ["2027-03-01", "2027-03-02", "2027-03-03", "2027-03-04", "2027-03-05"];
+  let d = S.toggleDate(days, undefined, days[2]);
+  assert.deepEqual(d, [days[2]]);
+  assert.equal(S.datesLabel(days, d), "3/3 하루");
+  assert.deepEqual(S.toggleDate(days, d, days[2]), d);
+  d = S.toggleDate(days, d, days[0]);
+  assert.equal(S.datesLabel(days, d), "3/1, 3/3 · 2일");
+  d = S.toggleDate(days, d, days[1]);
+  assert.equal(S.datesLabel(days, d), "3/1–3/3 · 3일");
+  d = S.toggleDate(days, S.toggleDate(days, d, days[3]), days[4]);
+  assert.equal(d, undefined);
+  assert.equal(S.datesLabel(days, d), "전체 5일");
+});
+
+test("quick changes while the link is being sent are all kept", async () => {
+  const s = await server();
+  let disk = null, release;
+  const hold = new Promise((r) => (release = r));
+  const store = S.createTripShares({
+    fetch: async (url, init) => (init.method === "PUT" && (await hold), s.fetch(url, init)),
+    read: async () => null, write: async (raw) => void (disk = raw),
+  });
+  const build = (o) => S.sharedTrip(trip({ name: "둘째" }), o);
+  await store.create("trip-1", all, S.sharedTrip(trip(), all));
+  const sending = store.push("trip-1", build);
+  await new Promise((r) => setTimeout(r, 5));
+  const now = () => store.all()["trip-1"].options;
+  void store.setOptions("trip-1", { ...now(), dates: ["2027-03-01"] });
+  void store.setOptions("trip-1", { ...now(), stays: false });
+  release();
+  await sending;
+  assert.deepEqual(now(), { ...all, dates: ["2027-03-01"], stays: false });
+  assert.deepEqual(S.parseShares(disk)["trip-1"].options, now());
+  await store.push("trip-1", build);
+  const body = await (await s.fetch(S.shareUrl(store.all()["trip-1"]))).text();
+  assert.ok(body.includes("Lune") && !body.includes("Alba") && !body.includes("TA1"));
+  assert.deepEqual(S.parseShares(JSON.stringify({ t: { id: "a", editKey: "b", options: { dates: "oops" } } })).t.options.dates, []);
+});

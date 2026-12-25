@@ -41,6 +41,7 @@ export function cleanTrip(raw) {
     name: text(raw.name, 80),
     start: date(raw.start),
     end: date(raw.end),
+    part: raw.part === true,
     cities: list(raw.cities, 20).map((c) => ({ name: text(c.name, 60), start: date(c.start), end: date(c.end) })),
     days: list(raw.days, 400)
       .filter((d) => date(d.date))
@@ -154,13 +155,14 @@ const gonePage = () => ({
 });
 
 function daySection(d, n) {
+  const under = [n && `${n}일째`, d.city && esc(d.city)].filter(Boolean).join(" · ");
   let i = 0;
   const rows = d.items.map((e) => {
     const mark = e.move ? `<span class="num dot"></span>` : `<span class="num">${++i}</span>`;
     return `<li>${mark}<div class="what">${e.when ? `<span class="when">${esc(e.when)}</span>` : ""}<h3>${esc(e.name)}${must(e)}</h3>${
       e.line ? `<p>${esc(e.line)}</p>` : ""}${e.note ? `<p class="note">${esc(e.note)}</p>` : ""}</div>${mapLink(e)}</li>`;
   });
-  return `<section class="day" id="d${esc(d.date)}" data-date="${esc(d.date)}"><h2>${longDate(d.date)}<small>${n}일째${d.city ? ` · ${esc(d.city)}` : ""}</small></h2>${
+  return `<section class="day" id="d${esc(d.date)}" data-date="${esc(d.date)}"><h2>${longDate(d.date)}${under ? `<small>${under}</small>` : ""}</h2>${
     rows.length ? `<ol>${rows.join("")}</ol>` : `<p class="empty">아직 정한 일정이 없어요</p>`}</section>`;
 }
 function wishPanel(wish) {
@@ -192,11 +194,15 @@ function movePanel(t) {
 }
 
 export function tripPage(t, at) {
-  const dates = t.start ? `${t.start.replaceAll("-", ".")} – ${t.end.slice(0, 4) === t.start.slice(0, 4) ? t.end.slice(5).replace("-", ".") : t.end.replaceAll("-", ".")}` : "날짜 미정";
+  // Some days only: no "3일째" (it would count from the wrong day), and gaps are said out loud.
+  const span = Math.round((Date.parse(t.end) - Date.parse(t.start)) / 86400000) + 1;
+  const gaps = t.part && t.days.length < span ? ` 중 ${t.days.length}일` : "";
+  const range = `${t.start.replaceAll("-", ".")} – ${t.end.slice(0, 4) === t.start.slice(0, 4) ? t.end.slice(5).replace("-", ".") : t.end.replaceAll("-", ".")}`;
+  const dates = !t.start ? "날짜 미정" : t.part && t.start === t.end ? t.start.replaceAll("-", ".") : range + gaps;
   const cities = [...new Set(t.cities.map((c) => c.name).filter(Boolean))].join(" · ");
   const extra = movePanel(t);
   const tabs = [
-    ["plan", "일정", t.days.length ? t.days.map((d, i) => daySection(d, i + 1)).join("") : `<p class="empty">아직 정한 일정이 없어요</p>`],
+    ["plan", "일정", t.days.length ? t.days.map((d, i) => daySection(d, t.part ? 0 : i + 1)).join("") : `<p class="empty">아직 정한 일정이 없어요</p>`],
     ...(extra ? [["move", [t.stays.length && "숙소", t.flights.length && "항공"].filter(Boolean).join("·"), extra]] : []),
     ...(t.wish.length ? [["wish", "가고 싶은 곳", wishPanel(t.wish)]] : []),
   ];

@@ -1,7 +1,8 @@
 // "동행자에게 보내기": makes a view-only web link for one trip, keeps it up to date, turns it off.
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, AppState, Linking, Share, Switch, Text, View } from "react-native";
+import { Alert, AppState, Linking, Pressable, Share, Switch, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import { Sheet } from "./sheet";
 import { Action } from "./ui";
@@ -9,7 +10,7 @@ import { ui } from "./theme";
 import { useTrips } from "./store";
 import { usePlaceBookOverrides } from "./placeBookStore";
 import { placeKey } from "./placeBook";
-import { DEFAULT_OPTIONS, TRIP_SHARE_KEY, createTripShares, shareUrl, sharedTrip } from "./tripShare";
+import { DEFAULT_OPTIONS, TRIP_SHARE_KEY, createTripShares, datesLabel, shareUrl, sharedTrip, toggleDate } from "./tripShare";
 import type { ShareOptions } from "./tripShare";
 import type { Trip } from "./data";
 
@@ -72,7 +73,7 @@ export function TripShareSync() {
   return null;
 }
 
-const CHOICES: [keyof ShareOptions, string][] = [
+const CHOICES: [Exclude<keyof ShareOptions, "dates">, string][] = [
   ["stays", "숙소 이름·주소"],
   ["flights", "항공편"],
   ["wish", "아직 일정에 없는 가고 싶은 곳"],
@@ -86,14 +87,19 @@ export function TripShareSheet({ trip, visible, onClose }: { trip: Trip; visible
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [picking, setPicking] = useState(false);
   useEffect(() => {
     if (visible) {
       setNote("");
       setError("");
+      setPicking(false);
     }
   }, [visible]);
   const options = share?.options || draft;
   const url = share ? shareUrl(share) : "";
+  const change = (next: ShareOptions) => (share ? void shares.setOptions(trip.id, next) : setDraft(next));
+  const all = trip.days.map((d) => d.date);
+  const nothing = !!options.dates && !all.some((d) => options.dates!.includes(d));
   const say = (text: string, bad = false) => {
     setNote(bad ? "" : text);
     setError(bad ? text : "");
@@ -105,7 +111,11 @@ export function TripShareSheet({ trip, visible, onClose }: { trip: Trip; visible
     setBusy(false);
     say(r.ok ? done : r.message, !r.ok);
   }
-  const create = () => work(() => shares.create(trip.id, draft, build(trip, draft)), "링크를 만들었어요. 이제 보내면 돼요.");
+  const create = () => {
+    // Folded again, so 링크 보내기 is in view.
+    setPicking(false);
+    return work(() => shares.create(trip.id, draft, build(trip, draft)), "링크를 만들었어요. 이제 보내면 돼요.");
+  };
   const send = () => Share.share({ message: `${trip.name} 여행 일정\n${url}` }).catch(() => say("공유 창을 열지 못했어요. ‘링크 복사’를 눌러 보세요.", true));
   const copy = () =>
     Clipboard.setStringAsync(url).then(
@@ -132,10 +142,37 @@ export function TripShareSheet({ trip, visible, onClose }: { trip: Trip; visible
         </>
       )}
       <Text style={[body, { fontWeight: "700", marginTop: 12, marginBottom: 0 }]}>링크에 보이는 것</Text>
-      <View style={row}>
-        <Text style={label}>날짜별 일정</Text>
-        <Text style={{ fontSize: 16, color: ui.muted }}>항상</Text>
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`보낼 날짜 고르기, 지금 ${datesLabel(all, options.dates)}`}
+        accessibilityState={{ expanded: picking }}
+        disabled={all.length < 2}
+        onPress={() => setPicking(!picking)}
+        style={[row, picking && { borderBottomWidth: 0 }]}
+      >
+        <Text style={{ fontSize: 17, color: ui.ink }}>날짜</Text>
+        <Text style={{ flex: 1, fontSize: 16, color: nothing ? ui.danger : ui.muted, textAlign: "right" }}>{datesLabel(all, options.dates)}</Text>
+        {all.length > 1 && <Ionicons name={picking ? "chevron-up" : "chevron-down"} size={18} color={ui.ink} />}
+      </Pressable>
+      {picking && (
+        <View style={{ borderBottomWidth: 1, borderColor: ui.line, paddingBottom: 14 }}>
+          <Text style={[body, { color: ui.muted }]}>
+            {share ? "보낼 날짜만 눌러 주세요. 이미 보낸 링크도 고른 날짜로 바뀌어요." : "보낼 날짜만 눌러 주세요."}
+          </Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <DateChip text="전체" on={!options.dates} disabled={busy} onPress={() => change({ ...options, dates: undefined })} />
+            {all.map((d) => (
+              <DateChip
+                key={d}
+                text={`${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))} ${WEEK[new Date(d + "T00:00:00Z").getUTCDay()]}`}
+                on={!!options.dates?.includes(d)}
+                disabled={busy}
+                onPress={() => change({ ...options, dates: toggleDate(all, options.dates, d) })}
+              />
+            ))}
+          </View>
+        </View>
+      )}
       {CHOICES.map(([key, text]) => (
         <View key={key} style={row}>
           <Text style={label}>{text}</Text>
@@ -143,7 +180,7 @@ export function TripShareSheet({ trip, visible, onClose }: { trip: Trip; visible
             accessibilityLabel={`${text} 링크에 넣기`}
             value={options[key]}
             disabled={busy}
-            onValueChange={(v) => (share ? void shares.setOptions(trip.id, { ...options, [key]: v }) : setDraft({ ...draft, [key]: v }))}
+            onValueChange={(v) => change({ ...options, [key]: v })}
             trackColor={{ true: ui.ink, false: ui.line }}
           />
         </View>
@@ -151,7 +188,7 @@ export function TripShareSheet({ trip, visible, onClose }: { trip: Trip; visible
       <Text style={[body, { color: ui.muted, marginTop: 12 }]}>
         링크를 받은 사람은 누구나 볼 수 있어요. 예약번호나 비밀번호로 보이는 글자는 가려지지만, 직접 쓴 글은 미리 보기로 한 번 확인해 주세요.
       </Text>
-      {!share && <Action title={busy ? "만드는 중…" : "링크 만들기"} onPress={create} disabled={busy} />}
+      {!share && <Action title={busy ? "만드는 중…" : "링크 만들기"} onPress={create} disabled={busy || nothing} />}
       {failed && !!share && <Text style={[body, { marginTop: 8 }]}>최근에 바꾼 내용은 아직 링크에 반영되지 않았어요. 인터넷에 연결되면 다시 보내요.</Text>}
       {!!note && <Text accessibilityLiveRegion="polite" style={[body, { marginTop: 8 }]}>{note}</Text>}
       {!!error && <Text accessibilityRole="alert" style={[body, { marginTop: 8, color: ui.danger }]}>{error}</Text>}
@@ -159,6 +196,20 @@ export function TripShareSheet({ trip, visible, onClose }: { trip: Trip; visible
     </Sheet>
   );
 }
+function DateChip({ text, on, disabled, onPress }: { text: string; on: boolean; disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: on, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{ minHeight: 44, width: "31%", borderRadius: 12, borderWidth: 1, alignItems: "center", justifyContent: "center", borderColor: on ? ui.ink : ui.line, backgroundColor: on ? ui.lemon : ui.surface }}
+    >
+      <Text style={{ fontSize: 16, fontWeight: on ? "700" : "500", color: ui.ink }}>{text}</Text>
+    </Pressable>
+  );
+}
+const WEEK = "일월화수목금토";
 const body = { fontSize: 16, lineHeight: 23, color: ui.ink, marginBottom: 8 } as const;
 const label = { flex: 1, fontSize: 17, color: ui.ink } as const;
 const row = { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, borderBottomWidth: 1, borderColor: ui.line } as const;
