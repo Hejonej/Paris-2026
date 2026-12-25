@@ -11,7 +11,8 @@ import { lockReason } from "./manualEditing";
 import { typedLine } from "./routing";
 import { reservedMinutes } from "./visitTiming";
 import { closedOn, hoursForAi } from "./openHours";
-import { cut, finalReply, onlyProse, postChat, suggestionsOf, type ChatTurn } from "./planChat";
+import { attachmentsFor, filesLabel, type ChatFile } from "./chatFiles";
+import { FILES_NOTE, cut, finalReply, onlyProse, postChat, suggestionsOf, type ChatTurn } from "./planChat";
 
 // Generic meal/rest slots the planner added ("점심", "휴식") are suggestions, not bookings.
 const softAnchor = (e: Entry) =>
@@ -170,7 +171,7 @@ export function buildItineraryChatRequest(
       JSON.stringify(
         history.slice(-8).map((t) =>
           t.role === "user"
-            ? { traveler: t.text.slice(0, 500) }
+            ? { traveler: t.text.slice(0, 500) + (t.files?.length ? ` [첨부: ${filesLabel(t.files)}]` : "") }
             : { app: t.text.slice(0, 200), reallyChanged: t.changes?.length ? t.changes.slice(0, 8) : "nothing" },
         ),
       ),
@@ -924,12 +925,16 @@ export async function askItineraryChat(
   focusDate?: string,
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
+  files?: ChatFile[],
 ) {
   const offer = pendingOffer(history);
   if (offer && NO.test(message))
     return { days: trip.days, reply: "알겠어요, 나머지 일정은 그대로 둘게요.", changes: [], skipped: [] };
   if (offer && (YES.test(message) || /재배치|동선/.test(message))) return reflowDay(trip, offer, signal, fetcher);
-  const body = buildItineraryChatRequest(trip, message, history, focusDate);
+  const plain = buildItineraryChatRequest(trip, message, history, focusDate);
+  const body = files?.length
+    ? { ...plain, request: plain.request + "\n" + FILES_NOTE(files), attachments: attachmentsFor(files) }
+    : plain;
   let data = await postChat(body, signal, fetcher);
   let result = applyItineraryChat(trip, data, localToday(), Date.now(), message);
   // The AI sometimes writes the change as a sentence. Ask once more for exactly those changes as commands.

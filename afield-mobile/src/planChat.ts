@@ -10,11 +10,18 @@ import { readyPlaces, minutes } from "./planner";
 import { inferActivity } from "./activities";
 import { PLAN_ENDPOINT } from "./aiPlanner";
 import { recommendedTimes } from "./recommended";
+import { attachmentsFor, filesLabel, type ChatFile } from "./chatFiles";
+
+/** Tells the AI how to use what the traveler attached. */
+export const FILES_NOTE = (files: ChatFile[]) =>
+  `ATTACHED: the traveler sent ${filesLabel(files)} with this message (images / PDF / text after the trip data). Read them carefully: booking confirmations, tickets, screenshots of a place, a map or a post. Use what they show (place names, addresses, dates, times, booking times) to do what the message asks. A booking with a date and time becomes a stop at exactly that time. If the message is empty or vague, add what the attachment shows where it fits best and say so in REPLY. If you cannot read it, say so in REPLY.`;
 
 export type ChatTurn = {
   role: "user" | "assistant";
   text: string;
   changes?: string[];
+  /** Photos or files sent with the message (names only; the files are not kept). */
+  files?: { kind: string; name: string }[];
   /** The app offered to re-sequence the rest of that day; the next yes/no answers it. */
   offer?: { date: string; after: string; keep: string[] };
 };
@@ -116,7 +123,7 @@ export function buildChatRequest(
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones close to the day's hotel/previous stop, and give their real address in the trip's city. Never DROP or SWAP away a must place (you may move it). Flights, hotel check-in/out, fixed reservations and fixedExisting items cannot change; plan around them (e.g. a meal after hotel check-in starts after that time). Keep times in local time, avoid overlaps, leave travel time between stops. Use rowId values exactly as given.",
     "Follow the traveler's own conditions in trip.notes. Time of day matters: pubs/bars/view bars in the evening, brunch in the morning, takeaway or dessert stops short. The goal is many good places, efficiently and at the right time, not just nearby ones.",
     "Earlier conversation (context only; the app's earlier replies may be outdated, so check the JSON instead of repeating them): " +
-      JSON.stringify(history.slice(-6).map((t) => (t.role === "user" ? { traveler: t.text.slice(0, 400) } : { app: t.text.slice(0, 200) }))),
+      JSON.stringify(history.slice(-6).map((t) => (t.role === "user" ? { traveler: t.text.slice(0, 400) + (t.files?.length ? ` [첨부: ${filesLabel(t.files)}]` : "") } : { app: t.text.slice(0, 200) }))),
     "Traveler message: " + message.slice(0, 1000),
     "ANSWER FORMAT (strict): `action` holds ONLY one pipe command from the list above, never a sentence (a sentence changes nothing). A new activity that is not a saved place (a run, a walk, a market) is ADDNEW with a short name and the address or area. Always end with one REPLY|<Korean answer>.",
   ].join("\n");
@@ -437,11 +444,15 @@ export async function postChat(
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
 ): Promise<unknown> {
+  const withFiles = !!(body as { attachments?: unknown[] })?.attachments?.length;
   const strict = await postChatTo(CHAT_ENDPOINT, body, signal, fetcher).catch((e) => {
     if (signal?.aborted) throw e;
+    if (withFiles) throw Error("붙인 사진이나 파일을 AI가 읽지 못했어요. 일정은 그대로예요. 잠시 뒤 다시 보내 주세요.");
     return undefined;
   });
   if (strict && Array.isArray((strict as { suggestions?: unknown }).suggestions)) return strict;
+  // The older route cannot read photos or files: say so instead of answering without them.
+  if (withFiles) throw Error("붙인 사진이나 파일을 AI가 읽지 못했어요. 잠시 뒤 다시 보내 주세요.");
   return postChatTo(PLAN_ENDPOINT, body, signal, fetcher);
 }
 
@@ -492,9 +503,11 @@ export async function askPlanChat(
   history: ChatTurn[],
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
+  files?: ChatFile[],
 ): Promise<ChatResult> {
+  const body = buildChatRequest(trip, draft, selected, message, history);
   const data = await postChat(
-    buildChatRequest(trip, draft, selected, message, history),
+    files?.length ? { ...body, request: body.request + "\n" + FILES_NOTE(files), attachments: attachmentsFor(files) } : body,
     signal,
     fetcher,
   );

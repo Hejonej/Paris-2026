@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, Pressable, ActivityIndicator, ScrollView } from "react-native";
+import { View, Text, Pressable, ActivityIndicator, ScrollView, Image, ActionSheetIOS, Alert, Platform } from "react-native";
+import { CHAT_FILES_MAX, filesLabel, pickChatFile, pickChatPhotos, type ChatFile } from "./chatAttach";
 import type { Trip } from "./data";
 import type { PlanDraft } from "./planner";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -30,6 +31,8 @@ function validTurns(x: unknown): ChatTurn[] {
         t &&
         (t.role === "user" || t.role === "assistant") &&
         typeof t.text === "string" &&
+        (t.files === undefined ||
+          (Array.isArray(t.files) && t.files.every((f: unknown) => !!f && typeof (f as { name?: unknown }).name === "string"))) &&
         (t.changes === undefined ||
           (Array.isArray(t.changes) && t.changes.every((c: unknown) => typeof c === "string"))),
     )
@@ -40,9 +43,16 @@ function Bubble({ turn, onPress }: { turn: ChatTurn; onPress?: () => void }) {
   const mine = turn.role === "user";
   const content = (
     <>
-      <Text style={{ fontSize: 16, lineHeight: 22, color: mine ? "#FFFFFF" : ui.ink }}>
-        {turn.text}
-      </Text>
+      {!!turn.files?.length && (
+        <Text style={{ fontSize: 15, lineHeight: 20, color: mine ? "#FFFFFF" : ui.muted, opacity: 0.85, marginBottom: turn.text ? 4 : 0 }}>
+          📎 {filesLabel(turn.files)}
+        </Text>
+      )}
+      {!!turn.text && (
+        <Text style={{ fontSize: 16, lineHeight: 22, color: mine ? "#FFFFFF" : ui.ink }}>
+          {turn.text}
+        </Text>
+      )}
       {turn.changes?.map((c, j) => (
         <Text key={j} style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 4 }}>
           · {c}
@@ -86,7 +96,7 @@ export function ChatBox({
   pinned = false,
   storageKey,
 }: {
-  ask: (message: string, history: ChatTurn[], signal: AbortSignal) => Promise<ChatAnswer>;
+  ask: (message: string, history: ChatTurn[], signal: AbortSignal, files?: ChatFile[]) => Promise<ChatAnswer>;
   onUndo?: () => boolean;
   examples?: string[];
   title?: string;
@@ -101,6 +111,36 @@ export function ChatBox({
   const [history, setHistory] = useState<ChatTurn[]>([]);
   const [loaded, setLoaded] = useState(!storageKey);
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<ChatFile[]>([]);
+  const [picking, setPicking] = useState(false);
+  async function attach(from: "photos" | "file") {
+    if (picking) return;
+    setPicking(true);
+    setError("");
+    try {
+      const room = CHAT_FILES_MAX - files.length;
+      const got = from === "photos" ? await pickChatPhotos(room) : await pickChatFile().then((f) => (f ? [f] : []));
+      if (got.length) setFiles((f) => [...f, ...got].slice(0, CHAT_FILES_MAX));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "붙이지 못했어요.");
+    } finally {
+      setPicking(false);
+    }
+  }
+  function chooseAttach() {
+    const options = ["사진", "파일 (PDF 등)", "취소"];
+    if (Platform.OS === "ios")
+      ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: 2 }, (i) => {
+        if (i === 0) attach("photos");
+        if (i === 1) attach("file");
+      });
+    else
+      Alert.alert("붙이기", undefined, [
+        { text: "사진", onPress: () => attach("photos") },
+        { text: "파일 (PDF 등)", onPress: () => attach("file") },
+        { text: "취소", style: "cancel" },
+      ]);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [undoCount, setUndoCount] = useState(0);
@@ -127,16 +167,20 @@ export function ChatBox({
       .then(() => AsyncStorage.setItem(key, JSON.stringify(history.slice(-HISTORY_MAX))))
       .catch(() => {});
   }, [history, loaded, storageKey]);
-  async function send(message = text) {
-    const m = message.trim();
-    if (!m || busy) return;
+  async function send(message = text, withFiles = files) {
+    const typed = message.trim();
+    if ((!typed && !withFiles.length) || busy) return;
+    // Only a photo or file: ask for what it shows to go into the schedule.
+    const m = typed || "첨부한 내용을 일정에 맞게 넣어줘";
+    const sent = withFiles.map((f) => ({ kind: f.kind, name: f.name }));
     setBusy(true);
     setError("");
     setText("");
-    setHistory((h) => [...h, { role: "user", text: m }]);
+    setFiles([]);
+    setHistory((h) => [...h, { role: "user", text: typed, ...(sent.length ? { files: sent } : {}) }]);
     controller.current = new AbortController();
     try {
-      const r = await ask(m, history, controller.current.signal);
+      const r = await ask(m, history, controller.current.signal, withFiles.length ? withFiles : undefined);
       if (r.changes.length && r.saved) setUndoCount((n) => n + 1);
       setHistory((h) => [
         ...h,
@@ -151,7 +195,8 @@ export function ChatBox({
       ]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "AI와 연결하지 못했어요.");
-      setText(m);
+      setText(typed);
+      setFiles(withFiles);
       setHistory((h) => h.slice(0, -1));
     } finally {
       setBusy(false);
@@ -178,7 +223,7 @@ export function ChatBox({
             <Pressable
               key={q}
               accessibilityRole="button"
-              onPress={() => send(q)}
+              onPress={() => send(q, [])}
               style={{
                 marginTop: 8,
                 minHeight: 40,
@@ -275,7 +320,51 @@ export function ChatBox({
       ) : (
         messages
       )}
+      {!!files.length && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }} contentContainerStyle={{ gap: 8 }}>
+          {files.map((f, i) => (
+            <View key={i} style={{ width: 72, height: 72, borderRadius: 10, backgroundColor: ui.subtle, overflow: "hidden", justifyContent: "center", alignItems: "center" }}>
+              {f.preview ? (
+                <Image source={{ uri: f.preview }} style={{ width: 72, height: 72 }} accessibilityLabel={f.name} />
+              ) : (
+                <Text numberOfLines={3} style={{ fontSize: 13, color: ui.ink, padding: 6, textAlign: "center" }}>
+                  {f.kind === "pdf" ? "PDF\n" : ""}
+                  {f.name}
+                </Text>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${f.name} 빼기`}
+                onPress={() => setFiles((all) => all.filter((_, j) => j !== i))}
+                hitSlop={8}
+                style={{ position: "absolute", top: 4, right: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center" }}
+              >
+                <Text style={{ color: "#FFFFFF", fontSize: 14, lineHeight: 16 }}>×</Text>
+              </Pressable>
+            </View>
+          ))}
+        </ScrollView>
+      )}
       <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", marginTop: 12 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="사진이나 파일 붙이기"
+          accessibilityState={{ disabled: busy || picking || files.length >= CHAT_FILES_MAX }}
+          disabled={busy || picking || files.length >= CHAT_FILES_MAX}
+          onPress={chooseAttach}
+          style={{
+            width: 48,
+            minHeight: 48,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: ui.line,
+            justifyContent: "center",
+            alignItems: "center",
+            opacity: busy || files.length >= CHAT_FILES_MAX ? 0.4 : 1,
+          }}
+        >
+          {picking ? <ActivityIndicator color={ui.ink} /> : <Text style={{ fontSize: 24, color: ui.ink, lineHeight: 28 }}>+</Text>}
+        </Pressable>
         <Field
           value={text}
           onChangeText={setText}
@@ -289,15 +378,15 @@ export function ChatBox({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="보내기"
-          accessibilityState={{ disabled: busy || !text.trim() }}
-          disabled={busy || !text.trim()}
+          accessibilityState={{ disabled: busy || (!text.trim() && !files.length) }}
+          disabled={busy || (!text.trim() && !files.length)}
           onPress={() => send()}
           style={{
             minHeight: 48,
             paddingHorizontal: 16,
             borderRadius: 10,
             justifyContent: "center",
-            backgroundColor: busy || !text.trim() ? ui.line : ui.ink,
+            backgroundColor: busy || (!text.trim() && !files.length) ? ui.line : ui.ink,
           }}
         >
           <Text style={{ color: "#FFFFFF", fontSize: 16, fontWeight: "600" }}>보내기</Text>
@@ -325,9 +414,9 @@ export function PlanChat({
   return (
     <ChatBox
       storageKey={`plan:${trip.id}:${draft.id}`}
-      ask={async (message, history, signal) => {
+      ask={async (message, history, signal, files) => {
         const before = latest.current;
-        const r = await askPlanChat(trip, before.draft, before.selected, message, history, signal);
+        const r = await askPlanChat(trip, before.draft, before.selected, message, history, signal, fetch, files);
         const saved = r.changes.length ? onChange(r.draft, r.selected) : true;
         if (saved && r.changes.length) stack.current = [...stack.current.slice(-9), before];
         return { reply: r.reply, changes: r.changes, saved };

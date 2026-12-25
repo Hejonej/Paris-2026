@@ -1766,12 +1766,12 @@ export default function Itinerary() {
               "오후 일정 하나 빼고 좀 쉬고 싶어",
               "내일 저녁에 재즈바 하나 넣어줘",
             ]}
-            ask={async (message, history, signal) => {
+            ask={async (message, history, signal, files) => {
               const latest = trip;
               const snapshot = editSnapshot(latest);
               // Opening hours of the saved places ahead, so "a coffee place" is one that is open that day.
               const withOpen = await withChatHours(latest, day?.date, signal);
-              const r = await askItineraryChat(withOpen, message, history, day?.date, signal);
+              const r = await askItineraryChat(withOpen, message, history, day?.date, signal, fetch, files);
               const saved = r.changes.length
                 ? applyChatDays(trip.id, r.days, snapshot, removedStops(latest.days, r.days)).ok
                 : true;

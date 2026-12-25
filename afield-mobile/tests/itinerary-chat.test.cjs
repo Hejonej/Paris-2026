@@ -480,3 +480,56 @@ test("'A 뒤에 B': a place already on another day goes in, the reference stop n
   assert.ok(!bad.offer && !bad.reply.includes("다시 배치할까요"));
   assert.ok(!bad.changes.some((c) => c.startsWith("Gimlet")));
 });
+
+test("photos and files go to the AI with the message; without the photo-reading route the chat says so instead of answering blind", async () => {
+  const t = trip();
+  const bodies = [];
+  const files = [{ kind: "image", name: "booking.jpg", data: "data:image/jpeg;base64,AAAA" }, { kind: "pdf", name: "ticket.pdf", data: "data:application/pdf;base64,BBBB" }];
+  const ok = async (url, init) => {
+    bodies.push({ url, body: JSON.parse(init.body) });
+    return { ok: true, json: async () => ({ suggestions: [{ action: `ADDNEW|${t.days[1].date}|19:00|90|Chin Chin|125 Flinders Ln, Melbourne` }, { action: "REPLY|예약 캡처대로 2일 저녁 7시에 Chin Chin을 넣었어요." }] }) };
+  };
+  const r = await chat.askItineraryChat(t, "이거 넣어줘", [], t.days[0].date, undefined, ok, files);
+  assert.equal(bodies.length, 1);
+  assert.ok(bodies[0].url.endsWith("/chat"));
+  assert.equal(bodies[0].body.attachments.length, 2);
+  assert.equal(bodies[0].body.attachments[1].type, "pdf");
+  assert.ok(bodies[0].body.request.includes("ATTACHED") && bodies[0].body.request.includes("사진 1장, ticket.pdf"));
+  assert.ok(r.days[1].items.some((e) => e.name === "Chin Chin" && e.time === "19:00"));
+  // The strict route is down: no fallback to the route that cannot see photos.
+  const urls = [];
+  const down = async (url) => {
+    urls.push(url);
+    return { ok: false, status: 502, json: async () => ({}), text: async () => "" };
+  };
+  await assert.rejects(chat.askItineraryChat(t, "이거 넣어줘", [], t.days[0].date, undefined, down, files), /사진이나 파일/);
+  assert.equal(urls.length, 1);
+  // Later turns tell the AI a file came with that message.
+  const body = chat.buildItineraryChatRequest(t, "그거 7시 반으로", [{ role: "user", text: "", files: [{ kind: "image", name: "a" }] }]);
+  assert.ok(body.request.includes("[첨부: 사진 1장]"));
+});
+
+test("the Worker passes photos and PDFs to the model and drops anything else", async () => {
+  const { default: worker } = await import(require("node:url").pathToFileURL(path.resolve("worker-proposals/afield-claude-ai.js")).href);
+  const realFetch = globalThis.fetch;
+  let sent;
+  globalThis.fetch = async (_u, init) => {
+    sent = JSON.parse(init.body);
+    return new Response(JSON.stringify({ output: [{ type: "message", content: [{ type: "output_text", text: '{"suggestions":[{"type":"WARNING","action":"REPLY|ok","reason":""}]}' }] }] }), { status: 200 });
+  };
+  try {
+    const r = await worker.fetch(new Request("https://w.example/chat", { method: "POST", body: JSON.stringify({ request: "CHAT MODE test request", attachments: [
+      { type: "image", name: "a.jpg", data: "data:image/jpeg;base64,AAAA" },
+      { type: "pdf", name: "t", data: "data:application/pdf;base64,BBBB" },
+      { type: "text", name: "n.txt", text: "dinner 7pm" },
+      { type: "image", name: "bad", data: "javascript:alert(1)" },
+    ] }) }), { OPENAI_API_KEY: "k" });
+    assert.equal(r.status, 200);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const content = sent.input[0].content;
+  assert.deepEqual(content.map((c) => c.type).join(), "input_text,input_image,input_file,input_text");
+  assert.equal(content[2].filename, "t.pdf");
+  assert.ok(content[3].text.includes("dinner 7pm"));
+});
