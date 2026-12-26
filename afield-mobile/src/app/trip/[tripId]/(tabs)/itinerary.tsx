@@ -3,7 +3,7 @@ import { TripShareSheet } from "../../../../tripShareUI";
 import { dayVisits, visitEligible } from "../../../../visits";
 import { Sheet } from "../../../../sheet";
 import { LiveRow, StaticRow, useLiveReorder } from "../../../../liveReorder";
-import { MEALS, type Meal, type Token, dayMeals, dayTokens, dropToken, slotId, stretchLabels, tokenId, withMeals } from "../../../../mealSlots";
+import { MEALS, type Meal, type Token, dayMeals, dayTokens, dropToken, mealMinutes, slotId, stretchLabels, tokenId, withMeals } from "../../../../mealSlots";
 import { moveItem, nearestOrder, pathKm, pinnedTime, reorderedDays } from "../../../../dayReorder";
 import { locatePlaces } from "../../../../liveRoutes";
 import { QuickAdd } from "../../../../quickAddUI";
@@ -669,40 +669,55 @@ export default function Itinerary() {
     });
   }
   const returnRow = renderReturn();
-  const firstToken = tokens.length ? tokenId(tokens[0]) : "";
-  const lastToken = tokens.length ? tokenId(tokens[tokens.length - 1]) : "";
-  // The line runs from the first marker of the day to the last one.
   const missed = trip && day ? skippedSpots(trip, day, visibleItems) : new Map<string, SkippedStop[]>();
   const missedCount = trip && day ? skippedStops(trip, day.date).length : 0;
-  const missedFirst = !!visibleItems[0] && missed.has(visibleItems[0].id);
-  const railTop = (id: string) => id !== firstToken || !!departure || missedFirst;
-  const railBottom = (id: string) => id !== lastToken || !!returnRow || missed.has("");
-  // Not part of the list that can be dragged: hidden while a stop is moved, like the rows' details.
-  const renderMissed = (key: string) => {
-    const list = missed.get(key);
-    if (!list || !trip || !day) return null;
-    return (
-      <View style={live.active ? styles.gone : undefined}>
-        {list.map((x, i) => {
-          const detailId = placeIdOfEntry(trip, day.date, x.entry);
-          const top = i > 0 || !!departure || (key ? key !== visibleItems[0]?.id : !!visibleItems.length);
-          return (
-            <MissedRow
-              key={x.entry.id}
-              stop={x}
-              when={x.entry.meal || whenLabel(trip, day.date, x.entry)}
-              rail={<Rail top={top} bottom={!!key || i < list.length - 1 || !!returnRow} />}
-              onOpen={detailId ? () => router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: detailId } }) : undefined}
-              onMenu={() => {
-                editHaptic();
-                setMissedFor(x);
-              }}
-            />
-          );
-        })}
-      </View>
-    );
-  };
+  type GapRow = { id: string; slot: Extract<Token, { type: "slot" }> } | { id: string; missed: SkippedStop };
+  /** What is shown above a stop ("" = after the last one): empty meals and 못 간 곳, by time of day. */
+  function gapRows(key: string): GapRow[] {
+    const end = key ? tokens.findIndex((t) => tokenId(t) === key) : tokens.length;
+    const slots: Extract<Token, { type: "slot" }>[] = [];
+    for (let k = end - 1; k >= 0; k--) {
+      const t = tokens[k];
+      if (t.type !== "slot") break;
+      slots.unshift(t);
+    }
+    const rows: GapRow[] = [];
+    for (const x of missed.get(key) || []) {
+      const [h, m] = x.entry.time.split(":").map(Number);
+      while (slots.length && mealMinutes(slots[0].meal) <= h * 60 + m) {
+        const slot = slots.shift()!;
+        rows.push({ id: tokenId(slot), slot });
+      }
+      rows.push({ id: `missed:${x.entry.id}`, missed: x });
+    }
+    return [...rows, ...slots.map((slot) => ({ id: tokenId(slot), slot }))];
+  }
+  // The line runs from the first marker of the day to the last one.
+  const firstRow = gapRows(visibleItems[0]?.id || "")[0]?.id || visibleItems[0]?.id;
+  const lastRow = gapRows("").at(-1)?.id || visibleItems.at(-1)?.id;
+  const railTop = (id: string) => id !== firstRow || !!departure;
+  const railBottom = (id: string) => id !== lastRow || !!returnRow;
+  const renderGap = (key: string) =>
+    gapRows(key).map((row) => {
+      if ("slot" in row) return renderSlot(row.slot);
+      const x = row.missed;
+      const detailId = trip && placeIdOfEntry(trip, x.date, x.entry);
+      return (
+        // Not part of the list that can be dragged: hidden while a stop is moved, like the rows' details.
+        <View key={row.id} style={live.active ? styles.gone : undefined}>
+          <MissedRow
+            stop={x}
+            when={x.entry.meal || whenLabel(trip!, x.date, x.entry)}
+            rail={<Rail top={railTop(row.id)} bottom={railBottom(row.id)} />}
+            onOpen={detailId ? () => router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: detailId } }) : undefined}
+            onMenu={() => {
+              editHaptic();
+              setMissedFor(x);
+            }}
+          />
+        </View>
+      );
+    });
   const cities = trip && day ? citiesOn(trip, day.date) : [];
   const jumpCities = (trip?.segments?.length || 0) > 1;
   /** The bookmark on a row: a stop to keep whatever else changes. */
@@ -1158,9 +1173,6 @@ export default function Itinerary() {
           {renderDeparture()}
           {day.items.map((item, index) => {
             if (item.id === arrivalEntry?.id) return null;
-            const before: Token[] = [];
-            for (let k = tokens.findIndex((t) => tokenId(t) === item.id) - 1; k >= 0 && tokens[k].type === "slot"; k--)
-              before.unshift(tokens[k]);
             // While any stop is dragged every row is one title line; otherwise folded unless opened.
             // During a drag, parts are hidden with display:none, never unmounted: removing the view a
             // finger is on loses that touch's end, and the drag would never finish (screen stuck).
@@ -1170,8 +1182,7 @@ export default function Itinerary() {
             const row = live.rowProps(item.id);
             return (
               <React.Fragment key={item.id}>
-              {renderMissed(item.id)}
-              {before.map((t) => t.type === "slot" && renderSlot(t))}
+              {renderGap(item.id)}
               {/* `trips` covers the day, its order, meals and visits: any saved change makes a new one. */}
               <Keep
                 deps={[
@@ -1850,12 +1861,7 @@ export default function Itinerary() {
               </React.Fragment>
             );
           })}
-          {(() => {
-            const tail: Token[] = [];
-            for (let k = tokens.length - 1; k >= 0 && tokens[k].type === "slot"; k--) tail.unshift(tokens[k]);
-            return tail.map((t) => t.type === "slot" && renderSlot(t));
-          })()}
-          {renderMissed("")}
+          {renderGap("")}
           {!!live.reserve && <View style={{ height: live.reserve }} />}
           <HoursSource targets={dayHours} />
           {returnRow}
