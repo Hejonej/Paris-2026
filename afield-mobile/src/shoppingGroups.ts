@@ -1,15 +1,10 @@
 import type { ShoppingItem } from "./shopping";
 import type { Trip } from "./data";
+import { nameKey as key, plannedStops, shopChain, shopKey } from "./shopNames";
 
 // 사고 싶은 것 order (decided 12-21): where and when you will be — places on today's plan first,
 // then later days, then saved places not on the plan, then things you can buy anywhere.
 // Plus a light kind filter (먹거리 · 뷰티 · 기념품·기타) guessed from the name, brand and memo.
-const key = (s: string) =>
-  s
-    .normalize("NFKC")
-    .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "");
-
 export type ShopKind = "food" | "beauty" | "other";
 export const SHOP_KINDS: { id: ShopKind; label: string }[] = [
   { id: "food", label: "먹거리" },
@@ -30,27 +25,9 @@ export function shopKind(s: Pick<ShoppingItem, "name" | "brand" | "note">): Shop
   return "other";
 }
 
-export type ShopPlace = { name: string; date?: string; items: ShoppingItem[] };
+/** key: one per shop, however it is written (shopKey). */
+export type ShopPlace = { key: string; name: string; tripId?: string; date?: string; items: ShoppingItem[] };
 export type ShopSection = { id: "today" | "later" | "unplanned" | "anywhere"; title: string; places: ShopPlace[] };
-
-// When each place is on the plan: the first day on or after today, else the last day before.
-function planDates(trips: Pick<Trip, "id" | "days" | "deletedAt">[], today: string) {
-  const out = new Map<string, Map<string, string[]>>();
-  for (const t of trips) {
-    if (t.deletedAt) continue;
-    const m = new Map<string, string[]>();
-    // A stop may be called something else than the saved place it is, which its location names.
-    for (const d of t.days) for (const e of d.items) for (const k of new Set([key(e.name), key(e.location?.label || "")])) {
-      if (k.length < 2) continue;
-      m.set(k, [...(m.get(k) || []), d.date]);
-    }
-    out.set(t.id, m);
-  }
-  return (tripId: string | undefined, k: string) => {
-    const dates = [...(tripId ? [out.get(tripId)] : [...out.values()])].flatMap((m) => m?.get(k) || []).sort();
-    return dates.find((d) => d >= today);
-  };
-}
 
 export function groupShopping(
   toBuy: ShoppingItem[],
@@ -58,23 +35,40 @@ export function groupShopping(
   today: string,
   knownPlaces: string[] = [],
 ): ShopSection[] {
-  const when = planDates(trips, today);
+  const stops = plannedStops(trips, today);
   const known = new Set(knownPlaces.map(key));
+  // The stop ahead that was named; else, for a chain, its first branch ahead.
+  const stopFor = (tripId: string | undefined, name: string) => {
+    const mine = stops.filter((s) => !tripId || s.tripId === tripId);
+    const k = key(name);
+    const chain = shopChain(name);
+    return (k.length >= 2 && mine.find((s) => s.exact.includes(k))) || (chain && mine.find((s) => s.key === `#${chain.id}`)) || undefined;
+  };
   const byPlace = new Map<string, ShopPlace>();
   const anywhere: ShoppingItem[] = [];
   for (const s of toBuy) {
     const name = (s.place || s.where || "").trim();
     const k = key(name);
+    const chain = shopChain(name);
+    const stop = stopFor(s.tripId, name);
     // A typed "where" that is a city or "어디서든" is not a place to visit.
-    const isPlace = k.length >= 2 && (!!s.place || known.has(k) || !!when(s.tripId, k));
-    if (!isPlace) {
+    if (k.length < 2 || !(s.place || known.has(k) || stop || chain)) {
       anywhere.push(s);
       continue;
     }
-    const id = `${s.tripId || ""}|${k}`;
-    const p = byPlace.get(id) || { name, date: when(s.tripId, k), items: [] };
+    const tripId = s.tripId || stop?.tripId;
+    const id = `${tripId || ""}|${stop && chain ? key(stop.name) : shopKey(name)}`;
+    const p = byPlace.get(id) || { key: shopKey(name), name: chain ? stop?.name || chain.label : name, tripId, date: stop?.date, items: [] };
     p.items.push(s);
     byPlace.set(id, p);
+  }
+  // A shop not on the plan: what was written without a trip joins the list a trip already has for it.
+  for (const [id, p] of byPlace) {
+    if (p.tripId) continue;
+    const home = [...byPlace.values()].find((x) => x.tripId && x.key === p.key);
+    if (!home) continue;
+    home.items.push(...p.items);
+    byPlace.delete(id);
   }
   const places = [...byPlace.values()];
   const today_ = places.filter((p) => p.date === today);
@@ -84,6 +78,6 @@ export function groupShopping(
   if (today_.length) sections.push({ id: "today", title: "오늘 들르는 곳", places: today_ });
   if (later.length) sections.push({ id: "later", title: "다른 날 들르는 곳", places: later });
   if (unplanned.length) sections.push({ id: "unplanned", title: "일정에 없는 곳", places: unplanned });
-  if (anywhere.length) sections.push({ id: "anywhere", title: "어디서든", places: [{ name: "", items: anywhere }] });
+  if (anywhere.length) sections.push({ id: "anywhere", title: "어디서든", places: [{ key: "", name: "", items: anywhere }] });
   return sections;
 }
