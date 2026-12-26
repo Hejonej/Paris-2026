@@ -8,6 +8,7 @@ import { legKey, entryLocation } from "./routing";
 import { tripPlaces } from "./data";
 import type { Trip, Entry, ActivityTag } from "./data";
 import { inferActivity, visitWindow } from "./activities";
+import { withoutDoubleFlights } from "./flightStep";
 import { validDate } from "./tripEditing";
 export type Stay = {
   arrivalPreference?: "auto" | "later";
@@ -489,6 +490,7 @@ export function dayBase(
       issues,
       hardIssues: [] as string[],
       origin: undefined as { name: string; query: string } | undefined,
+      startsFrom: undefined as { name: string; query: string } | undefined,
       destination: undefined as { name: string; query: string } | undefined,
     };
   let start = minutes(c.start),
@@ -836,10 +838,27 @@ export function dayBase(
       true,
     );
   });
-  const origin = c.stays.find((s) => s.checkIn < date && s.checkOut >= date);
-  const destination = c.stays.find(
-    (s) => s.checkIn <= date && s.checkOut > date,
-  );
+  const named = (x?: { name: string; query: string }) => (x ? { name: x.name, query: x.query } : undefined);
+  const origin = named(c.stays.find((s) => s.checkIn < date && s.checkOut >= date));
+  const tonight = named(c.stays.find((s) => s.checkIn <= date && s.checkOut > date));
+  const landing = flights.filter((f) => f.kind === "arrival" && f.date === date).sort((a, b) => a.time.localeCompare(b.time))[0];
+  const leaving = flights
+    .filter(
+      (f) =>
+        f.kind === "departure" &&
+        stamp(f.date, f.time) - f.buffer < epoch(date) + 1440 &&
+        stamp(f.date, f.time) + 30 > epoch(date),
+    )
+    .sort((a, b) => stamp(a.date, a.time) - stamp(b.date, b.time));
+  // Flying on to the next city and landing the same day: the day goes on there and ends at tonight's hotel.
+  const last = leaving[leaving.length - 1];
+  // A flight entered as the trip's departure counts too when a hotel is booked from that night.
+  const landsToday =
+    !!last &&
+    last.date === date &&
+    (last.arriveDate || last.date) === date &&
+    (!!last.isTransfer || c.stays.some((s) => s.checkIn === date && s.checkOut > date));
+  const airport = landing && { name: "도착 공항", query: landing.query };
   return {
     date,
     arrivalContext,
@@ -849,40 +868,11 @@ export function dayBase(
     anchors,
     issues,
     hardIssues,
-    origin: flights
-      .filter((f) => !f.pending)
-      .some((f) => f.kind === "arrival" && f.date === date)
-      ? {
-          name: "도착 공항",
-          query: flights
-            .filter((f) => !f.pending)
-            .find((f) => f.kind === "arrival" && f.date === date)!.query,
-        }
-      : origin
-        ? { name: origin.name, query: origin.query }
-        : undefined,
-    destination: flights
-      .filter((f) => !f.pending)
-      .some(
-        (f) =>
-          f.kind === "departure" &&
-          stamp(f.date, f.time) - f.buffer < epoch(date) + 1440 &&
-          stamp(f.date, f.time) + 30 > epoch(date),
-      )
-      ? {
-          name: "출발 공항",
-          query: flights
-            .filter((f) => !f.pending)
-            .find(
-              (f) =>
-                f.kind === "departure" &&
-                stamp(f.date, f.time) - f.buffer < epoch(date) + 1440 &&
-                stamp(f.date, f.time) + 30 > epoch(date),
-            )!.query,
-        }
-      : destination
-        ? { name: destination.name, query: destination.query }
-        : undefined,
+    // Where the time to plan begins: the airport on a day with a landing.
+    origin: airport || origin,
+    // Where the traveler wakes up, when they fly out before that landing.
+    startsFrom: landing && leaving.some((f) => f.date === date && f.isTransfer && f.id.replace(/-dep$/, "") === landing.id.replace(/-arr$/, "")) ? origin : airport || origin,
+    destination: last && !landsToday ? { name: "출발 공항", query: last.query } : tonight,
   };
 }
 export function validateRows(
@@ -1230,11 +1220,11 @@ export function applyDraft(
         modes[key] = choose(entryLocation(a)!.query, entryLocation(b)!.query);
     }
     const base = checked.bases.find((b) => b.date === day.date);
-    if (physical.length && base?.origin) {
+    if (physical.length && base?.startsFrom) {
       const key = legKey("origin", physical[0].id);
       if (modes[key] === undefined)
         modes[key] = choose(
-          base.origin.query,
+          base.startsFrom.query,
           entryLocation(physical[0])!.query,
         );
     }
@@ -1250,7 +1240,7 @@ export function applyDraft(
     };
   });
   return {
-    trips: trips.map((t) => (t.id === id ? next : t)),
+    trips: trips.map((t) => (t.id === id ? withoutDoubleFlights(next) : t)),
     ok: true,
     message: `${rows.length}곳과 식사·고정 일정을 추가했어요.`,
   };

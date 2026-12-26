@@ -7,6 +7,7 @@ import { minutes, localToday } from "./planner";
 import { tripPlaces } from "./data";
 import { activityLabels, activityTags, entryActivity, inferActivity } from "./activities";
 import { dayMeals, isMeal, withMeals, type Meal } from "./mealSlots";
+import { sameFlightStep } from "./flightStep";
 import { lockReason } from "./manualEditing";
 import { typedLine } from "./routing";
 import { reservedMinutes } from "./visitTiming";
@@ -575,7 +576,7 @@ export function applyItineraryChat(
       const day = days.find((d) => d.date === leg.date);
       const code = leg.key.split("-")[0];
       const twin = day?.items.find(
-        (e) => e.time === leg.time && (/항공|flight/i.test(e.name) || (code.length > 2 && squash(e.name).includes(squash(code)))),
+        (e) => sameFlightStep(e, { id: `chat-flight-${leg.key}-`, name: "", time: "" }, trip) || e.time === leg.time && (/항공|flight/i.test(e.name) || (code.length > 2 && squash(e.name).includes(squash(code)))),
       );
       if (!day || twin) {
         if (twin) notes.push(`${label(leg.date, leg.time)} ${twin.name}은 이미 일정에 있어요.`);

@@ -196,7 +196,7 @@ function bestOtherDay(trip: Trip, date: string, entry: Entry, where: Where) {
 function legsAround(trip: Trip, date: string, items: Entry[], from: number, to: number, where: Where): Leg[] {
   const day = trip.days.find((d) => d.date === date)!;
   const base = trip.planning ? dayBase(trip, trip.planning, date) : undefined;
-  const at = (i: number) => (i < 0 ? base?.origin?.query : i >= items.length ? base?.destination?.query : entryLocation(items[i])?.query);
+  const at = (i: number) => (i < 0 ? base?.startsFrom?.query : i >= items.length ? base?.destination?.query : entryLocation(items[i])?.query);
   const id = (i: number) => (i < 0 ? "origin" : i >= items.length ? "destination" : items[i].id);
   const legs: Leg[] = [];
   for (let i = from; i < to; i++) {

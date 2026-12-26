@@ -999,6 +999,20 @@ test("a transfer flight blocks preparation and landing but not the days after it
     JSON.parse(JSON.stringify(day.anchors.filter((r) => r.kind === "flight").map((r) => r.name))),
     ["출발 준비 · 09:20 항공편", "도착 · 12:50 항공편"],
   );
+  // The day starts at last night's hotel and ends at tonight's, not back at the airport it left.
+  const stay = (name, a, b) => ({ id: name, name, query: name + " address", checkIn: t.days[a].date, checkOut: t.days[b].date, inTime: "15:00", outTime: "11:00" });
+  const moving = { ...t.planning, stays: [stay("Paris hotel", 0, 2), stay("Nice hotel", 2, 4)] };
+  const moveDay = planner.dayBase(t, moving, mid);
+  assert.equal(moveDay.startsFrom.name, "Paris hotel");
+  assert.equal(moveDay.origin.name, "도착 공항");
+  assert.equal(moveDay.destination.name, "Nice hotel");
+  assert.equal(planner.dayBase(t, t.planning, mid).destination, undefined);
+  const flyHome = { ...moving, flights: [{ ...moving.flights[0], kind: "departure" }] };
+  assert.equal(planner.dayBase(t, flyHome, mid).destination.name, "Nice hotel");
+  flyHome.stays = flyHome.stays.slice(0, 1);
+  assert.equal(planner.dayBase(t, flyHome, mid).destination.name, "출발 공항");
+  const overnight = { ...moving, flights: [{ ...moving.flights[0], arriveDate: t.days[3].date }] };
+  assert.equal(planner.dayBase(t, overnight, mid).destination.name, "출발 공항");
   // Days after a transfer stay open (only a real departure ends the trip), and before it too.
   assert.equal(planner.dayBase(t, t.planning, t.end).end, 20 * 60);
   assert.equal(planner.dayBase(t, t.planning, t.start).start, 9 * 60);

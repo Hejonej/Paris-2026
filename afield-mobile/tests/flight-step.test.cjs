@@ -15,7 +15,7 @@ function load(path) {
   });
   return module.exports;
 }
-const { flightStep, sameFlight } = load("src/flightStep.ts");
+const { flightStep, sameFlight, withoutDoubleFlights } = load("src/flightStep.ts");
 const flight = (id, kind, number, fromAirport, toAirport) => ({
   id, kind, number, fromAirport, toAirport, date: "2027-02-01", time: "10:35", buffer: 120,
   query: kind === "arrival" ? toAirport : fromAirport,
@@ -62,4 +62,38 @@ test("only the leg between the two airports of one flight is the flight itself",
   assert.equal(sameFlight(anchor("f1-arr"), anchor("f10-dep"), trip), false);
   assert.equal(sameFlight(anchor("f1-dep"), anchor("f10-arr"), trip), false);
   assert.equal(sameFlight(anchor("f1-arr"), { id: "e", name: "호텔", time: "15:00" }, trip), false);
+});
+
+test("a planned departure shows the takeoff, with the time to be at the airport beside it", () => {
+  const dep = flightStep({ ...anchor("f1-dep"), time: "08:35" }, trip);
+  assert.equal(dep.time, "10:35");
+  assert.equal(dep.hint, "08:35까지 공항 도착");
+  assert.equal(flightStep({ id: "chat-flight-JQ660-dep-abc", name: "x", time: "10:35" }, trip).hint, "");
+  assert.equal(flightStep({ ...anchor("f1-arr"), time: "12:25" }, trip).time, "12:25");
+});
+test("a flight after midnight shows the evening before as going to the airport", () => {
+  const late = { planning: { flights: [{ ...flight("n", "departure", "KE1", "푸둥 공항 · PVG", ""), time: "01:00" }] } };
+  const eve = flightStep({ id: "e", name: "x", time: "23:00", anchorKey: "flight-n-2027-01-31" }, late);
+  assert.equal(eve.label, "공항 가기 · KE1");
+  assert.equal(eve.time, "23:00");
+  assert.equal(eve.hint, "다음 날 01:00 출발");
+  const day = flightStep({ id: "e", name: "x", time: "00:00", anchorKey: "flight-n-2027-02-01" }, late);
+  assert.equal(day.time, "01:00");
+  assert.equal(day.hint, "");
+});
+test("the same departure from the planner and from the chat becomes one, keeping its visit and photo", () => {
+  const day = {
+    date: "2027-02-01",
+    items: [
+      { ...anchor("f1-dep"), time: "08:35" },
+      { id: "chat-flight-JQ660-dep-abc", name: "x", time: "10:35", visitedOn: "2027-02-01" },
+      { id: "chat-flight-JQ660-arr-abc", name: "x", time: "12:25" },
+      { id: "cafe", name: "카페", time: "14:00" },
+    ],
+  };
+  const t = withoutDoubleFlights({ ...trip, days: [day], journal: [{ id: "j", entryId: "chat-flight-JQ660-dep-abc" }] });
+  assert.equal(t.days[0].items.map((e) => e.id).join(), "f1-dep,chat-flight-JQ660-arr-abc,cafe");
+  assert.equal(t.days[0].items[0].visitedOn, "2027-02-01");
+  assert.equal(t.journal[0].entryId, "f1-dep");
+  assert.equal(withoutDoubleFlights(t), t);
 });

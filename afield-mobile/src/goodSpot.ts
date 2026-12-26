@@ -58,7 +58,7 @@ export function spotQueries(trip: Trip, query: string, dates: string[]): string[
   const all = dates.flatMap((date) => {
     const base = trip.planning ? dayBase(trip, trip.planning, date) : undefined;
     const items = trip.days.find((d) => d.date === date)?.items || [];
-    return [...items.map((e) => entryLocation(e)?.query), base?.origin?.query, base?.destination?.query];
+    return [...items.map((e) => entryLocation(e)?.query), base?.startsFrom?.query, base?.destination?.query];
   });
   return [...new Set([query, ...all].map((q) => q?.trim()).filter((q): q is string => !!q))];
 }
@@ -99,7 +99,7 @@ export function goodSpots(trip: Trip, ask: SpotAsk): GoodSpot[] {
         const at = items.findIndex((e) => e.id === entry.id);
         const t = minutes(items[at].time);
         const [before, after] = [items[at - 1], items[at + 1]];
-        const leaving = (e?: Entry) => !!e && !!flightStep(e, trip)?.label.startsWith("공항 출발");
+        const leaving = (e?: Entry) => !!e && !!flightStep(e, trip)?.leaving;
         const landing = (e?: Entry) => !!e && !!flightStep(e, trip) && !leaving(e);
         // In the air, before landing, or with a plane to catch.
         if (leaving(before) || landing(after) || (leaving(after) && minutes(after.time) - t < BEFORE_FLIGHT)) continue;
@@ -114,7 +114,7 @@ export function goodSpots(trip: Trip, ask: SpotAsk): GoodSpot[] {
           const p = lodging && where(lodging.query.trim());
           return p ? { p, name: "숙소" } : undefined;
         };
-        const a = near(items.slice(0, at).reverse(), base?.origin);
+        const a = near(items.slice(0, at).reverse(), base?.startsFrom);
         const b = near(items.slice(at + 1), base?.destination);
         let detour = NaN;
         if (here && (a || b)) detour = a && b ? km(a.p, here) + km(here, b.p) - km(a.p, b.p) : km((a || b)!.p, here);

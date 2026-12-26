@@ -43,7 +43,7 @@ export function dayMapStops(trip: Trip, day: Day): MapStop[] {
       key: item.id,
       entryId: item.id,
       name: flight ? flight.airport : placeText(item.name),
-      when: shownWhen(trip, day.date, item),
+      when: flight?.time || shownWhen(trip, day.date, item),
       query: at.location?.query.trim() || "",
       kind,
       number: kind === "place" ? numbers.get(item.id) : undefined,
@@ -66,8 +66,8 @@ export function dayMapStops(trip: Trip, day: Day): MapStop[] {
   const lodging = (key: string, p: { name: string; query: string }, when: string): MapStop => ({
     key, name: placeText(p.name), when, query: p.query.trim(), kind: "stay", visited: false,
   });
-  if (located.length && base?.origin?.query && !arrival.flight && !same(base.origin.query, located[0].query))
-    stops.unshift(lodging("origin", base.origin, "출발"));
+  if (located.length && base?.startsFrom?.query && !arrival.flight && !same(base.startsFrom.query, located[0].query))
+    stops.unshift(lodging("origin", base.startsFrom, "출발"));
   if (located.length && base?.destination?.query && !same(base.destination.query, located[located.length - 1].query))
     stops.push(lodging("destination", base.destination, "마지막"));
   return stops;

@@ -172,7 +172,7 @@ function usualSpot(trip: Trip, to: string, entry: Entry, when: string, spots: Sp
   }
   // At the end of that part of the day, but not after the plane has left.
   const items = trip.days.find((d) => d.date === to)?.items || [];
-  const left = items.find((e) => flightStep(e, trip)?.label.startsWith("공항 출발"));
+  const left = items.find((e) => flightStep(e, trip)?.leaving);
   const gone = left ? spots.findIndex((s) => s.after === left.id) : -1;
   return gone > 0 ? spots[gone - 1] : spots[spots.length - 1];
 }
@@ -201,7 +201,7 @@ export function stopBefore(trip: Trip, date: string, entryId: string): string {
 /** A new stop goes where the day has got to: after its last stop, or now when it is today. */
 export function defaultWhen(trip: Trip, date: string, now = new Date(), today = localToday()): string {
   const items = trip.days.find((d) => d.date === date)?.items || [];
-  const last = [...items].reverse().find((e) => !flightStep(e, trip)?.label.startsWith("공항 출발"));
+  const last = [...items].reverse().find((e) => !flightStep(e, trip)?.leaving);
   const at = last ? wordsOf(trip.days.find((d) => d.date === date)!, mealsOf(trip, trip.days.find((d) => d.date === date)!)).get(last.id)! : "오전";
   const planned = isMeal(at) ? AFTER[at] : at;
   if (date !== today) return planned;

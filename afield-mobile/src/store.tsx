@@ -5,6 +5,7 @@ import {
   type ReplanProposal,
 } from "./replanning";
 import { repairTripList } from "./tripRepair";
+import { withoutDoubleFlights } from "./flightStep";
 import { withoutPlaceholders } from "./mealSlots";
 import { placeCity } from "./tripCity";
 import { setVisit } from "./visits";
@@ -388,7 +389,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           if (!validTripList(parsed))
             throw Error("invalid");
           // Old empty 점심·저녁·휴식 rows (no place) are replaced by meal slots.
-          const clean = parsed.map((t) => withoutPlaceholders(t));
+          const clean = parsed.map((t) => withoutDoubleFlights(withoutPlaceholders(t)));
           current.current = clean;
           setList(clean);
         }

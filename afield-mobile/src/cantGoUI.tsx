@@ -83,7 +83,7 @@ function Choices({
     const base = trip.planning ? dayBase(trip, trip.planning, date) : undefined;
     const queries = [
       ...trip.days.filter((d) => d.date >= date).flatMap((d) => d.items.map((e) => entryLocation(e)?.query)),
-      base?.origin?.query,
+      base?.startsFrom?.query,
       base?.destination?.query,
       ...standIns(trip, date, lost).map((p) => p.query),
     ].filter((q): q is string => !!q);

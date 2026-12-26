@@ -544,10 +544,10 @@ export default function Itinerary() {
   // it opens by itself; a tap opens or folds it on any day.
   const departure =
     !arrivalFlight &&
-    base?.origin &&
+    base?.startsFrom &&
     firstStop &&
-    !sameSpot(base.origin, firstStop)
-      ? { origin: base.origin, stop: firstStop, entry: locatedStops[0].entry }
+    !sameSpot(base.startsFrom, firstStop)
+      ? { origin: base.startsFrom, stop: firstStop, entry: locatedStops[0].entry }
       : undefined;
   const travelDay =
     !!trip && !!day && (day.items.some((e) => !!flightStep(e, trip)) || citiesOn(trip, day.date).length > 1);
@@ -1315,10 +1315,11 @@ export default function Itinerary() {
                   {flight ? (
                     <View style={styles.content}>
                       <Text style={[styles.eventLabel, hide]}>
-                        <Text style={[styles.eventTime, done && styles.doneText]}>{item.time}</Text>
+                        <Text style={[styles.eventTime, done && styles.doneText]}>{flight.time}</Text>
                         {`  ${flight.label}`}
                       </Text>
                       <Text style={[styles.title, done && styles.doneText, compact && { lineHeight: 44 }]}>{flight.airport}</Text>
+                      {!!flight.hint && <Text style={[styles.eventLabel, hide]}>{flight.hint}</Text>}
                       {unfolded && <Text style={[styles.eventLabel, hide]}>{flight.sub}</Text>}
                     </View>
                   ) : (

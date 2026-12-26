@@ -138,6 +138,7 @@ export async function planningRoutes(
   )) {
     const b = dayBase(trip, c, d.date);
     if (b.origin?.query) addresses.add(b.origin.query);
+    if (b.startsFrom?.query) addresses.add(b.startsFrom.query);
     if (b.destination?.query) addresses.add(b.destination.query);
     for (const e of d.items) {
       const l = entryLocation(e);
