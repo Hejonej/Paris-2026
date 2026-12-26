@@ -78,6 +78,19 @@ export function mergePlaces(trips: Trip[], tripId: string, keepId: string, dropI
           : e,
       ),
     })),
+    ...(Array.isArray(trip.skipped)
+      ? {
+          // Not through skipped.ts: it reads this module's importers, and that would be a loop.
+          skipped: trip.skipped.filter((x) => x?.entry).map((x) => ({
+            ...x,
+            entry: {
+              ...x.entry,
+              ...(x.entry.placeId ? { placeId: swap(x.entry.placeId) } : {}),
+              ...(x.entry.location ? { location: { ...x.entry.location, placeId: swap(x.entry.location.placeId) } } : {}),
+            },
+          })),
+        }
+      : {}),
     ...(trip.planning
       ? { planning: { ...trip.planning, selectedIds: ids(trip.planning.selectedIds), mustIds: ids(trip.planning.mustIds) } }
       : {}),

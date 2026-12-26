@@ -29,11 +29,14 @@ export function QuickAdd({
   trip,
   day,
   onSave,
+  onMissed,
 }: {
   trip: Trip;
   day: Day;
   /** `confirm`: the saved place had no address yet and this is the one the traveler picked for it. */
   onSave: (days: Day[], confirm?: { placeId: string; match: GoogleMatch }) => string;
+  /** Today and past days: write the place down as 못 간 곳 instead. `placed` is the day with it in its spot. */
+  onMissed?: (placed: Day, entryId: string) => string;
 }) {
   const cities = searchCities(trip, day.date);
   const [query, setQuery] = useState("");
@@ -109,7 +112,7 @@ export function QuickAdd({
     setPicked({ name: match.name, address: match.address, google: match, saved: linking });
     setError("");
   }
-  function save() {
+  function save(missed = false) {
     const place = picked?.saved?.place;
     const r = addQuickEntry(trip, day.date, {
       name: picked?.name || q,
@@ -122,6 +125,7 @@ export function QuickAdd({
     const added = r.days.find((d) => d.date === day.date)!.items.find((e) => !day.items.some((x) => x.id === e.id))!;
     const days = insertStop(trip, day.date, added, when);
     if (!days) return setError("이 자리에는 넣지 못했어요. 다른 때를 골라 주세요.");
+    if (missed) return setError(onMissed?.(days.find((d) => d.date === day.date)!, added.id) || "");
     const message = onSave(days, place && picked?.google ? { placeId: place.id, match: picked.google } : undefined);
     if (message) setError(message);
   }
@@ -314,8 +318,9 @@ export function QuickAdd({
       <Action
         title={!name ? "추가" : picked ? `${name} 추가` : `‘${name}’ 이름만 추가`}
         disabled={!name}
-        onPress={save}
+        onPress={() => save()}
       />
+      {!!onMissed && !!name && <Action title="못 간 곳으로 남기기" tone="secondary" onPress={() => save(true)} />}
     </View>
   );
 }

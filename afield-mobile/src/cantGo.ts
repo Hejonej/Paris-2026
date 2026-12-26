@@ -213,19 +213,6 @@ function modeFor(trip: Trip, distance: number): Leg["mode"] {
   return walk ? "walking" : modes.find((m) => m !== "walking") || "walking";
 }
 
-/**
- * "건너뛰기" on the home screen: takes one stop off today and leaves every other time as it is, since the
- * skipped time has usually passed already. Undefined for a booking, which goes through 못 가게 됐어요 instead.
- */
-export function skipStop(trip: Trip, date: string, entryId: string, today = localToday()): { days: Day[]; returned: Entry[] } | undefined {
-  const entry = trip.days.find((d) => d.date === date)?.items.find((e) => e.id === entryId);
-  if (!entry || !canFallThrough(trip, date, entry, today) || pinnedTime(trip, date, entry)) return undefined;
-  return {
-    days: trip.days.map((d) => (d.date === date ? { ...d, items: d.items.filter((e) => e.id !== entryId) } : d)),
-    returned: keepsPlace(trip, entry) ? [entry] : [],
-  };
-}
-
 /** Everything that could be done about one stop, best first. `where` gives coordinates once looked up. */
 export function cantGoOptions(
   trip: Trip,

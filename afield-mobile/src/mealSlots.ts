@@ -61,6 +61,8 @@ export type Token =
   | { type: "item"; entry: Entry; meal?: Meal }
   | { type: "slot"; meal: Meal; skipped: boolean };
 
+/** The usual time of a meal, in minutes: to sort an empty slot against something with a time. */
+export const mealMinutes = (meal: Meal) => WINDOW[meal][2];
 export const slotId = (meal: Meal) => `slot:${meal}`;
 export const tokenId = (t: Token) => (t.type === "item" ? t.entry.id : slotId(t.meal));
 

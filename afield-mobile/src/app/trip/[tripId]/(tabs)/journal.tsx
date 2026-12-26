@@ -39,6 +39,7 @@ export default function Journal() {
   const saving = useRef(false);
   const photoSession = useRef(0);
   const diary = useMemo(() => (trip ? diaryDays(trip) : []), [trip]);
+  const written = diary.filter((day) => day.stops.length).length;
   const photoCount = diary.reduce((n, day) => n + day.photos.length, 0);
   // Photo opened full screen, with the rest of its day.
   const [viewing, setViewing] = useState<JournalEntry | null>(null);
@@ -183,7 +184,7 @@ export default function Journal() {
               {trip.name}
             </Text>
             <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted, marginTop: 2 }}>
-              {diary.length ? `${diary.length}일의 기록${photoCount ? ` · 사진 ${photoCount}장` : ""}` : tripDates(trip)}
+              {written ? `${written}일의 기록${photoCount ? ` · 사진 ${photoCount}장` : ""}` : tripDates(trip)}
             </Text>
           </View>
         </View>
@@ -201,7 +202,7 @@ export default function Journal() {
           />
         </View>
       )}
-      {!diary.length && (
+      {!written && (
         <View style={{ paddingVertical: 32 }}>
           <Text style={s.title}>아직 기록이 없어요</Text>
           <P>다녀온 곳에 사진 한 장, 짧은 기억을 남겨 보세요.</P>
@@ -403,7 +404,7 @@ export default function Journal() {
         </P>
       </Sheet>
     </Page>
-      {!!diary.length && (
+      {!!written && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="방문 기록 남기기"
