@@ -812,13 +812,13 @@ export default function Itinerary() {
           // Full width, so card shadows never show beside the sticky strip.
           marginHorizontal: -20,
           paddingHorizontal: 20,
-          flexDirection: "row",
-          alignItems: "center",
           borderBottomWidth: 1,
           borderColor: ui.hair,
           marginBottom: 20,
         }}
       >
+        {/* On iPhone a sticky header's own style moves to a wrapper around it, so the row needs its own view. */}
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
         <Keep deps={[trip?.days, day?.date, dateWidth]} render={() => (
         <FlatList
           ref={dateStrip}
@@ -865,6 +865,7 @@ export default function Itinerary() {
             <Ionicons name="add" size={22} color={ui.ink} />
           </Pressable>
         )}
+        </View>
       </View>
       {!!error && (
         <Text
