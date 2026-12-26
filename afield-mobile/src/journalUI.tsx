@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dateLabel, type JournalEntry } from "./data";
 import { photoSources, type DiaryDay, type DiaryStop } from "./journalDiary";
+import { placeText } from "./placeText";
 import { ui } from "./theme";
 
 /** A saved record photo; says so when the file can no longer be found instead of leaving a blank. */
@@ -158,6 +159,14 @@ export function DiaryDayBlock({
         {day.stops.map((stop) => (
           <Stop key={stop.key} stop={stop} onPhoto={onPhoto} onEdit={onEdit} />
         ))}
+        {!!day.missed.length && (
+          <View accessible accessibilityLabel={`못 간 곳 ${day.missed.map(placeText).join(", ")}`} style={{ marginBottom: 28 }}>
+            <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: "600", color: ui.muted }}>못 간 곳</Text>
+            {day.missed.map((name, i) => (
+              <Text key={i} style={{ fontSize: 17, lineHeight: 26, color: ui.muted, marginTop: 2 }}>{placeText(name)}</Text>
+            ))}
+          </View>
+        )}
       </View>
     </View>
   );

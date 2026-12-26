@@ -74,7 +74,9 @@ import { JournalPhoto } from "../../../../journalUI";
 import { Keep } from "../../../../keep";
 import { cityName, citiesOn } from "../../../../segments";
 import { CantGo } from "../../../../cantGoUI";
-import { canFallThrough, kindsOf, skipStop } from "../../../../cantGo";
+import { canFallThrough, kindsOf } from "../../../../cantGo";
+import { type SkippedStop, addMissed, undoAddMissed, canSkip, removeSkipped, skipStop, skippedSpots, skippedStops, skippedToWish, unskipStop } from "../../../../skipped";
+import { MissedMenu, MissedRow } from "../../../../skippedUI";
 import { MoveDay } from "../../../../moveDayUI";
 import { shownWhen } from "../../../../moveDay";
 import { useInbox } from "../../../../inboxStore";
@@ -99,6 +101,7 @@ export default function Itinerary() {
     setMode,
     setTag,
     undoManualEdit,
+    changeSkipped,
     canUndoManualEdit,
     setVisit,
     applyChatDays,
@@ -235,11 +238,14 @@ export default function Itinerary() {
   const pageScroll = useRef<ScrollView | null>(null);
   const pageOffset = useRef(0);
   const [toast, setToast] = useState("");
+  /** What 되돌리기 in the toast does; "none" hides it. */
+  const toastUndo = useRef<"edit" | "none" | (() => { ok: boolean; message: string })>("edit");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
-  function showToast(message: string) {
+  function showToast(message: string, undo: typeof toastUndo.current = "edit") {
+    toastUndo.current = undo;
     setToast(message);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(""), 7000);
@@ -265,16 +271,24 @@ export default function Itinerary() {
     return "";
   }
   const skippedAt = useRef(0);
-  /** 건너뛰기 on the next card, the same as on the home screen: off today, not marked done. */
+  /** 건너뛰기 · 못 갔어요: off the plan, kept on this day as 못 간 곳. */
   function skip(entry: Entry) {
     // The next stop's button lands in the same place, so a double tap must not skip that one too.
     if (!trip || !day || Date.now() - skippedAt.current < 700) return;
-    const change = skipStop(trip, day.date, entry.id);
-    // A booking: the sheet says it still has to be cancelled.
-    if (!change) return setCantGoFor(entry.id);
-    const kept = change.returned.length ? " · 가고 싶은 곳에 남겨 뒀어요" : "";
-    if (!saveDays(change.days, `${placeText(entry.name)} 건너뜀${kept}`, change.returned)) skippedAt.current = Date.now();
+    const date = day.date;
+    const booked = pinnedTime(trip, date, entry);
+    if (changeMissed((t) => skipStop(t, date, entry.id), `${placeText(entry.name)}, 못 간 곳으로 남겼어요.${booked ? " 예약 취소는 직접 해 주세요." : ""}`, (t) => unskipStop(t, date, entry.id)))
+      skippedAt.current = Date.now();
   }
+  function changeMissed(change: (t: Trip) => Trip | undefined, message: string, undo?: (t: Trip) => Trip | undefined) {
+    const r = changeSkipped(tripId, change);
+    if (!r.ok) return setError(r.message), false;
+    setError("");
+    editHaptic();
+    showToast(message, undo ? () => changeSkipped(tripId, undo) : "none");
+    return true;
+  }
+  const [missedFor, setMissedFor] = useState<SkippedStop | null>(null);
   const visibleItems = day?.items.filter((e) => e.id !== arrivalEntry?.id) || [];
   // Meal slots (아침 · 점심 · 저녁): a stop dropped under an empty slot becomes that meal.
   const mealKind = (e: Entry) => (trip && flightStep(e, trip) ? ("flight" as const) : entryActivity(e, trip));
@@ -656,8 +670,37 @@ export default function Itinerary() {
   const firstToken = tokens.length ? tokenId(tokens[0]) : "";
   const lastToken = tokens.length ? tokenId(tokens[tokens.length - 1]) : "";
   // The line runs from the first marker of the day to the last one.
-  const railTop = (id: string) => id !== firstToken || !!departure;
-  const railBottom = (id: string) => id !== lastToken || !!returnRow;
+  const missed = trip && day ? skippedSpots(trip, day, visibleItems) : new Map<string, SkippedStop[]>();
+  const missedCount = trip && day ? skippedStops(trip, day.date).length : 0;
+  const missedFirst = !!visibleItems[0] && missed.has(visibleItems[0].id);
+  const railTop = (id: string) => id !== firstToken || !!departure || missedFirst;
+  const railBottom = (id: string) => id !== lastToken || !!returnRow || missed.has("");
+  // Not part of the list that can be dragged: hidden while a stop is moved, like the rows' details.
+  const renderMissed = (key: string) => {
+    const list = missed.get(key);
+    if (!list || !trip || !day) return null;
+    return (
+      <View style={live.active ? styles.gone : undefined}>
+        {list.map((x, i) => {
+          const detailId = placeIdOfEntry(trip, day.date, x.entry);
+          const top = i > 0 || !!departure || (key ? key !== visibleItems[0]?.id : !!visibleItems.length);
+          return (
+            <MissedRow
+              key={x.entry.id}
+              stop={x}
+              when={x.entry.meal || whenLabel(trip, day.date, x.entry)}
+              rail={<Rail top={top} bottom={!!key || i < list.length - 1 || !!returnRow} />}
+              onOpen={detailId ? () => router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: detailId } }) : undefined}
+              onMenu={() => {
+                editHaptic();
+                setMissedFor(x);
+              }}
+            />
+          );
+        })}
+      </View>
+    );
+  };
   const cities = trip && day ? citiesOn(trip, day.date) : [];
   const jumpCities = (trip?.segments?.length || 0) > 1;
   /** The bookmark on a row: a stop to keep whatever else changes. */
@@ -892,6 +935,7 @@ export default function Itinerary() {
                 cities.map((c) => cityName(c.city)).filter(Boolean).join(" → "),
                 `${day.items.length + (arrivalFlight && !arrivalEntry ? 1 : 0)}개 일정`,
                 visits?.places.length ? `방문 ${visits.done.length}/${visits.places.length}` : "",
+                missedCount ? `못 간 곳 ${missedCount}` : "",
               ].filter(Boolean).join(" · ")}
             </Text>
           </View>
@@ -948,7 +992,7 @@ export default function Itinerary() {
                     <Text style={styles.nextButtonText} numberOfLines={1}>길찾기</Text>
                   </Pressable>
                 )}
-                {!!trip && canFallThrough(trip, day.date, nextUp) && (
+                {!!trip && canSkip(trip, day.date, nextUp) && (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${placeText(nextUp.name)} 건너뛰기`}
@@ -1124,6 +1168,7 @@ export default function Itinerary() {
             const row = live.rowProps(item.id);
             return (
               <React.Fragment key={item.id}>
+              {renderMissed(item.id)}
               {before.map((t) => t.type === "slot" && renderSlot(t))}
               {/* `trips` covers the day, its order, meals and visits: any saved change makes a new one. */}
               <Keep
@@ -1808,6 +1853,7 @@ export default function Itinerary() {
             for (let k = tokens.length - 1; k >= 0 && tokens[k].type === "slot"; k--) tail.unshift(tokens[k]);
             return tail.map((t) => t.type === "slot" && renderSlot(t));
           })()}
+          {renderMissed("")}
           {!!live.reserve && <View style={{ height: live.reserve }} />}
           <HoursSource targets={dayHours} />
           {returnRow}
@@ -1826,7 +1872,7 @@ export default function Itinerary() {
               <Ionicons name="chevron-forward" size={18} color={ui.muted} />
             </Pressable>
           )}
-          {!day.items.length && (
+          {!day.items.length && !missedCount && (
             <P>
               아직 정해둔 일정이 없어요. 아래 + 로 장소를 넣거나 AI로 계획해
               보세요.
@@ -1868,6 +1914,20 @@ export default function Itinerary() {
               router.setParams({ manualEdited: "1" });
               return "";
             }}
+            onMissed={
+              day.date <= localToday()
+                ? (placed, id) => {
+                    const entry = placed.items.find((e) => e.id === id);
+                    const r = changeSkipped(trip.id, (t) => addMissed(t, day.date, placed, id));
+                    if (!r.ok) return r.message;
+                    setAddOpen(false);
+                    setError("");
+                    editHaptic();
+                    showToast(`${placeText(entry?.name || "")}, 못 간 곳으로 남겼어요.`, () => changeSkipped(trip.id, (t) => undoAddMissed(t, day.date, id)));
+                    return "";
+                  }
+                : undefined
+            }
           />
         </Sheet>
       )}
@@ -2053,6 +2113,9 @@ export default function Itinerary() {
                     ["location-outline", entryLocation(changeFor) ? "연결된 장소 바꾸기" : "장소 정하기", (e: Entry) => editLocation(e)],
                   ]
                 : []),
+              ...(changeRow && changeFor && day && canSkip(trip, day.date, changeFor)
+                ? [["close-circle-outline", "못 간 곳으로 남기기", (e: Entry) => setTimeout(() => skip(e), 400)]]
+                : []),
               ...(changeRow && changeFor && day && !canFallThrough(trip, day.date, changeFor)
                 ? []
                 : [
@@ -2082,6 +2145,25 @@ export default function Itinerary() {
             </Pressable>
           ))}
         </Sheet>
+      )}
+      {!!trip && (
+        <MissedMenu
+          stop={missedFor}
+          onClose={() => setMissedFor(null)}
+          onBack={(x) => changeMissed((t) => unskipStop(t, x.date, x.entry.id), `${placeText(x.entry.name)}, 일정에 다시 넣었어요.`)}
+          onVisited={(x) => {
+            if (changeMissed((t) => unskipStop(t, x.date, x.entry.id, true), `${placeText(x.entry.name)}, 다녀온 곳으로 바꿨어요.`))
+              void rememberVisit(tripId, x.date, x.entry.id, true);
+          }}
+          onWish={(x) => changeMissed((t) => skippedToWish(t, x.date, x.entry.id), `${placeText(x.entry.name)}, 가고 싶은 곳으로 보냈어요.`)}
+          onRemove={(x) =>
+            changeMissed(
+              (t) => removeSkipped(t, x.date, x.entry.id),
+              `${placeText(x.entry.name)}, 못 간 곳에서 지웠어요.`,
+              (t) => ({ ...t, skipped: [...(t.skipped || []), x] }),
+            )
+          }
+        />
       )}
       {!!trip && (
         <Sheet visible={menuOpen} title={day ? dateLabel(day.date) : "일정"} onClose={() => setMenuOpen(false)}>
@@ -2253,10 +2335,10 @@ export default function Itinerary() {
         <Text style={{ flex: 1, color: "white", fontSize: 16 }} numberOfLines={2}>
           {toast}
         </Text>
-        {toast !== "되돌렸어요." && toast !== "이미 가까운 순이에요." && <Pressable
+        {toast !== "되돌렸어요." && toast !== "이미 가까운 순이에요." && toastUndo.current !== "none" && <Pressable
           accessibilityRole="button"
           onPress={() => {
-            const r = undoManualEdit(tripId);
+            const r = typeof toastUndo.current === "function" ? toastUndo.current() : undoManualEdit(tripId);
             setToast(r.ok ? "되돌렸어요." : r.message);
             if (toastTimer.current) clearTimeout(toastTimer.current);
             toastTimer.current = setTimeout(() => setToast(""), r.ok ? 2000 : 5000);

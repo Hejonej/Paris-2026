@@ -1,16 +1,19 @@
 // 기록 as a travel diary: saved records arranged by day and place. Read-only; stored records are never changed here.
 import type { JournalEntry, Trip } from "./data";
 import { cityName, citiesOn } from "./segments";
+import { skippedSpots, skippedStops } from "./skipped";
 import { dayVisits } from "./visits";
 
 /** Everything written about one place on one day (a place can hold several records, one photo each). */
 export type DiaryStop = { key: string; placeName: string; photos: JournalEntry[]; records: JournalEntry[] };
-export type DiaryDay = { date: string; city: string; stops: DiaryStop[]; photos: JournalEntry[]; visited: number };
+export type DiaryDay = { date: string; city: string; stops: DiaryStop[]; photos: JournalEntry[]; visited: number; missed: string[] };
 
 /** Latest day first; inside a day, the order of the itinerary, then the order written. */
 export function diaryDays(trip: Trip): DiaryDay[] {
   const byDate = new Map<string, JournalEntry[]>();
   for (const r of trip.journal || []) byDate.set(r.date, [...(byDate.get(r.date) || []), r]);
+  // A day with nothing written still shows the places that were missed.
+  for (const x of skippedStops(trip)) if (!byDate.has(x.date) && trip.days.some((d) => d.date === x.date)) byDate.set(x.date, []);
   return [...byDate]
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([date, records]) => {
@@ -34,6 +37,7 @@ export function diaryDays(trip: Trip): DiaryDay[] {
         stops: list,
         photos: list.flatMap((s) => s.photos),
         visited: day ? dayVisits(trip, day).done.length : 0,
+        missed: day ? [...skippedSpots(trip, day).values()].flat().map((x) => x.entry.name) : [],
       };
     });
 }

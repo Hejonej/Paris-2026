@@ -77,6 +77,8 @@ type Store = {
     options?: EditOptions,
   ) => Result;
   undoManualEdit: (tripId: string) => Result;
+  /** Saves a change to the trip's 못 간 곳 (skipped.ts); undefined from `change` means it no longer applies. */
+  changeSkipped: (tripId: string, change: (trip: Trip) => Trip | undefined) => Result;
   applyChatDays: (tripId: string, days: Day[], snapshot: string, returned?: Entry[], moved?: MoveHistory) => Result;
   canUndoManualEdit: (tripId: string) => boolean;
   saveJournal: (
@@ -482,6 +484,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         update(result.trips);
       }
       return { ok: result.ok, message: result.message };
+    },
+    changeSkipped: (id, change) => {
+      const trip = current.current.find((t) => t.id === id && !t.deletedAt);
+      const next = trip && change(trip);
+      if (!next) return { ok: false, message: "그사이 일정이 바뀌었어요. 다시 눌러 주세요." };
+      update(current.current.map((t) => (t.id === id ? next : t)));
+      return { ok: true, message: "" };
     },
     undoManualEdit: (id) => {
       const undo = editUndo.current[id],

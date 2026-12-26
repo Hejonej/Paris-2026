@@ -1,6 +1,5 @@
 import React, { useRef, useState } from "react";
-import { canFallThrough, skipStop } from "../../../../cantGo";
-import { applyChatDays as withDays, editSnapshot } from "../../../../manualEditing";
+import { canSkip, skipStop, skippedStops, unskipStop } from "../../../../skipped";
 import { placeText } from "../../../../placeText";
 import { editHaptic } from "../../../../haptics";
 import { whenLabel } from "../../../../timeOfDay";
@@ -31,11 +30,11 @@ export default function Home() {
   const router = useRouter();
   const { trips } = useTrips();
   const inbox = useInbox();
-  const { setVisit, applyChatDays, undoManualEdit } = useTrips();
+  const { setVisit, changeSkipped } = useTrips();
   const [route, setRoute] = useState(false);
   const [prepOpen, setPrepOpen] = useState(false);
-  // The stop just skipped; 되돌리기 shows until the schedule changes again.
-  const [skipped, setSkipped] = useState<{ name: string; kept: boolean; snapshot: string }>();
+  // The stop just skipped; 되돌리기 shows as long as it is still 못 간 곳.
+  const [skipped, setSkipped] = useState<{ name: string; date: string; id: string }>();
   const [skipError, setSkipError] = useState("");
   const skippedAt = useRef(0);
   const [shareOpen, setShareOpen] = useState(false);
@@ -71,18 +70,15 @@ export default function Home() {
   function skip() {
     // The next stop's button lands in the same place, so a double tap must not skip that one too.
     if (!trip || !next || !nextUp || Date.now() - skippedAt.current < 700) return;
-    const change = skipStop(trip, next.date, nextUp.id);
-    // A booking: the 못 가게 됐어요 sheet says it still has to be cancelled.
-    if (!change) return router.navigate({ pathname: "/trip/[tripId]/itinerary", params: { tripId, date: next.date, cantGo: nextUp.id } });
-    const after = withDays([trip], trip.id, change.days, editSnapshot(trip), change.returned).trips[0];
-    const r = applyChatDays(trip.id, change.days, editSnapshot(trip), change.returned);
-    setSkipError(r.ok ? "" : "건너뛰지 못했어요. 다시 눌러 주세요.");
+    const { date } = next, { id, name } = nextUp;
+    const r = changeSkipped(trip.id, (t) => skipStop(t, date, id));
+    setSkipError(r.ok ? "" : r.message);
     if (!r.ok) return;
     skippedAt.current = Date.now();
     editHaptic();
-    setSkipped({ name: placeText(nextUp.name), kept: change.returned.length > 0, snapshot: editSnapshot(after) });
+    setSkipped({ name: placeText(name), date, id });
   }
-  const canUndoSkip = !!skipped && skipped.snapshot === editSnapshot(trip);
+  const canUndoSkip = !!skipped && skippedStops(trip, skipped.date).some((x) => x.entry.id === skipped.id);
   const cities = tripSegments(trip);
   const hereIndex = travelling ? cities.map((c) => c.start <= localDate && localDate <= c.end).lastIndexOf(true) : -1;
   const nextFlight = (trip.planning?.flights || [])
@@ -151,7 +147,7 @@ export default function Home() {
           {!!nextLocation && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 길찾기`} onPress={() => Linking.openURL(navigationUrl(nextLocation, planningModes(trip.planning)[0])).catch(() => undefined)} style={styles.bigButton}>
             <Ionicons name="navigate" size={20} color={ui.ink} /><Text style={styles.bigText}>길찾기</Text>
           </Pressable>}
-          {isToday && canFallThrough(trip, next.date, nextUp) && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 건너뛰기`} onPress={skip} style={styles.bigButton}>
+          {isToday && canSkip(trip, next.date, nextUp) && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 건너뛰기`} onPress={skip} style={styles.bigButton}>
             <Text style={styles.bigText}>건너뛰기</Text>
           </Pressable>}
           {isToday && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 완료`} onPress={() => setVisit(trip.id, next.date, nextUp.id, true)} style={[styles.bigButton, styles.bigPrimary]}>
@@ -162,8 +158,8 @@ export default function Home() {
       </> : <Text style={styles.body}>{next.items.length ? "오늘 일정을 다 마쳤어요." : "아직 일정이 없어요."}</Text>}
       {!!skipError && <Text accessibilityRole="alert" style={[styles.body, { color: ui.danger }]}>{skipError}</Text>}
       {skipped && canUndoSkip && <View accessibilityLiveRegion="polite" style={styles.skipped}>
-        <Text style={styles.skippedText} numberOfLines={2}>{`${skipped.name} 건너뜀${skipped.kept ? " · 가고 싶은 곳에 남겨 뒀어요" : ""}`}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${skipped.name} 건너뛰기 되돌리기`} onPress={() => { undoManualEdit(trip.id); setSkipped(undefined); }} style={styles.undo}>
+        <Text style={styles.skippedText} numberOfLines={2}>{`${skipped.name}, 못 간 곳으로 남겼어요`}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${skipped.name} 건너뛰기 되돌리기`} onPress={() => { changeSkipped(trip.id, (t) => unskipStop(t, skipped.date, skipped.id)); setSkipped(undefined); }} style={styles.undo}>
           <Text style={styles.link}>되돌리기</Text>
         </Pressable>
       </View>}

@@ -23,7 +23,8 @@ function load(file) {
   );
   return m.exports;
 }
-const { cantGoOptions, canFallThrough, skipStop } = load("src/cantGo.ts");
+const { cantGoOptions, canFallThrough } = load("src/cantGo.ts");
+const { skipStop, unskipStop, addMissed, undoAddMissed, skippedToWish, removeSkipped, skippedStops, skippedSpots, canSkip } = load("src/skipped.ts");
 const { applyChatDays, editSnapshot } = load("src/manualEditing.ts");
 const { validMoveHistory } = load("src/replanning.ts");
 const { defaultConditions } = load("src/planner.ts");
@@ -164,15 +165,76 @@ test("skipping takes off only that stop, keeps every time, and keeps places but 
   t.days[0].items.unshift(yoga);
   const chore = skipStop(t, D1, "yoga", D1);
   assert.deepEqual(plain(chore.days[0].items), plain(t.days[0].items.slice(1)));
-  assert.deepEqual(plain(chore.returned), []);
+  assert.deepEqual(plain(chore.skipped.map((x) => x.entry)), [yoga]);
   assert.deepEqual(plain(cantGoOptions(t, D1, "yoga", where, D1, 1).at(-1).summary.out), ["호텔 헬스장 요가"]);
   const sight = skipStop(t, D1, "e-Beach B", D1);
   assert.deepEqual(plain(sight.days[0].items.map((e) => e.time)), ["08:00", "10:00", "15:00", "16:00"]);
-  assert.deepEqual(plain(sight.returned.map((e) => e.id)), ["e-Beach B"]);
+  assert.deepEqual(plain(sight.skipped.map((x) => [x.date, x.entry.id, x.next])), [[D1, "e-Beach B", "e-Tower C"]]);
 });
 
-test("a booking is not skipped in one tap", () => {
+test("a skipped stop stays on its day as 못 간 곳, out of 가고 싶은 곳 and the next plan, and comes back exactly", () => {
+  const t = tripOf();
+  t.planning.selectedIds = ["Beach B", "Tower C"];
+  t.planning.mustIds = ["Beach B"];
+  const before = plain(t);
+  const off = skipStop(t, D1, "e-Beach B", D1);
+  assert.deepEqual(plain(t), before);
+  assert.ok(!off.candidates.includes("Beach B"));
+  assert.deepEqual(plain([off.planning.selectedIds, off.planning.mustIds]), [["Tower C"], []]);
+  assert.ok(off.days.every((d) => d.items.every((e) => e.id !== "e-Beach B")));
+  assert.deepEqual(plain([...skippedSpots(off, off.days[0])].map(([k, v]) => [k, v.map((x) => x.entry.id)])), [["e-Tower C", ["e-Beach B"]]]);
+  const back = plain(unskipStop(off, D1, "e-Beach B"));
+  assert.deepEqual(back.days, before.days);
+  assert.deepEqual(back.candidates, before.candidates);
+  assert.deepEqual(back.planning.mustIds, before.planning.mustIds);
+  assert.deepEqual(back.skipped, []);
+  assert.equal(unskipStop(off, D1, "e-Beach B", true).days[0].items[1].visitedOn, D1);
+  assert.ok(skippedToWish(off, D1, "e-Beach B").candidates.includes("Beach B"));
+  assert.ok(!removeSkipped(off, D1, "e-Beach B").candidates.includes("Beach B"));
+});
+
+test("two in a row keep their order, and a place planned for another day stays in 가고 싶은 곳", () => {
+  const t = tripOf();
+  t.days[2].items.push(stop("Tower C", "14:00", { id: "again" }));
+  let off = skipStop(t, D1, "e-Beach B", D1);
+  off = skipStop(off, D1, "e-Tower C", D1);
+  assert.ok(off.candidates.includes("Tower C"));
+  assert.deepEqual(plain([...skippedSpots(off, off.days[0])].map(([k, v]) => [k, v.map((x) => x.entry.id)])), [["e-Garden D", ["e-Beach B", "e-Tower C"]]]);
+});
+
+test("a booking is kept as 못 간 곳 and returns with its booking; future and done stops cannot be skipped", () => {
   const t = tripOf();
   t.planning.fixed = [{ id: "f", date: D1, time: "13:30", name: "Beach B", duration: 60 }];
-  assert.equal(skipStop(t, D1, "e-Beach B", D1), undefined);
+  const off = skipStop(t, D1, "e-Beach B", D1);
+  assert.deepEqual(plain(off.planning.fixed), []);
+  assert.deepEqual(plain(unskipStop(off, D1, "e-Beach B").planning.fixed), plain(t.planning.fixed));
+  assert.equal(skipStop(t, D3, "e-Garden E", D1), undefined);
+  assert.equal(canSkip(t, D1, { ...t.days[0].items[0], visitedOn: D1 }, D1), false);
+});
+
+test("a missed place can be written down on a past day without changing that day's plan", () => {
+  const t = tripOf();
+  const items = [...t.days[0].items];
+  items.splice(1, 0, stop("Near Park", "11:00"));
+  const off = addMissed(t, D1, { ...t.days[0], items }, "e-Near Park");
+  assert.equal(off.days, t.days);
+  assert.ok(!off.candidates.includes("Near Park"));
+  assert.equal([...skippedSpots(off, off.days[0]).keys()][0], "e-Beach B");
+  const undone = undoAddMissed(off, D1, "e-Near Park");
+  assert.deepEqual(plain([undone.days, undone.candidates]), plain([t.days, t.candidates]));
+});
+
+test("damaged 못 간 곳 are ignored", () => {
+  assert.equal(skippedStops({ ...tripOf(), skipped: "x" }).length, 0);
+  assert.equal(skippedStops({ ...tripOf(), skipped: [null, {}, { date: D1, entry: {} }] }).length, 0);
+});
+
+test("못 간 곳 are never counted as visits, shown to companions or put on the map; the journal lists them", () => {
+  const off = skipStop(tripOf(), D1, "e-Beach B", D1);
+  const { dayVisits } = load("src/visits.ts");
+  const v = dayVisits(off, off.days[0]);
+  assert.ok(!JSON.stringify([v.places, v.done]).includes("Beach B"));
+  const { diaryDays } = load("src/journalDiary.ts");
+  const diary = diaryDays(off);
+  assert.deepEqual(plain(diary.map((d) => [d.date, d.missed, d.visited, d.stops.length])), [[D1, ["Beach B"], 0, 0]]);
 });

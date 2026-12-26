@@ -1,3 +1,4 @@
+import type { SkippedStop } from "./skipped";
 import type { PlanningConditions, PlanDraft } from "./planner";
 import type { LeftOutRecord } from "./leftOut";
 export type TravelMode = "walking" | "transit" | "driving";
@@ -65,6 +66,8 @@ export type Trip = {
   notDuplicates?: string[];
   replanHistory?: MoveHistory[];
   journal?: JournalEntry[];
+  /** 못 간 곳: planned for a day but not done. Never part of `days`. */
+  skipped?: SkippedStop[];
   coverUri?: string;
   planning?: PlanningConditions;
   planDraft?: PlanDraft;

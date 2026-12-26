@@ -4662,9 +4662,13 @@ test("home: 건너뛰기 takes today's stop off without marking it done, and 되
   assert.ok(!words(view.tree).includes("되돌리기"));
   await act(async () => new Promise((r) => setTimeout(r, 750)));
   await act(async () => tapLabel(view, "호텔 헬스장 요가 건너뛰기"));
-  // Any later change to the schedule ends the undo.
+  assert.ok(words(view.tree).includes("못 간 곳으로 남겼어요"));
+  // Finishing the next stop keeps the record, and the undo touches nothing else.
   await act(async () => tapLabel(view, "Garden A 완료"));
-  assert.ok(!words(view.tree).includes("되돌리기"));
+  assert.deepEqual([...view.store.trips[0].skipped.map((x) => x.entry.id)], ["yoga"]);
+  await act(async () => tapLabel(view, "호텔 헬스장 요가 건너뛰기 되돌리기"));
+  assert.deepEqual(ids(), ["yoga", "a", "b"]);
+  assert.ok(view.store.trips[0].days[0].items[1].visitedOn);
   await act(async () => view.tree.unmount());
 });
 test("the schedule asks one photo for the next stop only, and leaving the hotel is one line that opens", async () => {
@@ -4737,7 +4741,7 @@ test("a drag whose finger lift is lost never leaves the schedule stuck: a new to
   await act(async () => view.tree.unmount());
 });
 
-test("schedule: 건너뛰기 on the next card works like home's, with 되돌리기, and a booking opens the sheet instead", async () => {
+test("schedule: 건너뛰기 on the next card keeps the stop on the day as 못 간 곳, with 되돌리기 and its own menu", async () => {
   const items = [
     { id: "sauna", name: "사우나와 샤워", time: "08:00", tag: "stay" },
     { id: "a", name: "Garden A", time: "10:00" },
@@ -4766,7 +4770,18 @@ test("schedule: 건너뛰기 on the next card works like home's, with 되돌리�
   assert.deepEqual(ids(), ["b"]);
   await settle();
   await act(async () => tapLabel(view, "Museum B 건너뛰기"));
-  assert.deepEqual(ids(), ["b"]);
-  assert.ok(words(view.tree).includes("예약 취소는 앱이 대신 하지 않아요"));
+  assert.deepEqual(ids(), []);
+  assert.ok(words(view.tree).includes("예약 취소는 직접 해 주세요"));
+  assert.ok(words(view.tree).includes("못 간 곳 3"));
+  assert.ok(!words(view.tree).includes("아직 정해둔 일정이 없어요"));
+  await act(async () => tapLabel(view, "Garden A 못 간 곳 메뉴"));
+  await act(async () => tapText(view, "다녀온 곳으로 바꾸기"));
+  assert.deepEqual(ids(), ["a"]);
+  assert.equal(view.store.trips[0].days[0].items[0].visitedOn, "2026-11-14");
+  await act(async () => tapLabel(view, "사우나와 샤워 못 간 곳 메뉴"));
+  await act(async () => tapText(view, "못 간 곳에서 지우기"));
+  assert.deepEqual([...view.store.trips[0].skipped.map((x) => x.entry.id)], ["b"]);
+  await act(async () => tapText(view, "되돌리기"));
+  assert.equal(view.store.trips[0].skipped.length, 2);
   await act(async () => view.tree.unmount());
 });
