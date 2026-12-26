@@ -95,8 +95,9 @@ test("사고 싶은 것 groups by today, later days, unplanned places and anywhe
   assert.deepEqual(plain(out.map((s) => s.id)), ["today", "later", "unplanned", "anywhere"]);
   assert.equal(out[0].places[0].name, "Queen Victoria Market");
   assert.equal(out[1].places[0].date, "2026-12-23");
-  assert.equal(out[2].places[0].name, "Mecca");
-  assert.deepEqual(plain(out[3].places[0].items.map((x) => x.name)), ["팀탐", "꿀"]);
+  // A shop the app knows (Coles) has its own list even when it is not on the plan; a city does not.
+  assert.deepEqual(plain(out[2].places.map((p) => p.name)), ["Coles", "Mecca"]);
+  assert.deepEqual(plain(out[3].places[0].items.map((x) => x.name)), ["꿀"]);
   assert.equal(groups.shopKind({ name: "티 틴 세트", brand: "T2", note: "" }), "food");
   assert.equal(groups.shopKind({ name: "레저렉션 핸드밤", brand: "Aesop", note: "" }), "beauty");
   assert.equal(groups.shopKind({ name: "에코백", brand: "", note: "" }), "other");

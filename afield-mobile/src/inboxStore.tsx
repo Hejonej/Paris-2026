@@ -26,6 +26,8 @@ import {
 import type { InboxItem, InboxState, SharedInput } from "./inbox";
 import { addPlaceShopping, addProducts, addShopping, candidatesToShopping, updateShopping, setBought, removeShopping } from "./shopping";
 import type { PlaceShoppingInput, ShoppingInput, ProductDraft } from "./shopping";
+import { keepApart, mergeSame, putAtShop, restoreItems, type Shop } from "./shopSort";
+import type { ShoppingItem } from "./shopping";
 import { applyPostReading, saveLines, saveReading } from "./postReading";
 import type { ReadProduct, ReadTip } from "./postReading";
 import type { ExtractionResult } from "./capture";
@@ -36,6 +38,7 @@ import { useTrips } from "./store";
 import type { CaptureMedia, CaptureSource, InspirationPost } from "./data";
 
 type Result = { ok: boolean; message: string; itemId?: string; candidateId?: string };
+type ShopResult = Result & { before?: ShoppingItem[] };
 type Inbox = {
   ready: boolean;
   // The saved inbox could not be read. Nothing is written until the app restarts, so the stored
@@ -69,6 +72,11 @@ type Inbox = {
   editShopping: (id: string, patch: Partial<ShoppingInput>) => Result;
   setBought: (id: string, bought: boolean) => Result;
   removeShopping: (id: string) => Result;
+  /** Lists by shop. `before` goes to restoreShopping to take the change back. */
+  putAtShop: (ids: string[], not: string[], shop: Shop) => ShopResult;
+  mergeShopping: (a: string, b: string) => ShopResult;
+  keepShoppingApart: (a: string, b: string) => ShopResult;
+  restoreShopping: (before: ShoppingItem[]) => Result;
   applyReading: (
     itemId: string,
     read: { result: ExtractionResult; products: ReadProduct[]; tips: ReadTip[] },
@@ -289,6 +297,30 @@ export function InboxProvider({ children }: { children: React.ReactNode }) {
       const r = addProducts(current.current, drafts, media, opts, now());
       if (r.ok) save(r.state);
       return { ok: r.ok, message: r.message };
+    },
+    putAtShop: (ids, not, shop) => {
+      if (guard()) return blocked;
+      const r = putAtShop(current.current, ids, not, shop);
+      save(r.state);
+      return { ok: true, before: r.before, message: ids.length ? `${shop.name}에 ${ids.length}개를 넣었어요.` : `${shop.name}에서 살 것이 아닌 걸로 기억할게요.` };
+    },
+    mergeShopping: (a, b) => {
+      if (guard()) return blocked;
+      const r = mergeSame(current.current, a, b);
+      if (!r.kept) return { ok: false, message: "쇼핑템을 찾을 수 없어요." };
+      save(r.state);
+      return { ok: true, before: r.before, message: `‘${r.kept.name}’ 하나로 합쳤어요.` };
+    },
+    keepShoppingApart: (a, b) => {
+      if (guard()) return blocked;
+      const r = keepApart(current.current, a, b);
+      save(r.state);
+      return { ok: true, before: r.before, message: "따로 둘게요." };
+    },
+    restoreShopping: (before) => {
+      if (guard()) return blocked;
+      save(restoreItems(current.current, before));
+      return { ok: true, message: "되돌렸어요." };
     },
     removeShopping: (id) => {
       if (guard()) return blocked;

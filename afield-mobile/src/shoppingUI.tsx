@@ -13,6 +13,9 @@ import { tripPlaces } from "./data";
 import { groupShopping, shopKind, SHOP_KINDS } from "./shoppingGroups";
 import type { ShopKind } from "./shoppingGroups";
 import { localToday } from "./planner";
+import { plannedStops } from "./shopNames";
+import { guessShop, needsShop, samePair, shopChoices, shopOffers, type Shop } from "./shopSort";
+import { SamePairCard, ShopChips, ShopOfferCard, ShopPickSheet } from "./shopSortUI";
 import type { ShoppingItem, ShoppingInput, ProductDraft } from "./shopping";
 import { pickPhotos, uploadImages } from "./captureMedia";
 import { requestProductExtraction, MAX_PRODUCT_IMAGES } from "./productExtraction";
@@ -188,8 +191,9 @@ function usePlaceLink(item: ShoppingItem) {
 const STOP_ROWS = 6;
 // 일정의 장소를 펼쳤을 때 '살 것': the same list as on the place screen, ticked right there. A long
 // one shows its first rows until opened.
-export function StopShopping({ items, name }: { items: ShoppingItem[]; name: string }) {
+export function StopShopping({ items, name, shop, tripId }: { items: ShoppingItem[]; name: string; shop: string; tripId: string }) {
   const inbox = useOptionalInbox();
+  const [adding, setAdding] = useState(false);
   const [all, setAll] = useState(false);
   if (!inbox || !items.length) return null;
   const { toBuy, bought } = sortShopping(items);
@@ -211,6 +215,50 @@ export function StopShopping({ items, name }: { items: ShoppingItem[]; name: str
           <Text style={{ fontSize: 16, fontWeight: "600", color: ui.muted }}>{all ? "접기" : `${rows.length - STOP_ROWS}개 더 보기`}</Text>
         </Pressable>
       )}
+      {adding ? (
+        <AddHere placeName={shop} tripId={tripId} />
+      ) : (
+        <Pressable accessibilityRole="button" accessibilityLabel={`${name}에서 살 것 추가`} onPress={() => setAdding(true)} style={{ minHeight: 44, justifyContent: "center" }}>
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.muted }}>＋ 살 것 추가</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+// A name and 추가, straight into this place's list.
+function AddHere({ placeName, tripId }: { placeName: string; tripId: string }) {
+  const inbox = useOptionalInbox();
+  const [text, setText] = useState("");
+  const [problem, setProblem] = useState("");
+  if (!inbox) return null;
+  return (
+    <View style={{ marginTop: 6 }}>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <Field
+            accessibilityLabel="여기서 살 것 추가"
+            placeholder="여기서 살 것 · 예: 티 틴 세트"
+            value={text}
+            onChangeText={setText}
+            maxLength={90}
+            style={{ marginBottom: 0, minHeight: 44 }}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          disabled={!text.trim()}
+          onPress={() => {
+            const r = inbox.addShopping({ name: text, where: placeName, place: placeName, tripId });
+            setProblem(r.ok ? "" : r.message);
+            if (r.ok) setText("");
+          }}
+          style={{ minHeight: 44, paddingHorizontal: 16, justifyContent: "center", borderRadius: 10, backgroundColor: ui.ink, opacity: text.trim() ? 1 : 0.3 }}
+        >
+          <Text style={{ fontSize: 16, fontWeight: "700", color: "#fff" }}>추가</Text>
+        </Pressable>
+      </View>
+      {!!problem && <Text style={{ fontSize: 16, color: ui.muted, marginTop: 6 }}>{problem}</Text>}
     </View>
   );
 }
@@ -236,11 +284,12 @@ function ShopCheck({ item: x, onToggle }: { item: ShoppingItem; onToggle: () => 
 // 장소 화면 '여기서 살 것': items linked to this place; ticking here ticks the shopping list too.
 export function PlaceShopping({ placeName, tripId }: { placeName: string; tripId: string }) {
   const maybe = useOptionalInbox();
-  const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
+  const { trips } = useTrips();
   if (!maybe) return null;
+  const otherStops = plannedStops(trips.filter((t) => t.id === tripId), localToday()).flatMap((x) => x.names);
   const inbox = maybe;
-  const items = placeShopping(shoppingList(inbox.state), placeName, tripId);
+  const items = placeShopping(shoppingList(inbox.state), placeName, tripId, otherStops);
   const { toBuy, bought } = sortShopping(items);
   if (!items.length && !open)
     return (
@@ -253,29 +302,7 @@ export function PlaceShopping({ placeName, tripId }: { placeName: string; tripId
       {[...toBuy, ...bought].map((x) => (
         <ShopCheck key={x.id} item={x} onToggle={() => inbox.setBought(x.id, !x.boughtAt)} />
       ))}
-      <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
-        <View style={{ flex: 1 }}>
-          <Field
-            accessibilityLabel="여기서 살 것 추가"
-            placeholder="여기서 살 것 · 예: 티 틴 세트"
-            value={text}
-            onChangeText={setText}
-            maxLength={90}
-            style={{ marginBottom: 0, minHeight: 44 }}
-          />
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          disabled={!text.trim()}
-          onPress={() => {
-            const r = inbox.addShopping({ name: text, where: placeName, place: placeName, tripId });
-            if (r.ok) setText("");
-          }}
-          style={{ minHeight: 44, paddingHorizontal: 16, justifyContent: "center", borderRadius: 10, backgroundColor: ui.ink, opacity: text.trim() ? 1 : 0.3 }}
-        >
-          <Text style={{ fontSize: 16, fontWeight: "700", color: "#fff" }}>추가</Text>
-        </Pressable>
-      </View>
+      <AddHere placeName={placeName} tripId={tripId} />
     </View>
   );
 }
@@ -356,8 +383,12 @@ function ShoppingForm({
   initial,
   submitTitle,
   onSubmit,
+  shops,
+  items,
 }: {
   initial: ShoppingInput;
+  shops: Shop[];
+  items: ShoppingItem[];
   submitTitle: string;
   onSubmit: (v: ShoppingInput) => boolean;
 }) {
@@ -366,6 +397,8 @@ function ShoppingForm({
   const [v, setV] = useState<ShoppingInput>(initial);
   const set = (patch: Partial<ShoppingInput>) => setV((o) => ({ ...o, ...patch }));
   const small = { marginBottom: 8, minHeight: 42 };
+  const near = shops.filter((x) => !v.tripId || !x.tripId || x.tripId === v.tripId);
+  const guess = v.name?.trim() ? guessShop({ name: v.name, brand: v.brand || "", tripId: v.tripId || undefined }, near, items) : undefined;
   const [photoError, setPhotoError] = useState("");
   const picking = useRef(false);
   async function addPhotos() {
@@ -391,6 +424,7 @@ function ShoppingForm({
       />
       {!!photoError && <Text style={{ fontSize: 16, color: ui.danger, marginBottom: 6 }}>{photoError}</Text>}
       <Field accessibilityLabel="상품 이름" placeholder="상품 이름 · 예: 핸드크림" value={v.name} onChangeText={(name) => set({ name })} maxLength={90} style={small} />
+      <ShopChips shops={near} guess={guess} value={v.where || ""} onPick={(where) => set({ where })} />
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1 }}>
           <Field accessibilityLabel="브랜드" placeholder="브랜드 (선택)" value={v.brand} onChangeText={(brand) => set({ brand })} maxLength={60} style={small} />
@@ -413,7 +447,7 @@ function ShoppingForm({
         tone="primary"
         disabled={!v.name?.trim()}
         onPress={() => {
-          if (onSubmit(v)) setV({ ...initial, name: "", brand: "", note: "", photos: [] });
+          if (onSubmit(v)) setV({ ...initial, tripId: v.tripId, name: "", brand: "", note: "", photos: [] });
         }}
       />
     </View>
@@ -429,7 +463,14 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
   const [filter, setFilter] = useState<ShoppingFilter>(initialFilter);
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, say] = useState("");
+  // The items as they were before the last change by shop; any other message ends the offer to undo.
+  const [undo, setUndo] = useState<ShoppingItem[] | null>(null);
+  const [pick, setPick] = useState<Shop | null>(null);
+  const setMessage = (text: string) => {
+    say(text);
+    setUndo(null);
+  };
   const [showBought, setShowBought] = useState(true);
   const [kind, setKind] = useState<ShopKind | "">("");
   const [busy, setBusy] = useState("");
@@ -460,6 +501,8 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
       setBusy("");
     }
   }
+  const today = localToday();
+  const known = live.flatMap((t) => tripPlaces(t).map((p) => p.name));
   const all = shoppingList(inbox.state);
   const inTrip = all.filter((s) => (filter === "all" ? true : filter === "none" ? !s.tripId : s.tripId === filter));
   const kinds = SHOP_KINDS.filter((k) => inTrip.some((s) => !s.boughtAt && shopKind(s) === k.id));
@@ -468,9 +511,20 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
   const sections = groupShopping(
     toBuy,
     live,
-    localToday(),
-    live.flatMap((t) => tripPlaces(t).map((p) => p.name)),
+    today,
+    known,
   );
+  // What the app asks about: this trip's things and those written without a trip.
+  const scope = all.filter((s) => !s.boughtAt && (filter === "all" || !s.tripId || s.tripId === filter));
+  const shops = shopChoices(all, live, today, known);
+  const offers = shopOffers(scope, live, today, known);
+  const pair = offers.length ? undefined : samePair(sections.filter((x) => x.id !== "anywhere").flatMap((x) => x.places));
+  const loose = scope.filter((s) => needsShop(s, live));
+  const likely = pick ? offers.find((o) => o.shop.name === pick.name)?.items || [] : [];
+  function done(r: { ok: boolean; message: string; before?: ShoppingItem[] }) {
+    setMessage(r.message);
+    setUndo(r.ok ? r.before || null : null);
+  }
   const tripName = (id?: string) => (id ? live.find((t) => t.id === id)?.name : undefined);
   const tripsWithItems = live.filter((t) => all.some((s) => s.tripId === t.id) || t.id === initialFilter);
   const defaultTrip = filter !== "all" && filter !== "none" ? filter : "";
@@ -491,6 +545,8 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
           <View style={{ paddingLeft: 36 }}>
             <ShoppingForm
               key={s.id}
+              shops={shops}
+              items={all}
               initial={{ name: s.name, brand: s.brand, where: s.where, note: s.note, tripId: s.tripId || "", photos: s.photos || [] }}
               submitTitle="저장"
               onSubmit={(v) => {
@@ -556,6 +612,8 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
       {adding ? (
         <View style={{ paddingVertical: 8, borderTopWidth: 1, borderBottomWidth: 1, borderColor: ui.line, marginBottom: 6 }}>
           <ShoppingForm
+            shops={shops}
+            items={all}
             key={"add-" + defaultTrip + prefill.join("|")}
             initial={{ name: "", brand: "", where: "", note: "", tripId: defaultTrip, photos: prefill }}
             submitTitle="쇼핑 리스트에 담기"
@@ -607,6 +665,39 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
           {message}
         </Text>
       )}
+      {!!undo && (
+        <Action
+          title="되돌리기"
+          tone="link"
+          onPress={() => setMessage(inbox.restoreShopping(undo).message)}
+        />
+      )}
+      {!!offers.length && <ShopOfferCard offer={offers[0]} onOpen={() => setPick(offers[0].shop)} />}
+      {!!pair && (
+        <SamePairCard
+          pair={pair}
+          onMerge={() => done(inbox.mergeShopping(pair[0].id, pair[1].id))}
+          onKeep={() => done(inbox.keepShoppingApart(pair[0].id, pair[1].id))}
+        />
+      )}
+      {pick && (
+        <ShopPickSheet
+          key={pick.name}
+          shop={pick}
+          likely={likely}
+          rest={loose.filter((s) => !likely.some((x) => x.id === s.id) && (!s.tripId || !pick.tripId || s.tripId === pick.tripId))}
+          onClose={() => setPick(null)}
+          onPut={(ids, not) => {
+            done(inbox.putAtShop(ids, not, pick));
+            setPick(null);
+          }}
+          onAdd={(name) => {
+            const r = inbox.addShopping({ name, where: pick.name, tripId: pick.tripId || defaultTrip });
+            setMessage(r.message);
+            return r.ok;
+          }}
+        />
+      )}
       {!all.length && (
         <Text style={{ fontSize: 16, color: ui.muted, marginTop: 10, lineHeight: 22 }}>
           아직 쇼핑템이 없어요. 직접 추가하거나, 쇼핑템 추천 스크린샷을 올리면 상품을 찾아 드려요. 받은 공유 게시물에서 ‘쇼핑템으로’를 눌러도 여기 모여요.
@@ -645,6 +736,16 @@ export function ShoppingPanel({ initialFilter = "all" }: { initialFilter?: Shopp
                 </Text>
               )}
               {p.items.map((x) => row(x, true))}
+              {!!p.name && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${p.name}에 살 것 넣기`}
+                  onPress={() => setPick({ key: p.key, name: p.name, date: p.date, tripId: p.tripId })}
+                  style={{ minHeight: 48, justifyContent: "center" }}
+                >
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: ui.muted }}>＋ 여기서 살 것 넣기</Text>
+                </Pressable>
+              )}
             </View>
           ))}
         </View>
