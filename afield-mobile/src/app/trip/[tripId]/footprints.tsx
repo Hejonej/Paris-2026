@@ -119,8 +119,8 @@ function Pin({
         style={[st.pin, { width: size, height: size }]}
       >
         <Ionicons name="heart" size={size} color="#FFFFFF" style={[st.heart, st.heartEdge]} />
-        <Ionicons name="heart" size={size - 5} color={selected ? ui.ink : ui.footprint} style={[st.heart, { left: 2.5, top: 2.5 }]} />
-        <Text allowFontScaling={false} style={[st.pinText, { marginTop: -3 }, selected && { fontSize: 17, color: "#FFFFFF" }]}>
+        <Ionicons name="heart" size={size - 5} color={selected ? ui.ink : ui.heart} style={[st.heart, { left: 2.5, top: 2.5 }]} />
+        <Text allowFontScaling={false} style={[st.pinText, { marginTop: -3, color: "#FFFFFF" }, selected && { fontSize: 17 }]}>
           {number}
         </Text>
       </Pressable>

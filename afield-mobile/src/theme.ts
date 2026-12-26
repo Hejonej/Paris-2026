@@ -20,8 +20,10 @@ export const ui = {
   // Never for ordinary cards, buttons, tags or backgrounds: those are surface, subtle and line.
   blue: "#161616",
   lemon: "#FEF9DC",
-  // The number of a place already visited, on the footprints map and list (12-25 user pick).
+  // The number of a place already visited, in the footprints list (12-25 user pick).
   footprint: "#FDF3C6",
+  // Heart pins on the footprints map only, with white numbers (12-26 user pick).
+  heart: "#E0383E",
   lemonInk: "#6E5A00",
   // Faint dashes around an empty slot.
   slotLine: "#D9CFA3",
