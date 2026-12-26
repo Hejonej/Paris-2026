@@ -79,6 +79,7 @@ import { MoveDay } from "../../../../moveDayUI";
 import { shownWhen } from "../../../../moveDay";
 import { useInbox } from "../../../../inboxStore";
 import { DayTips } from "../../../../tipsUI";
+import { plannedStops } from "../../../../shopNames";
 import { placeShopping, shoppingList } from "../../../../shopping";
 import { StopShopping } from "../../../../shoppingUI";
 /**
@@ -493,6 +494,7 @@ export default function Itinerary() {
       setSortBusy(false);
     }
   }
+  const stopNames = trip ? plannedStops([trip], localToday()).flatMap((x) => x.names) : [];
   const isToday = day?.date === localToday();
   // Opening hours only where they still matter: stops ahead, at places with a confirmed address.
   const savedPlaces = new Map(tripPlaces(trip).map((p) => [p.id, p]));
@@ -1184,7 +1186,7 @@ export default function Itinerary() {
                     ],
                   )
                 : "";
-            const buys = placeShopping(shoppingList(inbox.state), [item.name, entryLocation(item)?.label], tripId);
+            const buys = placeShopping(shoppingList(inbox.state), [item.name, entryLocation(item)?.label], tripId, stopNames);
             const left = buys.filter((x) => !x.boughtAt).length;
             const preview = [left ? `살 것 ${left}` : "", (note || about || "").trim().replace(/\s+/g, " ")].filter(Boolean).join(" · ");
             const more = (
@@ -1341,7 +1343,7 @@ export default function Itinerary() {
                     )}
                     {unfolded && (
                       <View style={hide}>
-                        <StopShopping items={buys} name={placeText(item.name)} />
+                        <StopShopping items={buys} name={placeText(item.name)} shop={item.name} tripId={tripId} />
                       </View>
                     )}
                     <View style={hide}>

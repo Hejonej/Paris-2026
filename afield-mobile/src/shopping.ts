@@ -1,6 +1,7 @@
 import { placeNoteFromCaption, stableId } from "./instagram";
 import type { SourcePlatform } from "./data";
 import type { InboxState } from "./inbox";
+import { shopKey } from "./shopNames";
 
 // 쇼핑템: things to buy that SNS "쇼핑템 추천" posts mention, or the user types in. Kept next to
 // the share inbox (same storage key, optional `shopping` list) so older app versions still load
@@ -25,6 +26,11 @@ export type ShoppingItem = {
   boughtAt?: string;
   // Product photos: private file:// copies on this device (picked or from the screenshot it was read from).
   photos?: string[];
+  // Answers already given, so they are not asked again: shops this is not bought at (shopKey), items
+  // that look alike but are not the same, and names merged into this one.
+  notAt?: string[];
+  notSame?: string[];
+  alsoNamed?: string[];
 };
 export type ShoppingInput = {
   name: string;
@@ -155,6 +161,8 @@ export function updateShopping(state: InboxState, id: string, patch: Partial<Sho
     photos: patch.photos === undefined ? old.photos : photoList(patch.photos).length ? photoList(patch.photos) : undefined,
   };
   if (!next.photos) delete next.photos;
+  // A shop typed by hand wins over the place the post named, or the item would stay in the old list.
+  if (next.place && next.where !== old.where && key(next.where) !== key(next.place)) delete next.place;
   return { state: { ...state, shopping: list.map((s) => (s.id === id ? next : s)) }, ok: true, message: "저장했어요." };
 }
 
@@ -222,6 +230,7 @@ export function validShopping(list: unknown): list is ShoppingItem[] {
         optStr(s.place) &&
         optStr(s.platform) &&
         optStr(s.boughtAt) &&
+        [s.notAt, s.notSame, s.alsoNamed].every((l) => l === undefined || (Array.isArray(l) && l.every(str))) &&
         (s.photos === undefined || (Array.isArray(s.photos) && s.photos.every(str))),
     )
   );
@@ -282,14 +291,25 @@ export function addProducts(
   };
 }
 
-// Things to buy at one place: linked by the post reader (`place`) or typed as the shop (`where`).
-// Items of another trip stay out; items with no trip show everywhere that place is.
-export function placeShopping(list: ShoppingItem[], placeName: string | (string | undefined)[], tripId?: string) {
-  const names = new Set([placeName].flat().map((n) => key(n || "")).filter((k) => k.length >= 2));
+// Things to buy at one place: linked by the post reader (`place`) or typed as the shop (`where`), in any
+// way of writing the same chain. What was written for another branch on the plan (`otherStops`) stays
+// with that branch. Items of another trip stay out; items with no trip show everywhere that place is.
+export function placeShopping(
+  list: ShoppingItem[],
+  placeName: string | (string | undefined)[],
+  tripId?: string,
+  otherStops: string[] = [],
+) {
+  const given = [placeName].flat().map((n) => n || "");
+  const names = new Set(given.map(key).filter((k) => k.length >= 2));
   if (!names.size) return [];
-  return list.filter(
-    (s) => (names.has(key(s.place || "")) || names.has(key(s.where))) && (!s.tripId || !tripId || s.tripId === tripId),
-  );
+  const chains = new Set(given.map(shopKey).filter((k) => k.startsWith("#")));
+  const elsewhere = new Set(otherStops.map(key).filter((k) => !names.has(k)));
+  const here = (name: string) => {
+    const k = key(name);
+    return names.has(k) || (!elsewhere.has(k) && chains.has(shopKey(name)));
+  };
+  return list.filter((s) => (here(s.place || "") || here(s.where)) && (!s.tripId || !tripId || s.tripId === tripId));
 }
 
 export type PlaceShoppingInput = { name: string; note?: string; bought?: boolean; place: string };
@@ -298,7 +318,7 @@ export type PlaceShoppingInput = { name: string; note?: string; bought?: boolean
  * place, bought or not, is left as it is, so the same list can come in twice.
  */
 export function newPlaceShopping(list: ShoppingItem[], inputs: PlaceShoppingInput[], tripId: string): PlaceShoppingInput[] {
-  const seen = new Set(list.filter((s) => !s.tripId || s.tripId === tripId).map((s) => `${key(s.brand + s.name)}|${key(s.place || s.where)}`));
+  const seen = new Set(list.filter((s) => !s.tripId || s.tripId === tripId).flatMap((s) => [s.brand + s.name, ...(s.alsoNamed || [])].map((n) => `${key(n)}|${key(s.place || s.where)}`)));
   const out: PlaceShoppingInput[] = [];
   for (const x of inputs) {
     const item = { ...x, name: one(x.name, 90), place: one(x.place, 90) };
