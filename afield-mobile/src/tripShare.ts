@@ -3,7 +3,7 @@
 // planning notes or AI drafts. Text that looks like a booking number or a door code is masked.
 import type { Entry, Trip } from "./data";
 import type { Flight } from "./planner";
-import { tripPlaces } from "./data";
+import { PICKED_FROM_POST, tripPlaces } from "./data";
 import { entryLocation, entryNote, typedLine } from "./routing";
 import { cityName, citiesOn, tripSegments } from "./segments";
 import { multiCity, placeCity } from "./tripCity";
@@ -77,7 +77,7 @@ function stop(trip: Trip, entry: Entry, when: string, o: ShareOptions): SharedSt
     name: clean(placeText(entry.name), 120) || "일정",
     map: clean(place?.query, 300),
     gid: saved?.googlePlaceId,
-    line: typed ? (o.notes ? clean(typed, 300) : "") : clean(place?.description, 300),
+    line: typed ? (o.notes ? clean(typed, 300) : "") : place?.description.trim() === PICKED_FROM_POST ? "" : clean(place?.description, 300),
     note: o.notes ? clean(entryNote(entry, trip), 600) : "",
     must: entry.must || undefined,
     move: isFlight || entry.tag === "transport" || undefined,

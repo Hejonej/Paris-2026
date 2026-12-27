@@ -1,8 +1,8 @@
 // A stop on the schedule that is not tied to a saved place (typed, pasted or added by the AI) still
 // opens the same place screen as the others.
 import type { Entry, ImportedPlace, InspirationPost, Place, Trip } from "./data";
-import { tripPlaces } from "./data";
-import { entryLocation, typedLine } from "./routing";
+import { PICKED_FROM_POST, tripPlaces } from "./data";
+import { entryLocation, notePlace, typedLine } from "./routing";
 import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
 
@@ -37,6 +37,25 @@ export function placeIdOfEntry(trip: Trip, date: string, entry: Entry): string |
   return entryLocation(entry)?.query.trim() ? PREFIX + entry.id : undefined;
 }
 
+/** What a stop says about itself, leaving out a repeated address and the app's own "check it" line. */
+function ownLine(entry: Entry): string {
+  const location = entryLocation(entry);
+  const line = location?.description.trim() || "";
+  return typedLine(entry) || (!location || line === PICKED_FROM_POST || key(line) === key(location.query) ? "" : line);
+}
+
+/** Where a stop's memo is kept: on the saved place (every day that goes there shows it) or on this stop only. */
+export type StopMemo = { placeId?: string; text: string; max: number };
+/**
+ * The memo to edit from the schedule. `own`: the stop's own line, when that is the text that was tapped.
+ * Without it: the saved place's memo first, since that is the one the schedule shows on top.
+ */
+export function stopMemo(trip: Trip, entry: Entry, own = false): StopMemo {
+  const place = own ? undefined : notePlace(entry, trip);
+  if (place && (place.note?.trim() || !typedLine(entry))) return { placeId: place.id, text: place.note?.trim() || "", max: 1000 };
+  return { text: ownLine(entry), max: 500 };
+}
+
 export type EntryPlace = Place & { address: string; city: string; line: string };
 /** The place screen's facts, read from the stop itself. */
 export function entryPlace(trip: Trip | undefined, placeId: string): EntryPlace | undefined {
@@ -48,7 +67,7 @@ export function entryPlace(trip: Trip | undefined, placeId: string): EntryPlace 
     const name = location.label.trim() || entry.name;
     const query = location.query.trim();
     const bare = query.toLocaleLowerCase().startsWith(name.toLocaleLowerCase() + ",") ? query.slice(name.length + 1).trim() : query;
-    const line = typedLine(entry) || (key(location.description) === key(query) ? "" : location.description.trim());
+    const line = ownLine(entry);
     return {
       id: placeId, name, query, address: bare || query, line, city: entryCity(trip, day.date, entry),
       category: entry.customTag || "", area: "", description: "", image: "",

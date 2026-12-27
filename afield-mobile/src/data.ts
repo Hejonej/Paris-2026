@@ -1,6 +1,8 @@
 import type { SkippedStop } from "./skipped";
 import type { PlanningConditions, PlanDraft } from "./planner";
 import type { LeftOutRecord } from "./leftOut";
+/** What a place picked from a post says until something is known about it: the app's words, not the traveler's. */
+export const PICKED_FROM_POST = "게시물에서 고른 장소예요. 지도에서 방문할 지점이 맞는지 확인해 주세요.";
 export type TravelMode = "walking" | "transit" | "driving";
 export type EntryLocation = {
   label: string;

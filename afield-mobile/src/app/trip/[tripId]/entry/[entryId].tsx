@@ -13,7 +13,7 @@ import {
 import { Page, H, P, Label, Field, Action, s } from "../../../../ui";
 import { useTripParams } from "../../../../route";
 import { useTrips } from "../../../../store";
-import { places, tripPlaces } from "../../../../data";
+import { PICKED_FROM_POST, places, tripPlaces } from "../../../../data";
 import { entryLocation, locationUrl } from "../../../../routing";
 import { ui } from "../../../../theme";
 import { PlaceSearch } from "../../../../placeSearch";
@@ -138,7 +138,7 @@ export default function EntryPlace() {
                 onPress={() => {
                   setLabel(p.name);
                   setQuery(p.query);
-                  setDescription(p.description.slice(0, 160));
+                  setDescription(p.description === PICKED_FROM_POST ? entry.note || "" : p.description.slice(0, 160));
                   setPlaceId(p.id);
                 }}
                 style={{

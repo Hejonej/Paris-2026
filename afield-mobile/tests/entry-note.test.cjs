@@ -46,3 +46,14 @@ test("no memo, no line", () => {
 test("a typed entry with the same name as a saved place gets its memo", () => {
   assert.equal(entryNote({ id: "e", name: "brother baba budan", time: "15:00" }, trip), "카운터 자리 좋아요");
 });
+test("the app's own 'check it on the map' line goes away once the address is checked or a memo exists", () => {
+  const { outdatedAutoLine, typedLine } = load("src/routing.ts");
+  const { PICKED_FROM_POST } = load("src/data.ts");
+  const entry = { id: "quick-1", name: "x", time: "10:00", location: { label: "x", query: "x", description: PICKED_FROM_POST, placeId: "p" } };
+  const at = (matchStatus, note) => ({ importedPlaces: [{ ...place("p", "x", note), description: PICKED_FROM_POST, matchStatus }] });
+  assert.equal(outdatedAutoLine(entry, at("needs_confirmation")), false);
+  assert.equal(outdatedAutoLine(entry, at("needs_confirmation", "내 메모")), true);
+  assert.equal(outdatedAutoLine(entry, at("confirmed")), true);
+  assert.equal(outdatedAutoLine({ ...entry, location: { ...entry.location, description: "전망" } }, at("confirmed")), false);
+  assert.equal(typedLine({ ...entry, note: PICKED_FROM_POST }), "");
+});
