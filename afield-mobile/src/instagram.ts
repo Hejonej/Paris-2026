@@ -485,7 +485,11 @@ export function placeNoteFromPost(
   const screenOthers = [...otherNames, ...(post.candidates || []).map((c) => c.name)];
   const screen = described || placeNoteFromScreen(post.capture?.screenText || "", name, screenOthers, post.caption);
   const places = new Set([...otherNames, ...(post.candidates || []).map((c) => c.name), name].map(key));
-  const caption = placeNoteFromCaption(post.caption, name, otherNames, places.size <= 1);
+  // Lines merged into this place already are its description: don't repeat them from the caption.
+  const caption = placeNoteFromCaption(post.caption, name, otherNames, places.size <= 1)
+    .split("\n")
+    .filter((l) => !described || (key(l) !== key(name) && !key(described).includes(key(l))))
+    .join("\n");
   if (!screen) return caption;
   if (!caption || key(screen).includes(key(caption))) return screen;
   const both = screen + "\n" + caption;

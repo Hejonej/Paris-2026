@@ -1,3 +1,4 @@
+import { Tick } from "../../../tick";
 import { Ionicons } from "@expo/vector-icons";
 import { rowWhen } from "../../../timeOfDay";
 import { collectPendingTransfers } from "../../../routeChecks";
@@ -601,16 +602,20 @@ export default function Plan() {
                           borderColor: ui.line,
                         }}
                       >
-                        <Text
-                          style={{
-                            fontSize: 18,
-                            fontWeight: "600",
-                            color: ui.ink,
-                          }}
-                        >
-                          {selected.has(row.id) ? "☑" : "□"} {rowWhen(row)} ·{" "}
-                          {placeText(row.name)}
-                        </Text>
+                        <View style={{ flexDirection: "row", gap: 12 }}>
+                          <Tick on={selected.has(row.id)} />
+                          <Text
+                            style={{
+                              flex: 1,
+                              fontSize: 18,
+                              lineHeight: 26,
+                              fontWeight: "600",
+                              color: ui.ink,
+                            }}
+                          >
+                            {rowWhen(row)} · {placeText(row.name)}
+                          </Text>
+                        </View>
                         <Text
                           style={{
                             fontSize: 16,
@@ -804,9 +809,7 @@ export default function Plan() {
                 alignItems: "center",
               }}
             >
-              <Text style={{ fontSize: 20, color: ui.blue }}>
-                {pendingConsent ? "☑" : "☐"}
-              </Text>
+              <Tick on={pendingConsent} />
               <Text
                 style={{ flex: 1, fontSize: 16, lineHeight: 22, color: ui.ink }}
               >

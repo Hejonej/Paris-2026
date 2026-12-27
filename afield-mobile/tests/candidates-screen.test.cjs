@@ -742,7 +742,7 @@ test("JSON screen imports only on approval and exposes imported posts after rest
   await act(async () =>
     reviewed.tree.root
       .findAll(
-        (n) => n.type === "Text" && n.children.includes("저장하고 위치 확인 →"),
+        (n) => n.type === "Text" && n.children.includes("저장하고 주소 확인 →"),
       )[0]
       .parent.props.onPress(),
   );
@@ -1273,7 +1273,7 @@ test("manual place entry goes directly to location confirmation without silently
       .findAll(
         (n) =>
           n.type === "Text" &&
-          n.children.includes("이 이름으로 저장하고 위치 확인"),
+          n.children.includes("이 이름으로 저장하고 주소 확인"),
       )[0]
       .parent.props.onPress(),
   );
@@ -3373,6 +3373,58 @@ test("a post with many places: confirming one moves to the next, and the list sh
   assert.equal(nextToConfirm(trip, postId, c).id, a);
   const all = { ...trip, importedPlaces: trip.importedPlaces.map((p) => ({ ...p, matchStatus: "confirmed" })) };
   assert.equal(nextToConfirm(all, postId, c), undefined);
+});
+
+test("one place split over several caption lines: tick, merge, undo and save from the bottom bar", async () => {
+  const seed = harness({ tripId: "paris" });
+  const base = await mountScreen(seed, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  const names = ["Camberwell Market", "12월 첫째 주", "로컬 느낌 마켓", "Geelong Market", "바다 야시장", "팔로우하고 정보 얻기"];
+  await act(async () =>
+    base.store.importInstagram("paris", [
+      { id: "m1", url: "https://www.instagram.com/p/Merge1/", name: "마켓 모음", caption: names.map((n) => "✔️ " + n).join("\n"),
+        owner: "", username: "", collection: "Test", category: "쇼핑",
+        candidates: names.map((name, i) => ({ id: `n${i}`, name, kind: "caption", confidence: "medium" })) },
+    ]),
+  );
+  const postId = base.store.trips[0].inspirations[0].id;
+  await act(async () => base.tree.unmount());
+  const h = harness({ tripId: "paris", postId }, seed.raw);
+  const v = await mountScreen(h, "src/app/trip/[tripId]/inspiration/[postId].tsx");
+  const box = (name) => v.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox" && n.props.accessibilityLabel === name)[0];
+  const tap = async (...list) => { for (const n of list) await act(async () => box(n).props.onPress()); };
+  const mergeAs = (name) => act(async () => v.tree.root.findAll((n) => n.type === "Pressable" && n.props.accessibilityLabel === `${name} 장소 이름으로 합치기`)[0].props.onPress());
+  const left = () => v.store.trips[0].inspirations[0].candidates.map((c) => c.name).join("|");
+
+  assert.equal(words(v.tree).includes("한 장소로 합치기"), false);
+  await tap(names[0]);
+  assert.equal(box(names[0]).props.accessibilityState.checked, true);
+  assert.equal(words(v.tree).includes("한 장소로 합치기"), false);
+  await tap(names[1], names[2]);
+  assert.ok(words(v.tree).includes("3개 골랐어요"));
+  await act(async () => tapText(v, "한 장소로 합치기"));
+  await mergeAs(names[0]);
+  assert.equal(left(), [names[0], names[3], names[4], names[5]].join("|"));
+
+  // Undo gives the lines and the ticks back.
+  await act(async () => tapText(v, "되돌리기"));
+  assert.equal(left(), names.join("|"));
+  assert.ok(words(v.tree).includes("3개 골랐어요"));
+  await act(async () => tapText(v, "한 장소로 합치기"));
+  await mergeAs(names[0]);
+
+  // The ticks are cleared, so the next place can be merged straight away; then both save at once.
+  assert.equal(box(names[0]).props.accessibilityState.checked, false);
+  await tap(names[3], names[4]);
+  await act(async () => tapText(v, "한 장소로 합치기"));
+  await mergeAs(names[3]);
+  await act(async () => tapText(v, "합친 2곳 저장하고 주소 확인 →"));
+  const saved = v.store.trips[0].importedPlaces;
+  assert.deepEqual([...saved.map((p) => p.name)], [names[0], names[3]]);
+  // Merged lines are in the memo once, not again from the caption.
+  assert.equal(saved[0].note.split("12월 첫째 주").length - 1, 1);
+  assert.equal(h.navigation.at(-1).params.placeId, saved[0].id);
+  assert.equal(left().includes(names[5]), true);
+  await act(async () => v.tree.unmount());
 });
 
 test("a single place action is shown directly, and a place taken out by mistake can be put back", async () => {

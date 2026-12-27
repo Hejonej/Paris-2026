@@ -1,3 +1,4 @@
+import { Tick } from "./tick";
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
@@ -118,7 +119,7 @@ export function FlightImport({
               onPress={() => set({ on: !row.on })}
               style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}
             >
-              <Text style={{ fontSize: 18, color: row.on ? ui.ink : ui.muted }}>{row.on ? "☑" : "☐"}</Text>
+              <Tick on={row.on} />
               <View style={{ flex: 1 }}>
                 <Text style={{ color: ui.ink, fontSize: 16, fontWeight: "600" }}>{sum.title}</Text>
                 <Text style={{ color: ui.muted, fontSize: 16, marginTop: 2 }}>
@@ -126,7 +127,7 @@ export function FlightImport({
                 </Text>
               </View>
             </Pressable>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8, marginLeft: 28 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8, marginLeft: 36 }}>
               {(["arrival", "transfer", "departure"] as const).map((k) => (
                 <Pressable
                   key={k}
