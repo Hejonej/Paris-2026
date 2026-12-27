@@ -1402,10 +1402,8 @@ test("imported-post landing makes choosing a place primary and skips already rev
   await act(async () => primary.parent.props.onPress());
   assert.equal(h.navigation.at(-1).params.postId, newPost.id);
   assert.equal(h.navigation.at(-1).params.review, "1");
-  assert.ok(
-    words(view.tree).indexOf("이어서 보기 →") <
-      words(view.tree).indexOf("다른 Instagram JSON 가져오기"),
-  );
+  await act(async () => tapLabel(view, "장소 가져오기·추가"));
+  assert.ok(words(view.tree).includes("다른 Instagram JSON 가져오기"));
   await act(async () => view.tree.unmount());
 });
 
@@ -3008,6 +3006,7 @@ test("tab opened from the tab bar keeps the trip even without a local tripId par
   const h = harness({ tripId: "paris" }, null, { localParams: {} });
   const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
   assert.ok(!words(view.tree).includes("여행 · 저장과 계획"));
+  await act(async () => tapLabel(view, "장소 가져오기·추가"));
   await act(async () => tapText(view, "Instagram JSON 가져오기"));
   const nav = h.navigation.at(-1);
   assert.ok(nav.pathname.endsWith("/instagram"));
@@ -3458,6 +3457,36 @@ test("capture screen: a copied Instagram link is saved and opened for review wit
   assert.ok(nav.pathname.endsWith("/inbox/[itemId]"));
   assert.equal(nav.params.tripId, "paris");
   assert.equal(view.inbox.state.items.length, 1);
+  await act(async () => view.tree.unmount());
+});
+test("saved places: every way to import opens from the + button that stays over the list", async () => {
+  const options = { clipboard: "" };
+  const h = harness({ tripId: "paris" }, null, options);
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/candidates.tsx");
+  const open = () => act(async () => tapLabel(view, "장소 가져오기·추가"));
+  // The button is outside the list, so it never scrolls away; nothing is left at the list's end.
+  const list = view.tree.root.findByType("FlatList");
+  assert.equal(list.findAll((n) => n.props.accessibilityLabel === "장소 가져오기·추가").length, 0);
+  assert.equal(list.props.ListFooterComponent, undefined);
+  assert.ok(!words(view.tree).includes("스크린샷 · 화면 녹화에서 찾기"));
+  await open();
+  await act(async () => tapText(view, "스크린샷 · 화면 녹화에서 찾기"));
+  assert.ok(h.navigation.at(-1).pathname.endsWith("/capture"));
+  assert.equal(view.tree.root.findAllByType("Modal").length, 0);
+  await open();
+  await act(async () => tapText(view, "이름으로 찾아 추가"));
+  assert.equal(h.navigation.at(-1).params.tab, "manual");
+  // Nothing copied: the sheet stays open and says what to do.
+  const before = h.navigation.length;
+  await open();
+  await act(async () => tapText(view, "복사한 인스타 링크 붙여넣기"));
+  assert.equal(h.navigation.length, before);
+  assert.ok(words(view.tree).includes("복사한 링크가 없어요"));
+  options.clipboard = "https://www.instagram.com/p/ABC123/ 멜버른 카페";
+  await act(async () => tapText(view, "복사한 인스타 링크 붙여넣기"));
+  assert.ok(h.navigation.at(-1).pathname.endsWith("/inbox/[itemId]"));
+  assert.equal(h.navigation.at(-1).params.tripId, "paris");
+  assert.equal(view.tree.root.findAllByType("Modal").length, 0);
   await act(async () => view.tree.unmount());
 });
 test("the + sheet saves a one-line description and the timeline shows it as typed", async () => {
