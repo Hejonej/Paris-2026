@@ -19,6 +19,7 @@ import { PlaceRowBody } from "../../../../placeRow";
 import { PhotoSource, usePhotoList } from "../../../../placePhotoUI";
 import { photoTarget } from "../../../../placePhotos";
 import { TaskRow } from "../../../../taskRow";
+import { SheetLine } from "../../../../readingUI";
 import { placeText } from "../../../../placeText";
 import { datesText, placeWords, searchScore } from "../../../../savedSearch";
 import React, { useCallback, useEffect, useState } from "react";
@@ -59,6 +60,8 @@ export default function Candidates() {
   );
   const [placeFilter, setPlaceFilter] = useState("all");
   const [linkNote, setLinkNote] = useState("");
+  // Every way to bring a place in, one tap from anywhere in the list.
+  const [addOpen, setAddOpen] = useState(false);
   const inbox = useInbox();
   // Multi-city chapters: places by city ("" = city not known yet).
   const cityTabs = trip && multiCity(trip) ? tripCities(trip).map((c) => c.city) : [];
@@ -201,35 +204,27 @@ export default function Candidates() {
     if (!raw.trim()) return setLinkNote("복사한 링크가 없어요. 인스타에서 ‘링크 복사’를 누른 뒤 다시 눌러 주세요.");
     const r = await inbox.receive({ text: raw, via: "clipboard" });
     if (!r.ok || !r.itemId) return setLinkNote(r.message);
+    setAddOpen(false);
     router.push({ pathname: "/inbox/[itemId]", params: { itemId: r.itemId, tripId } });
   }
-  const importRow = (icon: React.ComponentProps<typeof Ionicons>["name"], title: string, pathname: "/trip/[tripId]/capture" | "/trip/[tripId]/instagram" | "paste") => (
-    <Pressable
-      key={pathname}
-      accessibilityRole="button"
-      onPress={() => (pathname === "paste" ? void pasteLink() : router.push({ pathname, params: { tripId, returnTo, date } }))}
-      style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingHorizontal: 14, borderRadius: 14, backgroundColor: ui.surface, marginBottom: 8 }}
-    >
-      <Ionicons name={icon} size={22} color={ui.ink} />
-      <Text style={{ flex: 1, fontSize: 16, fontWeight: "600", color: ui.ink }}>{title}</Text>
-      <Ionicons name="chevron-forward" size={18} color={ui.muted} />
-    </Pressable>
-  );
-  const importMore = (
-    <>
-      <Text style={{ fontSize: 16, fontWeight: "800", color: ui.ink, marginBottom: 8 }}>더 가져오기</Text>
-      {importRow("link", "복사한 인스타 링크 붙여넣기", "paste")}
-      {!!linkNote && <Text accessibilityRole="alert" style={{ fontSize: 16, color: ui.danger, marginBottom: 8 }}>{linkNote}</Text>}
-      {importRow("images-outline", "스크린샷 · 화면 녹화에서 찾기", "/trip/[tripId]/capture")}
-      {importRow("document-text-outline", posts.length ? "다른 Instagram JSON 가져오기" : "Instagram JSON 가져오기", "/trip/[tripId]/instagram")}
-    </>
-  );
+  function openAdd() {
+    setLinkNote("");
+    setAddOpen(true);
+  }
+  function addVia(pathname: "/trip/[tripId]/capture" | "/trip/[tripId]/instagram") {
+    setAddOpen(false);
+    router.push({ pathname, params: { tripId, returnTo, date } });
+  }
+  function addByName() {
+    setAddOpen(false);
+    router.push({ pathname: "/trip/[tripId]/recommend", params: { tripId, tab: "manual" } });
+  }
   return (
     <View style={{ flex: 1, backgroundColor: ui.bg }}>
     <FlatList
       scrollEnabled={!swiping}
       style={{ backgroundColor: ui.bg, flex: 1 }}
-      contentContainerStyle={{ padding: 20, paddingBottom: 80 }}
+      contentContainerStyle={{ padding: 20, paddingBottom: 96 }}
       data={rows}
       {...photoList}
       keyExtractor={(r) => r.kind + r.id}
@@ -309,16 +304,30 @@ export default function Candidates() {
         ) : (
         <View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 8 }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="장소 직접 추가"
-              onPress={() => router.push({ pathname: "/trip/[tripId]/recommend", params: { tripId, tab: "manual" } })}
-              style={{ height: 36, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 18, backgroundColor: ui.ink }}
-            >
-              <Ionicons name="add" size={18} color="#fff" />
-              <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>추가</Text>
-            </Pressable>
-            <View style={{ flex: 1 }} />
+            {cityTabs.length > 0 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: 16 }}>
+                {[
+                  { id: "all", label: `전체 ${list.length}` },
+                  ...cityTabs
+                    .map((c) => ({ id: c, n: list.filter((p) => cityOf(p) === c).length }))
+                    .filter((c) => c.n > 0 || c.id === cityFilter)
+                    .map((c) => ({ id: c.id, label: `${cityName(c.id)} ${c.n}` })),
+                  ...(list.some((p) => !cityOf(p)) ? [{ id: "", label: `도시 미정 ${list.filter((p) => !cityOf(p)).length}` }] : []),
+                ].map((c) => (
+                  <Pressable
+                    key={c.id || "none"}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: cityFilter === c.id }}
+                    onPress={() => setCityFilter(c.id)}
+                    style={{ minHeight: 40, justifyContent: "center", borderBottomWidth: 2, borderColor: cityFilter === c.id ? ui.ink : "transparent" }}
+                  >
+                    <Text style={{ fontSize: 16, fontWeight: "600", color: cityFilter === c.id ? ui.ink : ui.muted }}>{c.label}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : (
+              <View style={{ flex: 1 }} />
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="장소 검색"
@@ -346,28 +355,6 @@ export default function Candidates() {
               )}
             </Pressable>
           </View>
-          {cityTabs.length > 0 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} contentContainerStyle={{ gap: 16 }}>
-              {[
-                { id: "all", label: `전체 ${list.length}` },
-                ...cityTabs
-                  .map((c) => ({ id: c, n: list.filter((p) => cityOf(p) === c).length }))
-                  .filter((c) => c.n > 0 || c.id === cityFilter)
-                  .map((c) => ({ id: c.id, label: `${cityName(c.id)} ${c.n}` })),
-                ...(list.some((p) => !cityOf(p)) ? [{ id: "", label: `도시 미정 ${list.filter((p) => !cityOf(p)).length}` }] : []),
-              ].map((c) => (
-                <Pressable
-                  key={c.id || "none"}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: cityFilter === c.id }}
-                  onPress={() => setCityFilter(c.id)}
-                  style={{ minHeight: 40, justifyContent: "center", borderBottomWidth: 2, borderColor: cityFilter === c.id ? ui.ink : "transparent" }}
-                >
-                  <Text style={{ fontSize: 16, fontWeight: "600", color: cityFilter === c.id ? ui.ink : ui.muted }}>{c.label}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
           {searching && (
             <Field
               accessibilityLabel="저장 장소 검색"
@@ -534,7 +521,7 @@ export default function Candidates() {
                 ) : (
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => router.push({ pathname: "/trip/[tripId]/recommend", params: { tripId, tab: "manual" } })}
+                    onPress={openAdd}
                     style={{ height: 44, paddingHorizontal: 18, borderRadius: 22, backgroundColor: ui.ink, flexDirection: "row", alignItems: "center", gap: 6 }}
                   >
                     <Ionicons name="add" size={20} color="#fff" />
@@ -546,11 +533,6 @@ export default function Candidates() {
           )}
         </View>
         )
-      }
-      ListFooterComponent={
-        <View style={{ marginTop: 20 }}>
-          {importMore}
-        </View>
       }
       renderItem={({ item: r }) =>
         r.kind === "post" ? (
@@ -697,6 +679,23 @@ export default function Candidates() {
         />
       </Sheet>
     )}
+    {!!trip && !editing && (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="장소 가져오기·추가"
+        onPress={openAdd}
+        style={{ position: "absolute", right: 16, bottom: 16, width: 56, height: 56, borderRadius: 28, backgroundColor: ui.ink, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.16, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 4 }}
+      >
+        <Ionicons name="add" size={30} color="#fff" />
+      </Pressable>
+    )}
+    <Sheet visible={addOpen} title="장소 가져오기" onClose={() => setAddOpen(false)}>
+      <SheetLine icon="link" label="복사한 인스타 링크 붙여넣기" onPress={() => void pasteLink()} />
+      {!!linkNote && <Text accessibilityRole="alert" style={{ fontSize: 16, lineHeight: 22, color: ui.danger, marginBottom: 8 }}>{linkNote}</Text>}
+      <SheetLine icon="images-outline" label="스크린샷 · 화면 녹화에서 찾기" onPress={() => addVia("/trip/[tripId]/capture")} />
+      <SheetLine icon="search" label="이름으로 찾아 추가" onPress={addByName} />
+      <SheetLine icon="document-text-outline" label={posts.length ? "다른 Instagram JSON 가져오기" : "Instagram JSON 가져오기"} onPress={() => addVia("/trip/[tripId]/instagram")} />
+    </Sheet>
     {editing && !undo && (
       <View
         accessibilityLiveRegion="polite"
@@ -711,7 +710,7 @@ export default function Candidates() {
     {!!undo && (
       <View
         accessibilityLiveRegion="polite"
-        style={{ position: "absolute", left: 16, right: 16, bottom: 16, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: ui.ink, borderRadius: 10, paddingHorizontal: 16, minHeight: 48 }}
+        style={{ position: "absolute", left: 16, right: 16, bottom: editing ? 16 : 84, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: ui.ink, borderRadius: 10, paddingHorizontal: 16, minHeight: 48 }}
       >
         <Text style={{ flex: 1, color: "#fff", fontSize: 16 }} numberOfLines={2}>
           {undo.text}
