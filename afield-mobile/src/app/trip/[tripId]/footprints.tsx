@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
+  Easing,
   Platform,
   Pressable,
   ScrollView,
@@ -11,7 +12,8 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import MapView, { Polyline } from "react-native-maps";
+import MapView from "react-native-maps";
+import Svg, { Path } from "react-native-svg";
 import { captureRef } from "react-native-view-shot";
 import { Pedometer } from "expo-sensors";
 import * as Haptics from "expo-haptics";
@@ -37,9 +39,10 @@ import {
   loadMemory,
   pathKm,
   rememberGeo,
-  softPath,
   stepLine,
+  walkPlan,
   type FootprintMemory,
+  type Walk,
 } from "../../../footprints";
 import { localToday } from "../../../planner";
 
@@ -51,12 +54,57 @@ const PIN_GAP = 31;
 // What lies on the map: the replay button above, the summary (or the picked place) below.
 const TOP = 48;
 const BOTTOM = 96;
-const STAMP_GAP = 320;
 type Steps =
   | { state: "loading" }
   | { state: "ok"; steps: number }
   /** `help`: something the traveler can fix, so it is worth a line on screen. */
   | { state: "none"; help?: string };
+
+const Line = Animated.createAnimatedComponent(Path);
+/**
+ * The way walked, drawn from number to number. It lies over the still map instead of in it:
+ * the map can only take a line off and put a new one on, which blinks.
+ */
+function Trail({ walk, size, playKey }: { walk: Walk; size: { width: number; height: number }; playKey: number }) {
+  const left = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    left.setValue(1);
+    let clock = 0;
+    const play = Animated.sequence(
+      walk.legs.map((leg) => {
+        const delay = leg.start - clock;
+        clock = leg.start + leg.duration;
+        return Animated.timing(left, {
+          toValue: 1 - leg.until,
+          delay,
+          duration: leg.duration,
+          easing: Easing.inOut(Easing.quad),
+          // Drawing a line is not something the native driver can animate.
+          useNativeDriver: false,
+        });
+      }),
+    );
+    play.start();
+    return () => play.stop();
+  }, [walk, playKey]);
+  if (!walk.length) return null;
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Svg width={size.width} height={size.height}>
+        <Line
+          d={walk.d}
+          fill="none"
+          stroke="rgb(61,61,58)"
+          strokeOpacity={0.62}
+          strokeWidth={2}
+          strokeLinejoin="round"
+          strokeDasharray={[walk.length, walk.length + 1]}
+          strokeDashoffset={left.interpolate({ inputRange: [0, 1], outputRange: [0, walk.length] })}
+        />
+      </Svg>
+    </View>
+  );
+}
 
 function Pin({
   x,
@@ -97,7 +145,7 @@ function Pin({
       clearTimeout(t);
       play.stop();
     };
-  }, [playKey]);
+  }, [playKey, delay]);
   const size = selected ? PIN_ON : PIN;
   return (
     <Animated.View
@@ -141,7 +189,6 @@ export default function Footprints() {
   const [steps, setSteps] = useState<Steps>({ state: "loading" });
   const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
   const [playKey, setPlayKey] = useState(0);
-  const [lineShown, setLineShown] = useState(false);
   const [selected, setSelected] = useState("");
   const [viewing, setViewing] = useState<JournalEntry | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -244,17 +291,15 @@ export default function Footprints() {
       const pts = await Promise.all(
         shown.map((c) => map.current!.pointForCoordinate({ latitude: c.lat, longitude: c.lng })),
       );
-      setPoints(pts.map((p) => ({ x: p.x, y: p.y })));
+      const next = pts.map((p) => ({ x: p.x, y: p.y }));
+      // The map reports more than once; the same spots must not start the walk again.
+      setPoints((now) =>
+        now.length === next.length && now.every((p, i) => Math.hypot(p.x - next[i].x, p.y - next[i].y) < 1) ? now : next,
+      );
     } catch {}
   }, [shown]);
 
-  // Stamp the numbers one by one once the map has settled; draw the path after the last one.
-  useEffect(() => {
-    setLineShown(false);
-    if (!points.length) return;
-    const t = setTimeout(() => setLineShown(true), STAMP_GAP * points.length + 300);
-    return () => clearTimeout(t);
-  }, [points.length, playKey]);
+  const walk = useMemo(() => walkPlan(points), [points]);
 
   if (!trip || !day)
     return (
@@ -367,15 +412,8 @@ export default function Footprints() {
                       onPress={() => setSelected("")}
                       onMapReady={() => setTimeout(measure, 350)}
                       onRegionChangeComplete={() => void measure()}
-                    >
-                      {lineShown && shown.length > 1 && (
-                        <Polyline
-                          coordinates={softPath(shown).map((c) => ({ latitude: c.lat, longitude: c.lng }))}
-                          strokeColor="rgba(61,61,58,0.62)"
-                          strokeWidth={2}
-                        />
-                      )}
-                    </MapView>
+                    />
+                    <Trail walk={walk} size={size} playKey={playKey} />
                     {points.map((p, i) => {
                       const f = placed[i];
                       return f ? (
@@ -386,7 +424,7 @@ export default function Footprints() {
                           number={prints.indexOf(f) + 1}
                           name={f.name}
                           selected={f.entryId === selected}
-                          delay={200 + i * STAMP_GAP}
+                          delay={walk.stampAt[i]}
                           playKey={playKey}
                           onPress={() => pick(f.entryId)}
                         />
