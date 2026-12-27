@@ -11,15 +11,19 @@ import type { ItemStatus } from "../../inbox";
 import { platformLabel } from "../../capture";
 import { Chip, ItemRow, Segments, statusLabel } from "../../inboxUI";
 import { routeValue } from "../../route";
+import { ShoppingPanel } from "../../shoppingUI";
+import { shoppingCounts } from "../../shopping";
 
 export default function InboxHome() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ tab?: string; notice?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; notice?: string; trip?: string }>();
   const inbox = useInbox();
   const { trips } = useTrips();
-  const [tab, setTab] = useState<"shares" | "library">(
-    routeValue(params.tab) === "library" ? "library" : "shares",
+  const initialTab = routeValue(params.tab);
+  const [tab, setTab] = useState<"shares" | "library" | "shopping">(
+    initialTab === "library" || initialTab === "shopping" ? initialTab : "shares",
   );
+  const shop = shoppingCounts(inbox.state);
   const [text, setText] = useState("");
   const [message, setMessage] = useState(routeValue(params.notice));
   const [busy, setBusy] = useState(false);
@@ -109,6 +113,7 @@ export default function InboxHome() {
         options={[
           { id: "shares", label: `받은 공유 ${items.filter((i) => itemStatus(i) !== "done").length}` },
           { id: "library", label: `내 보관함 ${inbox.state.library.length}` },
+          { id: "shopping", label: `쇼핑템 ${shop.left}` },
         ]}
       />
       {tab === "shares" && (
@@ -160,6 +165,7 @@ export default function InboxHome() {
           )}
         </>
       )}
+      {tab === "shopping" && <ShoppingPanel initialFilter={routeValue(params.trip) || "all"} />}
       {tab === "library" && (
         <>
           <Text style={{ fontSize: 13, color: ui.muted, marginBottom: 4, lineHeight: 19 }}>

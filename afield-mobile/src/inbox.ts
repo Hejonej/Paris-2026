@@ -1,6 +1,8 @@
 import { extractCandidates, guessCategory, instagramUrl, stableId, confirmCandidates } from "./instagram";
 import { platformLabel, sourceLink, mergeExtraction, validCandidate, validSourceFields } from "./capture";
 import type { ExtractionOutcome } from "./capture";
+import { validShopping } from "./shopping";
+import type { ShoppingItem } from "./shopping";
 import type {
   Trip,
   InspirationPost,
@@ -36,6 +38,9 @@ export type InboxItem = {
   // The same shape a trip uses for posts, so extraction and the trip review flow are reused.
   post: InspirationPost;
   decisions: CandidateDecision[];
+  // Candidates moved to the shopping list (products, not places). Kept apart from `decisions` so
+  // older app versions, which only know library/trip/rejected, still read the inbox.
+  shopped?: string[];
   archivedAt?: string;
 };
 export type LibraryPlace = {
@@ -52,7 +57,7 @@ export type LibraryPlace = {
   // Trips this place was later linked to. The place stays in the library.
   tripIds?: string[];
 };
-export type InboxState = { version: 1; items: InboxItem[]; library: LibraryPlace[] };
+export type InboxState = { version: 1; items: InboxItem[]; library: LibraryPlace[]; shopping?: ShoppingItem[] };
 export const emptyInbox = (): InboxState => ({ version: 1, items: [], library: [] });
 
 const key = (s: string) =>
@@ -233,7 +238,7 @@ export function addInboxItem(state: InboxState, item: InboxItem) {
 const rank = (r: Readable) => ["link_only", "title", "text", "screen"].indexOf(r);
 
 export function pendingCandidates(item: InboxItem): ExtractedCandidate[] {
-  const decided = new Set(item.decisions.map((d) => d.candidateId));
+  const decided = new Set([...item.decisions.map((d) => d.candidateId), ...(item.shopped || [])]);
   return item.post.candidates.filter((c) => !decided.has(c.id));
 }
 export type ItemStatus = "needs_screenshot" | "to_review" | "done";
@@ -503,6 +508,7 @@ export function validInbox(raw: unknown): raw is InboxState {
     s.version === 1 &&
     Array.isArray(s.items) &&
     Array.isArray(s.library) &&
+    (s.shopping === undefined || validShopping(s.shopping)) &&
     s.items.every(
       (i: any) =>
         i &&
@@ -511,6 +517,7 @@ export function validInbox(raw: unknown): raw is InboxState {
         ["share", "clipboard", "typed"].includes(i.via) &&
         ["link_only", "title", "text", "screen"].includes(i.readable) &&
         (i.archivedAt === undefined || typeof i.archivedAt === "string") &&
+        (i.shopped === undefined || (Array.isArray(i.shopped) && i.shopped.every((x: unknown) => typeof x === "string"))) &&
         Array.isArray(i.decisions) &&
         i.decisions.every(
           (d: any) =>

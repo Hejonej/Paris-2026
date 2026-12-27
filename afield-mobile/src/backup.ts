@@ -82,8 +82,17 @@ export function mergeInbox(current: InboxState, incoming: InboxState) {
       library.push(p);
       added++;
     }
+  const shopping = [...(current.shopping || [])];
+  for (const x of incoming.shopping || [])
+    if (!shopping.some((s) => s.id === x.id)) {
+      shopping.push(x);
+      added++;
+    }
   items.sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1));
-  return { inbox: { ...current, items, library }, added };
+  return {
+    inbox: { ...current, items, library, ...(shopping.length ? { shopping } : {}) },
+    added,
+  };
 }
 // Photos and screenshots are files on the old install; their paths will not open here.
 export function countFileLinks(b: Backup) {

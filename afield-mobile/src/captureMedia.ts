@@ -113,18 +113,25 @@ async function persistAssets(
 }
 
 // Downscaled JPEG copies for upload only; the stored originals are untouched.
-// 1280px on the long edge keeps small caption text legible while each image stays ~150–300KB.
+// Phone screenshots are tall (1320×2868): at 1280px the small overlay text on a slide (a shop's
+// one-line review under its name) was too blurry to read, so a few images go up at 2048px, the
+// most the vision model takes at "high" detail. Long recordings (many frames) stay smaller.
+export function uploadLongEdge(count: number) {
+  return count <= 8 ? 2048 : count <= 16 ? 1600 : 1280;
+}
 export async function uploadImages(media: CaptureMedia[]): Promise<ExtractImage[]> {
   const out: ExtractImage[] = [];
-  for (const m of media.slice(0, 24)) {
+  const picked = media.slice(0, 24);
+  const edge = uploadLongEdge(picked.length);
+  for (const m of picked) {
     const context = ImageManipulator.manipulate(m.uri);
     const long = Math.max(m.width || 0, m.height || 0);
-    if (long > 1280)
+    if (long > edge)
       context.resize(
-        (m.height || 0) > (m.width || 0) ? { height: 1280 } : { width: 1280 },
+        (m.height || 0) > (m.width || 0) ? { height: edge } : { width: edge },
       );
     const ref = await context.renderAsync();
-    const saved = await ref.saveAsync({ compress: 0.7, format: SaveFormat.JPEG, base64: true });
+    const saved = await ref.saveAsync({ compress: 0.75, format: SaveFormat.JPEG, base64: true });
     if (saved.base64)
       out.push({ id: m.id, mediaType: "image/jpeg", data: saved.base64, frameAtMs: m.frameAtMs });
   }
