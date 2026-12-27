@@ -4814,3 +4814,65 @@ test("schedule: 건너뛰기 on the next card keeps the stop on the day as 못 �
   assert.equal(view.store.trips[0].skipped.length, 2);
   await act(async () => view.tree.unmount());
 });
+
+test("a stop's memo is written and changed on the schedule itself, and only the memo changes", async () => {
+  const auto = "게시물에서 고른 장소예요. 지도에서 방문할 지점이 맞는지 확인해 주세요.";
+  const saved = (id, name, extra = {}) => ({
+    id, name, category: "", area: "Sydney", description: auto, image: "", sourcePostIds: [], matchStatus: "confirmed", query: `${name}, Sydney`, ...extra,
+  });
+  const date = "2026-12-28";
+  const stop = (id, name, extra = {}) => ({ id, time: "14:00", name, ...extra });
+  const trip = {
+    id: "syd", name: "Sydney", city: "Sydney", start: date, end: date, candidates: ["opera", "bar"], inspirations: [],
+    importedPlaces: [saved("opera", "Opera House"), saved("bar", "Opera Bar", { note: "해 질 때" })],
+    days: [{ date, items: [
+      stop("a", "Opera House", { placeId: "opera" }),
+      stop("b", "Opera Bar", { location: { label: "Opera Bar", query: "Opera Bar, Sydney", description: auto, placeId: "bar" } }),
+      stop("c", "Walk", { location: { label: "Walk", query: "The Rocks, Sydney", description: "골목 산책" } }),
+      stop("d", "Free time"),
+    ] }],
+  };
+  const view = await mountScreen(harness({ tripId: "syd", date }, JSON.stringify([trip])), "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  const now = () => view.store.trips.find((t) => t.id === "syd");
+  const start = JSON.parse(JSON.stringify(now()));
+  await unfold(view);
+  assert.equal(words(view.tree).includes("게시물에서 고른 장소예요"), false);
+  assert.ok(words(view.tree).includes("해 질 때"));
+  assert.ok(words(view.tree).includes("골목 산책"));
+  const field = () => view.tree.root.findAllByType("TextInput").find((n) => n.props.accessibilityLabel === "일정 메모");
+  const write = async (label, text) => {
+    await act(async () => tapLabel(view, label));
+    await act(async () => field().props.onChangeText(text));
+    await act(async () => tapText(view, "메모 저장"));
+    assert.equal(field(), undefined);
+  };
+  // A saved place: its memo, and nothing else in the trip.
+  await write("Opera House 메모 쓰기", "투어 10시");
+  const want = JSON.parse(JSON.stringify(start));
+  want.importedPlaces[0].note = "투어 10시";
+  assert.deepEqual(JSON.parse(JSON.stringify(now())), want);
+  assert.ok(words(view.tree).includes("투어 10시"));
+  await act(async () => tapText(view, "되돌리기"));
+  assert.deepEqual(JSON.parse(JSON.stringify(now())), start);
+  // An existing memo opens with its text; closing without saving keeps both the memo and the draft.
+  await act(async () => tapLabel(view, "Opera Bar 내 메모: 해 질 때. 눌러서 고치기"));
+  assert.equal(field().props.value, "해 질 때");
+  await act(async () => field().props.onChangeText("해 질 때, 바깥 자리"));
+  await act(async () => tapLabel(view, "Opera Bar · 메모 닫기"));
+  assert.deepEqual(JSON.parse(JSON.stringify(now())), start);
+  await act(async () => tapLabel(view, "Opera Bar 내 메모: 해 질 때. 눌러서 고치기"));
+  assert.equal(field().props.value, "해 질 때, 바깥 자리");
+  await act(async () => tapText(view, "메모 저장"));
+  assert.equal(now().importedPlaces[1].note, "해 질 때, 바깥 자리");
+  // A stop with no saved place keeps the memo itself; its description is there to edit, not lost.
+  await act(async () => tapLabel(view, "Walk 메모 쓰기"));
+  assert.equal(field().props.value, "골목 산책");
+  await act(async () => field().props.onChangeText("골목 산책, 토요일 시장"));
+  await act(async () => tapText(view, "메모 저장"));
+  assert.equal(now().days[0].items[2].note, "골목 산책, 토요일 시장");
+  await write("Free time 메모 쓰기", "쉬기");
+  assert.equal(now().days[0].items[3].note, "쉬기");
+  await write("Free time 이 일정 메모: 쉬기. 눌러서 고치기", "낮잠");
+  assert.equal(now().days[0].items[3].note, "낮잠");
+  await act(async () => view.tree.unmount());
+});

@@ -1,6 +1,6 @@
 import { guessTripCity, multiCity } from "./tripCity";
 import { placeText } from "./placeText";
-import { places } from "./data";
+import { PICKED_FROM_POST, places } from "./data";
 import type {
   Trip,
   InspirationPost,
@@ -555,8 +555,7 @@ export function confirmCandidates(
       name: candidate.name,
       category: post.category,
       area: city,
-      description:
-        "게시물에서 고른 장소예요. 지도에서 방문할 지점이 맞는지 확인해 주세요.",
+      description: PICKED_FROM_POST,
       image: "",
       query: candidate.name + " " + (city || trip.city),
       sourcePostIds: [post.id],

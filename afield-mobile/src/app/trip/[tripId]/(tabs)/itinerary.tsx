@@ -1,4 +1,5 @@
-import { placeIdOfEntry } from "../../../../entryPlace";
+import { placeIdOfEntry, stopMemo, type StopMemo } from "../../../../entryPlace";
+import { MemoEditor, MemoLine } from "../../../../stopMemoUI";
 import { TripShareSheet } from "../../../../tripShareUI";
 import { dayVisits, visitEligible } from "../../../../visits";
 import { Sheet } from "../../../../sheet";
@@ -58,6 +59,8 @@ import {
   entryDescription,
   currentRouteNote,
   entryNote,
+  NOTHING_YET,
+  outdatedAutoLine,
   typedLine,
   navigationUrl,
   directionsUrl,
@@ -108,6 +111,8 @@ export default function Itinerary() {
     applyChatDays,
     excludeStop,
     confirmPlace,
+    setPlaceNote,
+    setEntryLine,
   } = useTrips();
   const inbox = useInbox();
   const trip = trips.find((t) => t.id === tripId);
@@ -117,7 +122,6 @@ export default function Itinerary() {
     );
   const { pendingPosts } = inspirationProgress(trip);
   const [selection, setSelection] = useState(date || "");
-  const [openNotes, setOpenNotes] = useState<Set<string>>(() => new Set());
   // Stops start folded (number, name, kind, red warnings); the triangle opens notes and buttons.
   const [openStops, setOpenStops] = useState<Set<string>>(() => new Set());
   const toggleStop = (id: string) =>
@@ -152,6 +156,11 @@ export default function Itinerary() {
   const [cantGoFor, setCantGoFor] = useState<string | null>(null);
   // 날짜 변경: the stop's id, or "" to pick the stop first.
   const [moveFor, setMoveFor] = useState<string | null>(null);
+  // 메모: the stop being written on, and where its memo is kept.
+  const [memoFor, setMemoFor] = useState<{ entry: Entry; date: string; memo: StopMemo } | null>(null);
+  // Closing the sheet by accident keeps what was typed until it is saved.
+  const memoDrafts = useRef(new Map<string, string>());
+  const memoKey = (m: { entry: Entry; memo: StopMemo }) => m.memo.placeId || `entry:${m.entry.id}`;
   const [error, setError] = useState("");
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -269,6 +278,23 @@ export default function Itinerary() {
     setError("");
     editHaptic();
     showToast(message);
+    return "";
+  }
+  function openMemo(entry: Entry, own = false) {
+    if (trip && day) setMemoFor({ entry, date: day.date, memo: stopMemo(trip, entry, own) });
+  }
+  /** Returns the problem, or "" when saved. */
+  function saveMemo(text: string): string {
+    if (!memoFor) return "";
+    const { entry, date, memo } = memoFor;
+    const write = (v: string) => (memo.placeId ? setPlaceNote(tripId, memo.placeId, v) : setEntryLine(tripId, date, entry.id, v));
+    const r = write(text);
+    if (!r.ok) return r.message;
+    memoDrafts.current.delete(memoKey(memoFor));
+    setMemoFor(null);
+    setError("");
+    editHaptic();
+    showToast(r.message, () => write(memo.text));
     return "";
   }
   const skippedAt = useRef(0);
@@ -1188,7 +1214,7 @@ export default function Itinerary() {
               <Keep
                 deps={[
                   trips, tripId, day.date, compact, unfolded, row.dragging, row.shift, sortPick, inbox.state,
-                  openNotes.has(item.id), expandedReasons.has(item.id), railTop(item.id), railBottom(item.id),
+                  expandedReasons.has(item.id), railTop(item.id), railBottom(item.id),
                 ]}
                 render={() => {
             const flight = trip ? flightStep(item, trip) : undefined;
@@ -1233,9 +1259,12 @@ export default function Itinerary() {
             const booked = !!trip && !flight && pinnedTime(trip, day.date, item);
             // What the stop says about itself. Folded, its first line shows with 더보기; a stop with
             // nothing to say shows only its name and 종류, so the line itself means "there is more".
-            const about =
-              item.note?.trim() || entryLocation(item)
-                ? typedLine(item) || currentRouteNote(
+            const typed = typedLine(item);
+            const stale = outdatedAutoLine(item, trip);
+            const about = stale
+              ? typed
+              : item.note?.trim() || entryLocation(item)
+                ? typed || currentRouteNote(
                     entryDescription(stop.suggestion ? stop.entry : item),
                     [
                       ...day.items.slice(0, index).flatMap((e) => [e.name, entryLocation(e)?.label || ""]),
@@ -1243,6 +1272,8 @@ export default function Itinerary() {
                     ],
                   )
                 : "";
+            const described = (about || entryDescription(item)).trim();
+            const shownAbout = stale || described === NOTHING_YET ? "" : described;
             const buys = placeShopping(shoppingList(inbox.state), [item.name, entryLocation(item)?.label], tripId, stopNames);
             const left = buys.filter((x) => !x.boughtAt).length;
             const preview = [left ? `살 것 ${left}` : "", (note || about || "").trim().replace(/\s+/g, " ")].filter(Boolean).join(" · ");
@@ -1255,7 +1286,8 @@ export default function Itinerary() {
                 hitSlop={{ top: 8, bottom: 10 }}
                 style={[styles.more, !!flight && { flexGrow: 0 }, hide]}
               >
-                {(unfolded || !!flight) && (
+                {/* A row whose only line was the app's own keeps its arrow. */}
+                {(unfolded || !!flight || (stale && !preview)) && (
                   <Ionicons name={unfolded ? "chevron-up" : "chevron-down"} size={16} color={ui.faint} />
                 )}
               </Pressable>
@@ -1467,50 +1499,27 @@ export default function Itinerary() {
                       </Text>
                     )}
                     {!!note && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`${placeText(item.name)} 내 메모: ${note}`}
-                        accessibilityState={{ expanded: openNotes.has(item.id) }}
-                        onPress={() =>
-                          setOpenNotes((old) => {
-                            const next = new Set(old);
-                            next.has(item.id)
-                              ? next.delete(item.id)
-                              : next.add(item.id);
-                            return next;
-                          })
-                        }
-                        style={{
-                          flexDirection: "row",
-                          gap: 6,
-                          alignItems: "flex-start",
-                          paddingVertical: 4,
-                          marginTop: 2,
-                        }}
-                      >
-                        <Ionicons
-                          name="create-outline"
-                          size={15}
-                          color={ui.accent}
-                          style={{ marginTop: 2 }}
-                        />
-                        <Text
-                          style={{
-                            flex: 1,
-                            fontSize: 16,
-                            lineHeight: 22,
-                            color: ui.ink,
-                          }}
-                          numberOfLines={openNotes.has(item.id) ? undefined : 3}
-                        >
-                          {note}
-                        </Text>
-                      </Pressable>
+                      <MemoLine
+                        label={`${placeText(item.name)} 내 메모: ${note}. 눌러서 고치기`}
+                        text={note}
+                        onPress={() => !live.pressBlocked() && openMemo(item)}
+                      />
                     )}
-                    {!!(about || entryDescription(item)).trim() && (
-                      <Text style={styles.description} numberOfLines={item.origin === "ai" ? 2 : 5}>
-                        {about || entryDescription(item)}
-                      </Text>
+                    {typed ? (
+                      <MemoLine
+                        label={`${placeText(item.name)} 이 일정 메모: ${typed}. 눌러서 고치기`}
+                        text={typed}
+                        onPress={() => !live.pressBlocked() && openMemo(item, true)}
+                      />
+                    ) : (
+                      !!shownAbout && (
+                        <Text style={styles.description} numberOfLines={item.origin === "ai" ? 2 : 5}>
+                          {shownAbout}
+                        </Text>
+                      )
+                    )}
+                    {!note && !typed && (
+                      <MemoLine label={`${placeText(item.name)} 메모 쓰기`} onPress={() => !live.pressBlocked() && openMemo(item)} />
                     )}
                     {location &&
                       (stop.suggestion ||
@@ -2022,6 +2031,17 @@ export default function Itinerary() {
           )}
         </Sheet>
       )}
+      <Sheet visible={!!memoFor} title={memoFor ? `${placeText(memoFor.entry.name)} · 메모` : ""} onClose={() => setMemoFor(null)}>
+        {!!memoFor && (
+          <MemoEditor
+            key={memoFor.entry.id}
+            memo={memoFor.memo}
+            draft={memoDrafts.current.get(memoKey(memoFor))}
+            onDraft={(v) => memoDrafts.current.set(memoKey(memoFor), v)}
+            onSave={saveMemo}
+          />
+        )}
+      </Sheet>
       {!!trip && !!day && (
         <Sheet visible={!!mealFor} title={mealFor ? `${placeText(mealFor.name)} · 끼니` : ""} onClose={() => setMealFor(null)}>
           {[...MEALS, null].map((m) => {
@@ -2119,6 +2139,7 @@ export default function Itinerary() {
               ...(changeRow && changeFor
                 ? [
                     [openStops.has(changeFor.id) ? "chevron-up" : "chevron-down", openStops.has(changeFor.id) ? "접기" : "자세히 펼치기", (e: Entry) => toggleStop(e.id)],
+                    ["create-outline", stopMemo(trip, changeFor).text ? "메모 고치기" : "메모 쓰기", (e: Entry) => setTimeout(() => openMemo(e), 400)],
                     ["restaurant-outline", "아침·점심·저녁 정하기", (e: Entry) => setTimeout(() => setMealFor(e), 400)],
                     ["location-outline", entryLocation(changeFor) ? "연결된 장소 바꾸기" : "장소 정하기", (e: Entry) => editLocation(e)],
                   ]

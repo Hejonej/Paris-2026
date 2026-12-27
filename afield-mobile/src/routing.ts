@@ -1,5 +1,5 @@
-import { places, tripPlaces } from "./data";
-import type { Entry, EntryLocation, Trip, TravelMode } from "./data";
+import { PICKED_FROM_POST, places, tripPlaces } from "./data";
+import type { Entry, EntryLocation, ImportedPlace, Trip, TravelMode } from "./data";
 export const travelModes: TravelMode[] = ["walking", "transit", "driving"];
 export const modeLabels: Record<TravelMode, string> = {
   walking: "도보",
@@ -20,6 +20,8 @@ export function entryLocation(entry: Entry): EntryLocation | undefined {
       }
     : undefined;
 }
+/** Shown where a stop has neither a place nor a memo; the schedule offers 메모 쓰기 there instead. */
+export const NOTHING_YET = "방문할 장소와 짧은 메모를 정해 보세요.";
 export function entryDescription(entry: Entry): string {
   const linked = entryLocation(entry);
   if (linked) return linked.description;
@@ -28,28 +30,39 @@ export function entryDescription(entry: Entry): string {
     return "골목과 작은 상점을 따라 천천히 둘러보는 동네 산책";
   if (entry.id === "original-2")
     return "마음에 드는 책과 독립출판물을 찾아보는 시간";
-  return "방문할 장소와 짧은 메모를 정해 보세요.";
+  return NOTHING_YET;
 }
 /** The line the traveler typed when adding this stop from the + button (never an AI description). */
 export function typedLine(entry: Entry): string {
   const line = entry.note || (entry.id.startsWith("quick-") && !entry.location?.placeId ? entry.location?.description : "");
-  return line?.trim() || "";
+  return line?.trim() === PICKED_FROM_POST ? "" : line?.trim() || "";
+}
+/** The app's "check it on the map" line, which only helps while the place's address is unchecked and nothing is written yet. */
+export function outdatedAutoLine(entry: Entry, trip?: Trip): boolean {
+  if (entryDescription(entry).trim() !== PICKED_FROM_POST) return false;
+  const id = entry.placeId || entry.location?.placeId;
+  const place = trip?.importedPlaces?.find((p) => p.id === id);
+  return !!entryNote(entry, trip) || place?.matchStatus !== "needs_confirmation";
 }
 // The traveler's own memo on the saved place behind a schedule entry ("브런치는 주말만").
 // Matches by place id first; a hand-typed entry with the same name as a saved place also counts.
 export function entryNote(entry: Entry, trip?: Trip): string {
+  return notePlace(entry, trip)?.note?.trim() || "";
+}
+/** The saved place whose memo a schedule entry shows. */
+export function notePlace(entry: Entry, trip?: Trip): ImportedPlace | undefined {
   const saved = trip?.importedPlaces || [];
-  if (!saved.length) return "";
+  if (!saved.length) return undefined;
   const id = entry.placeId || entry.location?.placeId;
   const key = (v?: string) =>
     (v || "").toLowerCase().replace(/[\s·.,'’"()\-]/g, "");
   const byId = id ? saved.find((p) => p.id === id) : undefined;
-  const place =
+  return (
     byId ||
     (key(entry.name)
       ? saved.find((p) => !!p.note?.trim() && key(p.name) === key(entry.name))
-      : undefined);
-  return place?.note?.trim() || "";
+      : undefined)
+  );
 }
 export function locationUrl(location: EntryLocation): string {
   return (
