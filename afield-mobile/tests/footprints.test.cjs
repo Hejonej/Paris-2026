@@ -53,9 +53,33 @@ test('every pin lands in the clear part of the map card',()=>{
   assert.equal(f.cardRegion([],size,top,bottom),undefined);
 });
 test('the soft path passes through every stop in order',()=>{
-  const pts=[{lat:0,lng:0},{lat:1,lng:1},{lat:0,lng:2},{lat:2,lng:3}];
+  const pts=[{x:0,y:0},{x:10,y:10},{x:0,y:20},{x:20,y:30}];
   const path=f.softPath(pts);
   let at=-1;
-  for(const p of pts){const i=path.findIndex((q,n)=>n>at&&q.lat===p.lat&&q.lng===p.lng);assert.ok(i>at);at=i;}
+  for(const p of pts){const i=path.findIndex((q,n)=>n>at&&q.x===p.x&&q.y===p.y);assert.ok(i>at);at=i;}
   assert.equal(f.softPath(pts.slice(0,2)).length,2);
+});
+// The day on the user's screen: 1 far from 2-3, then 4-7 close together.
+const sydney=[{x:217,y:51},{x:145,y:277},{x:148,y:250},{x:234,y:100},{x:207,y:107},{x:214,y:80},{x:181,y:97}];
+test('a far stop next to a near one does not swing the line out past the pin',()=>{
+  assert.ok(Math.max(...f.softPath(sydney).map(p=>p.y))<=277+4);
+});
+test('the line walks from number to number and each is stamped as it arrives',()=>{
+  const w=f.walkPlan(sydney);
+  assert.equal(w.stampAt.length,7);assert.equal(w.legs.length,6);
+  w.legs.forEach((leg,i)=>{
+    assert.ok(leg.start>w.stampAt[i]);
+    assert.ok(Math.abs(leg.start+leg.duration-w.stampAt[i+1])<1e-6);
+    assert.ok(leg.until>(i?w.legs[i-1].until:0));
+    assert.ok(leg.duration>=250,'a near place still gets a visible step');
+  });
+  assert.equal(w.legs[5].until,1);
+  assert.ok(w.legs[0].duration>w.legs[1].duration);
+});
+test('a day with many places stays short; one place and none are fine',()=>{
+  const many=Array.from({length:30},(_,i)=>({x:(i%2)*200,y:i*8}));
+  assert.ok(f.walkPlan(many).stampAt.at(-1)<=6300);
+  assert.equal(f.walkPlan([{x:1,y:1}]).stampAt.length,1);assert.equal(f.walkPlan([{x:1,y:1}]).length,0);
+  assert.equal(f.walkPlan([]).stampAt.length,0);
+  assert.equal(f.walkPlan([{x:1,y:1},{x:1,y:1}]).legs[0].until,1);
 });

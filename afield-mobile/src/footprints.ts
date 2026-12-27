@@ -120,22 +120,72 @@ export function cardRegion(points: LatLng[], size: { width: number; height: numb
   };
 }
 
-/** A soft curve that still passes through every stop, in order. */
-export function softPath(points: LatLng[], steps = 14): LatLng[] {
+export type Spot = { x: number; y: number };
+/** A soft curve that still passes through every stop, in order; `steps` points for each leg. */
+export function softPath(points: Spot[], steps = 14): Spot[] {
   if (points.length < 3) return points;
-  const pull = 0.17;
-  const out: LatLng[] = [points[0]];
+  const out: Spot[] = [points[0]];
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i], b = points[i + 1];
     const before = points[i - 1] || a, after = points[i + 2] || b;
-    const at = (k: "lat" | "lng", t: number) => {
-      const c1 = a[k] + (b[k] - before[k]) * pull, c2 = b[k] - (after[k] - a[k]) * pull;
-      const u = 1 - t;
-      return u * u * u * a[k] + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * b[k];
+    // A long leg next to a short one must not swing the line out past the pin.
+    const most = Math.hypot(b.x - a.x, b.y - a.y) / 3;
+    const pull = (from: Spot, to: Spot) => {
+      const x = (to.x - from.x) * 0.17, y = (to.y - from.y) * 0.17;
+      const k = Math.min(1, most / (Math.hypot(x, y) || 1));
+      return { x: x * k, y: y * k };
     };
-    for (let n = 1; n <= steps; n++) out.push(n === steps ? b : { lat: at("lat", n / steps), lng: at("lng", n / steps) });
+    const p = pull(before, b), q = pull(a, after);
+    const at = (k: "x" | "y", t: number) => {
+      const u = 1 - t;
+      return u * u * u * a[k] + 3 * u * u * t * (a[k] + p[k]) + 3 * u * t * t * (b[k] - q[k]) + t * t * t * b[k];
+    };
+    for (let n = 1; n <= steps; n++) out.push(n === steps ? b : { x: at("x", n / steps), y: at("y", n / steps) });
   }
   return out;
+}
+
+export type Walk = {
+  /** SVG path through every stop. */
+  d: string;
+  length: number;
+  /** When each number is stamped, in ms from the start. */
+  stampAt: number[];
+  /** The line between two stops: when it leaves, how long it takes, and how much of the whole is drawn at its end. */
+  legs: { start: number; duration: number; until: number }[];
+};
+const PAUSE = 110;
+/** The day replayed: a number is stamped, the line walks on to the next place, and that one is stamped as it arrives. */
+export function walkPlan(points: Spot[], longest = 6000): Walk {
+  const steps = 14;
+  const path = points.length > 2 ? softPath(points, steps) : points;
+  const per = points.length > 2 ? steps : 1;
+  const lengths = points.slice(1).map((_, i) => {
+    let n = 0;
+    for (let k = i * per; k < (i + 1) * per; k++) n += Math.hypot(path[k + 1].x - path[k].x, path[k + 1].y - path[k].y);
+    return n;
+  });
+  const length = lengths.reduce((a, b) => a + b, 0);
+  // Far places take longer, but near ones still get a visible step.
+  const raw = lengths.map((n) => Math.min(850, 260 + n * 2.2));
+  const wanted = raw.reduce((a, b) => a + b + PAUSE, 0);
+  const speed = Math.min(1, longest / (wanted || 1));
+  let clock = 200, drawn = 0;
+  const stampAt = points.length ? [clock] : [];
+  const legs = lengths.map((n, i) => {
+    const start = clock + PAUSE * speed;
+    const duration = raw[i] * speed;
+    drawn += n;
+    clock = start + duration;
+    stampAt.push(clock);
+    return { start, duration, until: i === lengths.length - 1 || !length ? 1 : drawn / length };
+  });
+  return {
+    d: path.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(""),
+    length,
+    stampAt,
+    legs,
+  };
 }
 
 // Straight-line walk between stamps, as a rough "how far between places" figure.
