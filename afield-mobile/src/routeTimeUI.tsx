@@ -14,6 +14,11 @@ const MODE_ICON: Record<TravelMode, React.ComponentProps<typeof Ionicons>["name"
 };
 /** From here a walk is worth a second look (take a tram?), so it is no longer just a caption. */
 const LONG_WALK_SECONDS = 20 * 60;
+/** "14:00" → "오후 2시", "09:30" → "오전 9시 30분". */
+const clockText = (time: string) => {
+  const [h, m] = time.split(":").map(Number);
+  return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`;
+};
 const distanceText = (m: number) => (m < 1000 ? `${Math.round(m)}m` : `${(m / 1000).toFixed(1)}km`);
 /** Where a move starts and ends, as two labelled stops joined by a thin line. */
 export function RouteEnds({ from, to }: { from: string; to: string }) {
@@ -50,6 +55,7 @@ export function RouteTime({
   pendingTransit = false,
   unavailableTransit = false,
   compact = false,
+  departAt,
   line = false,
 }: {
   from: string;
@@ -57,6 +63,8 @@ export function RouteTime({
   mode: TravelMode;
   pendingTransit?: boolean;
   unavailableTransit?: boolean;
+  /** Local time of leaving, for the timetable: "2026-12-28T15:00". */
+  departAt?: string;
   /** One quiet line for a folded schedule: "도보 13분 · 1.0km". */
   compact?: boolean;
   /** With compact: an icon in front, for the pill on the timeline. A long move or a ride is bold. */
@@ -76,7 +84,7 @@ export function RouteTime({
     }
     const controller = new AbortController();
     setBusy(true);
-    liveLeg(from, to, mode, controller.signal)
+    liveLeg(from, to, mode, controller.signal, departAt)
       .then((value) => {
         if (!controller.signal.aborted) setFact(value);
       })
@@ -92,18 +100,19 @@ export function RouteTime({
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [from, to, mode, needsMap, retry]);
+  }, [from, to, mode, needsMap, retry, mode === "transit" ? departAt : ""]);
+  const label = fact?.ferry ? "페리" : modeLabels[mode];
   if (compact && line) {
     const long = needsMap || mode !== "walking" || (!!fact && fact.durationSeconds >= LONG_WALK_SECONDS);
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Ionicons name={MODE_ICON[mode]} size={16} color={long ? ui.ink : ui.faint} />
+        <Ionicons name={fact?.ferry ? "boat-outline" : MODE_ICON[mode]} size={16} color={long ? ui.ink : ui.faint} />
         <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 22, color: ui.muted }}>
           {needsMap ? (
             "대중교통 시간 미확인"
           ) : fact ? (
             <>
-              <Text style={long && { fontWeight: "600", color: ui.ink }}>{`${modeLabels[mode]} ${formatSeconds(fact.durationSeconds)}`}</Text>
+              <Text style={long && { fontWeight: "600", color: ui.ink }}>{`${label} ${formatSeconds(fact.durationSeconds)}`}</Text>
               {` · ${distanceText(fact.distanceMeters)}`}
             </>
           ) : busy ? (
@@ -121,7 +130,7 @@ export function RouteTime({
         {needsMap
           ? "대중교통 시간 미확인"
           : fact
-            ? `${modeLabels[mode]} ${formatSeconds(fact.durationSeconds)} · ${distanceText(fact.distanceMeters)}`
+            ? `${label} ${formatSeconds(fact.durationSeconds)} · ${distanceText(fact.distanceMeters)}`
             : busy
               ? `${modeLabels[mode]} 시간 불러오는 중…`
               : modeLabels[mode]}
@@ -163,16 +172,20 @@ export function RouteTime({
               {formatSeconds(fact.durationSeconds)}
             </Text>
             <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
-              {distanceText(fact.distanceMeters)} · {modeLabels[mode]}
+              {distanceText(fact.distanceMeters)} · {label}
+              {fact.ferry && fact.ferrySeconds ? `(배 타는 시간 ${formatSeconds(fact.ferrySeconds)})` : ""}
             </Text>
           </View>
+          {!!fact.quicker && (
+            <Text style={{ fontSize: 16, lineHeight: 22, color: ui.ink }}>
+              {`${clockText(fact.quicker.leavesAt)}에 떠나는 ${fact.quicker.ferry ? "페리를" : "차편을"} 타면 ${formatSeconds(fact.quicker.durationSeconds)}`}
+            </Text>
+          )}
           <Text style={{ fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: ui.faint }}>
             Google Maps 기준 ·{" "}
-            {new Date(fact.retrievedAt).toLocaleTimeString("ko-KR", {
-              hour: "numeric",
-              minute: "2-digit",
-            })}{" "}
-            조회
+            {fact.departAt
+              ? `${clockText(fact.departAt.slice(11))} 출발`
+              : `${new Date(fact.retrievedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })} 조회`}
           </Text>
         </>
       ) : (

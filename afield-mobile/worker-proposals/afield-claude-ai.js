@@ -548,7 +548,7 @@ function readTransit(route) {
     if (Number.isFinite(off)) (arrives = off), (walked = 0);
     if (ride > longest) (longest = ride), (ferry = t.transitLine?.vehicle?.type === "FERRY");
   }
-  return { arrives: arrives + walked * 1000, boards, timeZone, ferry };
+  return { arrives: arrives + walked * 1000, boards, timeZone, ferry, ferrySeconds: ferry ? longest / 1000 : undefined };
 }
 /** Of Google's alternatives, the one that gets there first (a ferry in ten minutes beats a long bus now). */
 const soonest = (routes) =>
@@ -606,7 +606,7 @@ async function routeLeg({ from, to, mode, departAt, utcOffsetMinutes }, key) {
     mode,
     durationSeconds: best.durationSeconds,
     distanceMeters: best.distanceMeters,
-    ...(best.ferry ? { ferry: true } : {}),
+    ...(best.ferry ? { ferry: true, ferrySeconds: best.ferrySeconds } : {}),
     ...(timed ? { departAt } : {}),
     ...(quicker ? { quicker } : {}),
     retrievedAt: new Date().toISOString(),

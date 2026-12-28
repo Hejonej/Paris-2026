@@ -159,10 +159,14 @@ export async function planningRoutes(
       ...(allowed.includes("transit") ? ["walking" as const] : []),
     ]),
   ].filter((m) => !(japan && m === "transit"));
+  const firstDay = c.rangeStart || trip.start;
+  // Only to know which clock the place runs on; the plan goes ahead without it.
+  if (queryModes.includes("transit")) await locateAll([...addresses].slice(0, 1), signal).catch(() => {});
   const data = await call(
     {
       addresses: [...addresses],
       modes: queryModes,
+      ...leaving(queryModes, firstDay > localToday() ? firstDay : localToday(), [...addresses]),
       geography: {
         city: trip.city,
         country: trip.country || "",
@@ -196,6 +200,14 @@ export async function planningRoutes(
     ];
   }
   return data;
+}
+/** Plans compare places before any hour is known: trains and ferries are looked up for the early afternoon. */
+const PLAN_HOUR = "13:00";
+function leaving(modes: TravelMode[], date: string, addresses: string[]) {
+  const at = addresses.map((q) => located.get(q)).find((p) => !!p);
+  if (!modes.includes("transit") || !at) return {};
+  // Near enough at midday: clocks follow the sun to within an hour or two.
+  return { departAt: `${date}T${PLAN_HOUR}`, utcOffsetMinutes: Math.round(at.lng / 15) * 60 };
 }
 function routeModes(trip: Trip) {
   const c = trip.planning!;
@@ -243,7 +255,7 @@ async function largePlanRoutes(trip: Trip, used: Set<string | undefined>, signal
     const day = days.find((d) => d.date === g.date)!;
     const addresses = [...new Set([...day.addresses, ...g.queries])].slice(0, 10);
     if (addresses.length < 2) continue;
-    const m = await call({ addresses, modes }, signal);
+    const m = await call({ addresses, modes, ...leaving(modes, g.date, addresses) }, signal);
     if (typeof m?.retrievedAt === "string") retrievedAt = m.retrievedAt;
     if (Array.isArray(m?.routes)) routes.push(...m.routes);
   }
@@ -275,17 +287,17 @@ async function largePlanRoutes(trip: Trip, used: Set<string | undefined>, signal
 export async function lookUpLegs(
   trip: Trip,
   facts: RouteContext,
-  legs: { from: string; to: string }[],
+  legs: { from: string; to: string; date?: string }[],
   signal?: AbortSignal,
 ): Promise<RouteFact[]> {
   const modes = routeModes(trip);
   const out: RouteFact[] = [];
   let failed = 0;
-  for (const { from, to } of legs) {
+  for (const { from, to, date } of legs) {
     const walk = modes.includes("walking") && (modes.length === 1 || km(facts.points?.[from], facts.points?.[to]) <= GUESS_WALK_KM);
     const mode = walk ? "walking" : modes.find((m) => m === "transit") || modes.find((m) => m === "driving") || "walking";
     try {
-      out.push(await liveLeg(from, to, mode, signal));
+      out.push(await liveLeg(from, to, mode, signal, date && `${date}T${PLAN_HOUR}`));
       failed = 0;
     } catch (e) {
       if (signal?.aborted) throw e;
@@ -315,11 +327,14 @@ export async function liveLeg(
   to: string,
   mode: TravelMode,
   signal?: AbortSignal,
+  /** Local time of leaving ("2026-12-28T15:00"). Only transit has a timetable, so others ignore it. */
+  departAt?: string,
 ): Promise<RouteFact> {
-  const k = JSON.stringify([from, to, mode]);
+  const when = mode === "transit" && departAt ? { departAt, utcOffsetMinutes: -new Date().getTimezoneOffset() } : {};
+  const k = JSON.stringify([from, to, mode, mode === "transit" ? departAt : undefined]);
   const old = legCache.get(k);
   if (old && Date.now() - Date.parse(old.retrievedAt) < 3600000) return old;
-  const r = await call({ kind: "leg", from, to, mode }, signal);
+  const r = await call({ kind: "leg", from, to, mode, ...when }, signal);
   const fact = { ...r, from, to };
   if (
     !validRouteContext({

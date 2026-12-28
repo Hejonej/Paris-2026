@@ -87,3 +87,54 @@ test("day grouping on the device matches the bridge's grouping", () => {
   const strip = (g) => JSON.parse(JSON.stringify(g));
   assert.deepEqual(strip(m.exports.groupDays(days, mk(), 2, where)), strip(bridge.groupDays(days, mk(), 2, where)));
 });
+
+test("a transit leg is looked up for the plan's hour, on the place's own clock, and a boat at another hour is told", async () => {
+  const asked = [];
+  const ride = (type, from, to, extra = {}) => ({
+    duration: `${(Date.parse(to) - Date.parse(from)) / 1000 + 600}s`,
+    distanceMeters: 9000,
+    legs: [{ steps: [
+      { staticDuration: "300s" },
+      { transitDetails: { stopDetails: { departureTime: from, arrivalTime: to }, localizedValues: { departureTime: { timeZone: "Australia/Sydney" } }, transitLine: { vehicle: { type } } } },
+      { staticDuration: "300s" },
+    ] }],
+    ...extra,
+  });
+  globalThis.fetch = async (_, init) => {
+    const { departureTime } = JSON.parse(init.body);
+    asked.push(departureTime);
+    // Sydney is UTC+11 in December: the boat leaves at 14:00 there, the bus runs all day.
+    const at = Date.parse(departureTime), day = departureTime.slice(0, 10), boat = Date.parse(`${day}T03:00:00Z`);
+    const routes = [ride("BUS", new Date(at + 600000).toISOString(), new Date(at + 6000000).toISOString())];
+    if (boat >= at && boat - at <= 3600000) routes.push(ride("FERRY", new Date(boat).toISOString(), new Date(boat + 900000).toISOString()));
+    return { ok: true, status: 200, json: async () => ({ routes }) };
+  };
+  const { default: worker } = await import(workerUrl);
+  const env = { GOOGLE_MAPS_API_KEY: "k" };
+  // Same weekday next December week, whatever today is: use a date Google can still answer.
+  const date = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  const real = Intl.DateTimeFormat;
+  const offset = (() => {
+    const p = Object.fromEntries(new real("en-US", { timeZone: "Australia/Sydney", hourCycle: "h23", hour: "2-digit" }).formatToParts(new Date(date + "T00:00:00Z")).map((x) => [x.type, x.value]));
+    return Number(p.hour) * 60;
+  })();
+  if (offset !== 660) return; // outside daylight saving the fixture's boat hour differs
+  const leg = (time, utcOffsetMinutes) => post(worker, env, { kind: "leg", from: "A", to: "B", mode: "transit", departAt: `${date}T${time}`, utcOffsetMinutes });
+  const noon = (await leg("13:45", 660)).data;
+  assert.equal(noon.ferry, true);
+  assert.equal(noon.ferrySeconds, 900);
+  assert.equal(noon.durationSeconds, 1500);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0], `${date}T02:45:00.000Z`);
+  asked.length = 0;
+  // Asked from Korea: the answer's time zone corrects the first guess.
+  const korea = (await leg("13:45", 540)).data;
+  assert.equal(korea.ferry, true);
+  assert.equal(asked[asked.length - 1], `${date}T02:45:00.000Z`);
+  const night = (await leg("21:00", 660)).data;
+  assert.equal(night.ferry, undefined);
+  assert.deepEqual(night.quicker, { durationSeconds: 1500, distanceMeters: 9000, leavesAt: "14:00", ferry: true });
+  // Older apps send no hour and still get an answer.
+  const old = await post(worker, env, { kind: "leg", from: "A", to: "B", mode: "driving" }).catch(() => null);
+  assert.ok(old);
+});

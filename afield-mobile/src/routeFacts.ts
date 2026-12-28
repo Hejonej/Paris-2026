@@ -7,6 +7,14 @@ export type RouteFact = {
   durationSeconds: number;
   distanceMeters: number;
   retrievedAt: string;
+  /** Most of the ride is on a ferry. */
+  ferry?: boolean;
+  /** Time on the boat itself; the rest of the leg is walking and waiting. */
+  ferrySeconds?: number;
+  /** Local "YYYY-MM-DDTHH:MM" the timetable was looked up for; absent when it was simply "now". */
+  departAt?: string;
+  /** A much shorter ride leaving at another hour of that day, e.g. a boat that runs a few times. */
+  quicker?: { durationSeconds: number; distanceMeters: number; leavesAt: string; ferry?: boolean };
 };
 export type PendingTransfer = {
   date: string;

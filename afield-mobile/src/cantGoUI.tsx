@@ -236,7 +236,7 @@ function useTravel(option: CantGoOption, coords: Map<string, LatLng>) {
     setText("앞뒤 이동 시간 확인 중…");
     const total = async (legs: Leg[]) => {
       let sum = 0;
-      for (const l of legs) sum += (await liveLeg(l.from, l.to, l.mode, controller.signal)).durationSeconds;
+      for (const l of legs) sum += (await liveLeg(l.from, l.to, l.mode, controller.signal, l.departAt)).durationSeconds;
       return sum;
     };
     (async () => {

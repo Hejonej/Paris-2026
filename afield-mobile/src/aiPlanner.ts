@@ -883,7 +883,7 @@ function routeFits(trip: Trip, rows: PlanRow[], facts: RouteContext, before: num
 export async function confirmLegs(
   trip: Trip,
   draft: PlanDraft,
-  lookUp: (facts: RouteContext, legs: { from: string; to: string }[]) => Promise<RouteFact[]>,
+  lookUp: (facts: RouteContext, legs: { from: string; to: string; date?: string }[]) => Promise<RouteFact[]>,
 ): Promise<PlanDraft> {
   let now = draft;
   for (let pass = 0; pass < 2 && now.routeContext; pass++) {

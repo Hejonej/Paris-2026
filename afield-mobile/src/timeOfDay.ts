@@ -49,6 +49,19 @@ export function dayParts(items: Entry[]): string[] {
   return parts;
 }
 
+/** An hour that stands for each part of the day, for timetables. */
+const PART_CLOCK: Record<string, string> = { 아침: "09:30", 점심: "12:30", 오후: "15:00", 저녁: "18:30", 밤: "21:00" };
+/**
+ * When the traveler leaves a stop, for looking up trains and ferries: "2026-12-28T15:00". Most stored
+ * times only keep the order, so the part of the day decides; bookings and flights use their clock.
+ */
+export function departAt(trip: Trip | undefined, date: string, items: Entry[], index: number): string | undefined {
+  const e = items[index];
+  if (!e) return undefined;
+  const time = exactTime(trip, date, e) ? e.time : PART_CLOCK[dayParts(items)[index]];
+  return time && /^\d{2}:\d{2}$/.test(time) ? `${date}T${time}` : undefined;
+}
+
 /** Same as whenLabel, but a part of the day is shown only where it changes from the stop before. */
 export function whenLabels(trip: Trip | undefined, date: string, items: Entry[]): string[] {
   let last = "";

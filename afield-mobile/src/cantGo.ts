@@ -15,13 +15,13 @@ import { byPriority, recommendedTimes } from "./recommended";
 import { entryLocation, legKey } from "./routing";
 import { citiesOn } from "./segments";
 import { placeCity } from "./tripCity";
-import { partOfDay, whenLabel } from "./timeOfDay";
+import { departAt, partOfDay, whenLabel } from "./timeOfDay";
 import { reservedMinutes } from "./visitTiming";
 import { placeText } from "./placeText";
 
 export type LatLng = { lat: number; lng: number };
 type Where = (query: string) => LatLng | undefined;
-export type Leg = { from: string; to: string; mode: "walking" | "transit" | "driving" };
+export type Leg = { from: string; to: string; mode: "walking" | "transit" | "driving"; departAt?: string };
 export type CantGoOption = {
   id: string;
   kind: "swap" | "move" | "drop";
@@ -203,7 +203,7 @@ function legsAround(trip: Trip, date: string, items: Entry[], from: number, to: 
     const a = at(i),
       b = at(i + 1);
     if (!a || !b || norm(a) === norm(b)) continue;
-    legs.push({ from: a, to: b, mode: day.travelModes?.[legKey(id(i), id(i + 1))] || modeFor(trip, km(where(a), where(b))) });
+    legs.push({ from: a, to: b, mode: day.travelModes?.[legKey(id(i), id(i + 1))] || modeFor(trip, km(where(a), where(b))), departAt: departAt(trip, date, items, Math.max(0, i)) });
   }
   return legs;
 }

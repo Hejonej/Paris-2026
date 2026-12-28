@@ -17,7 +17,7 @@ import { dayBase, planningModes } from "../../../../planner";
 import { editHaptic } from "../../../../haptics";
 import { rememberVisit } from "../../../../footprints";
 import { localToday } from "../../../../planner";
-import { exactTime, partOfDay, whenLabel } from "../../../../timeOfDay";
+import { departAt, exactTime, partOfDay, whenLabel } from "../../../../timeOfDay";
 import { placeText } from "../../../../placeText";
 import { Ionicons } from "@expo/vector-icons";
 import { routeMode } from "../../../../planner";
@@ -600,6 +600,7 @@ export default function Itinerary() {
         unavailableTransit={japanTransit}
         from={from.query}
         to={to.query}
+        departAt={departAt(trip, day!.date, day!.items, day!.items.findIndex((e) => e.id === entry.id))}
         mode={
           day?.travelModes?.[end.legId] ||
           (entry.needsTransitCheck ? "transit" : planningModes(trip?.planning)[0])
@@ -1181,6 +1182,7 @@ export default function Itinerary() {
                     <RouteTime
                       from={arrivalFlight.query}
                       to={airportNext.location.query}
+                      departAt={`${day.date}T${arrivalFlight.time}`}
                       mode={
                         day.travelModes?.[
                           legKey(
@@ -1222,6 +1224,7 @@ export default function Itinerary() {
             const stopNumber = numbers?.get(item.id);
             const stop = journeyStop(trip!, day, index);
             const location = stop.location;
+            const leaves = departAt(trip, day.date, day.items, index);
             const next = day.items[index + 1];
             const storedMode =
               next && day.travelModes?.[legKey(item.id, next.id)];
@@ -1675,6 +1678,7 @@ export default function Itinerary() {
                       unavailableTransit={japanTransit}
                       from={location.query}
                       to={laterLocated.location.query}
+                      departAt={leaves}
                       mode={
                         day.travelModes?.[legKey(item.id, laterLocated.entry.id)] ||
                         (item.needsTransitCheck ? "transit" : planningModes(trip?.planning)[0])
@@ -1694,6 +1698,7 @@ export default function Itinerary() {
                       key={location.query + laterLocated.location.query}
                       from={location.query}
                       to={laterLocated.location.query}
+                      departAt={leaves}
                       mode={
                         day.travelModes?.[
                           legKey(item.id, laterLocated.entry.id)
@@ -1726,6 +1731,7 @@ export default function Itinerary() {
                         unavailableTransit={japanTransit}
                         from={location!.query}
                         to={nextStop!.location!.query}
+                        departAt={leaves}
                         mode={mode}
                         pendingTransit={!!item.needsTransitCheck && mode === "transit"}
                       />
@@ -1794,6 +1800,7 @@ export default function Itinerary() {
                               ])}
                               from={location!.query}
                               to={nextStop!.location!.query}
+                              departAt={leaves}
                               mode={mode}
                               pendingTransit={
                                 !!item.needsTransitCheck && mode === "transit"
