@@ -63,3 +63,10 @@ Google 공식 FAQ에 따르면 Routes API는 일본 대중교통을 지원하지
 운영 `/places-match`는 실제 요청에서 `API key expired. Please renew the API key.`를 반환했다. 운영 키/설정은 변경하지 않았다. 앱 검색 실패 시 맥북의 인증된 `/afield-dev/routes`에 `kind: place-search`를 보내 Places API (New) Text Search로 이름·도시·국가만 검색한다. 키는 기존 서버 전용 파일에서 읽는다. 조회 제한·요청 크기 제한·타임아웃을 적용하며 이름/주소/ID만 반환한다. 검색 결과를 사용자가 선택해야 주소를 반영한다.
 
 현재 개발용 키도 Places 요청에서 403 ACCESS_DENIED를 반환한다. Google Cloud의 개발 프로젝트에서 Places API (New)를 사용 설정하고 기존 키의 API 제한에 Places API (New)를 추가해야 실제 검색이 가능하다. Routes API 제한은 유지한다. 준비 전에는 원인과 직접 지도 확인 방법을 표시한다. 실패를 ‘결과 없음’으로 처리하거나 주소를 임의 생성하지 않는다.
+
+## 대중교통은 일정의 날짜와 때로 조회
+
+- 출발 시각을 안 보내면 구글은 "지금"으로 답한다. 자정 넘어 일정을 열면 심야 버스 시간이 나왔다(왓슨스 베이 → 맨리 1시간 39분, 낮 배로는 29분).
+- 일정 탭은 `departAt(trip, date, items, index)`(src/timeOfDay.ts)로 그 장소의 때를 대표 시각으로 바꿔 보낸다. 저장된 time은 순서용이라 예약·항공만 시각 그대로 쓴다. AI 일정은 그날 13:00.
+- Worker `/routes` leg: 응답의 시간대로 현지 시각을 맞추고, 여러 경로 중 먼저 도착하는 것을 고른다. 40분 이상이면 13:45에도 한 번 더 조회해 훨씬 빠른 배·차편을 `quicker`로 준다. 구글 시간표 범위(7일 전~100일 뒤) 밖은 같은 요일로 옮긴다.
+- 2시간 안에 떠나는 `quicker`는 그 구간의 시간으로 바로 보여주고(`shownRide`), 더 먼 시각이면 옆에 적는다.
