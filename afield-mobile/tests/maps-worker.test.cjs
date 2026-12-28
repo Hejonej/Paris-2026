@@ -133,7 +133,7 @@ test("a transit leg is looked up for the plan's hour, on the place's own clock, 
   assert.equal(asked[asked.length - 1], `${date}T02:45:00.000Z`);
   const night = (await leg("21:00", 660)).data;
   assert.equal(night.ferry, undefined);
-  assert.deepEqual(night.quicker, { durationSeconds: 1500, distanceMeters: 9000, leavesAt: "14:00", ferry: true });
+  assert.deepEqual(night.quicker, { durationSeconds: 1500, distanceMeters: 9000, leavesAt: "14:00", ferry: true, ferrySeconds: 900 });
   // Older apps send no hour and still get an answer.
   const old = await post(worker, env, { kind: "leg", from: "A", to: "B", mode: "driving" }).catch(() => null);
   assert.ok(old);

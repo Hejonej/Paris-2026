@@ -14,8 +14,20 @@ export type RouteFact = {
   /** Local "YYYY-MM-DDTHH:MM" the timetable was looked up for; absent when it was simply "now". */
   departAt?: string;
   /** A much shorter ride leaving at another hour of that day, e.g. a boat that runs a few times. */
-  quicker?: { durationSeconds: number; distanceMeters: number; leavesAt: string; ferry?: boolean };
+  quicker?: { durationSeconds: number; distanceMeters: number; leavesAt: string; ferry?: boolean; ferrySeconds?: number };
 };
+/**
+ * What to show for a stop that has no hour of its own, only a part of the day: a much shorter ride that
+ * leaves within two hours of it is the one a traveler takes. One further away stays a side note.
+ */
+export function shownRide(fact: RouteFact): RouteFact {
+  const q = fact.quicker;
+  if (!q || !fact.departAt) return fact;
+  const at = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  if (Math.abs(at(q.leavesAt) - at(fact.departAt.slice(11))) > 120) return fact;
+  const { leavesAt, ferry, ferrySeconds, ...ride } = q;
+  return { ...fact, ...ride, ferry, ferrySeconds, departAt: fact.departAt.slice(0, 11) + leavesAt, quicker: undefined };
+}
 export type PendingTransfer = {
   date: string;
   from: string;

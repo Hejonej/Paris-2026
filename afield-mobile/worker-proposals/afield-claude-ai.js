@@ -597,6 +597,7 @@ async function routeLeg({ from, to, mode, departAt, utcOffsetMinutes }, key) {
           distanceMeters: short.distanceMeters,
           leavesAt: new Date(Date.parse(short.boards) + found.offset * 60000).toISOString().slice(11, 16),
           ferry: short.ferry,
+          ...(short.ferry ? { ferrySeconds: short.ferrySeconds } : {}),
         };
     }
   } else best = (await googleRoutes(leg, key))[0];

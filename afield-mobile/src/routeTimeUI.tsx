@@ -2,7 +2,7 @@ import { formatSeconds } from "./duration";
 import React, { useEffect, useState } from "react";
 import { View, Text, Pressable, Linking } from "react-native";
 import type { TravelMode } from "./data";
-import type { RouteFact } from "./routeFacts";
+import { shownRide, type RouteFact } from "./routeFacts";
 import { liveLeg } from "./liveRoutes";
 import { modeLabels } from "./routing";
 import { ui } from "./theme";
@@ -86,7 +86,7 @@ export function RouteTime({
     setBusy(true);
     liveLeg(from, to, mode, controller.signal, departAt)
       .then((value) => {
-        if (!controller.signal.aborted) setFact(value);
+        if (!controller.signal.aborted) setFact(shownRide(value));
       })
       .catch((e) => {
         if (!controller.signal.aborted)
@@ -113,7 +113,9 @@ export function RouteTime({
           ) : fact ? (
             <>
               <Text style={long && { fontWeight: "600", color: ui.ink }}>{`${label} ${formatSeconds(fact.durationSeconds)}`}</Text>
-              {` · ${distanceText(fact.distanceMeters)}`}
+              {fact.quicker
+                ? ` · ${clockText(fact.quicker.leavesAt)} ${fact.quicker.ferry ? "배" : "차"} ${formatSeconds(fact.quicker.durationSeconds)}`
+                : ` · ${distanceText(fact.distanceMeters)}`}
             </>
           ) : busy ? (
             "시간 불러오는 중…"

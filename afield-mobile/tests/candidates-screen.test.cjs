@@ -4924,14 +4924,20 @@ test("transit is asked for the day and hour of the plan, and a ferry is called a
   const { RouteTime } = h.load("src/routeTimeUI.tsx");
   let tree;
   await act(async () => {
-    tree = create(React.createElement(RouteTime, { from: "W", to: "M", mode: "transit", departAt: "2026-12-28T12:30" }));
+    tree = create(React.createElement(RouteTime, { from: "W", to: "M", mode: "transit", departAt: "2026-12-28T21:00" }));
   });
-  assert.equal(sent[0].departAt, "2026-12-28T12:30");
+  assert.equal(sent[0].departAt, "2026-12-28T21:00");
   assert.ok(Number.isFinite(sent[0].utcOffsetMinutes));
   const text = words(tree);
-  for (const part of ["오후 2시에 떠나는 페리를 타면 29분", "오후 12시 30분 출발", "배 타는 시간 30분"]) assert.ok(text.includes(part), part + " / " + text);
-  await act(async () => tree.update(React.createElement(RouteTime, { from: "W", to: "M", mode: "walking", departAt: "2026-12-28T12:30" })));
+  for (const part of ["오후 2시에 떠나는 페리를 타면 29분", "오후 9시 출발", "배 타는 시간 30분"]) assert.ok(text.includes(part), part + " / " + text);
+  await act(async () => tree.update(React.createElement(RouteTime, { from: "W", to: "M", mode: "walking", departAt: "2026-12-28T21:00" })));
   assert.equal(sent[1].departAt, undefined);
+  await act(async () => tree.unmount());
+  // Leaving around noon, the two o'clock boat is the answer itself.
+  await act(async () => {
+    tree = create(React.createElement(RouteTime, { from: "W", to: "M", mode: "transit", departAt: "2026-12-28T12:30", compact: true, line: true }));
+  });
+  assert.ok(words(tree).includes("페리 29분"), words(tree));
   await act(async () => tree.unmount());
   const { departAt } = h.load("src/timeOfDay.ts");
   const items = [{ id: "a", time: "12:01", name: "a" }, { id: "b", time: "15:40", name: "b", part: "저녁" }];
