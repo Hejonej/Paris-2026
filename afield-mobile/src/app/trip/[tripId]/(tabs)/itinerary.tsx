@@ -552,7 +552,10 @@ export default function Itinerary() {
   };
   const dayHours = (day?.items || []).map(hoursOf).filter((t) => !!t);
   useHoursList(dayHours);
-  const nextUp = isToday ? visibleItems.find((e) => !e.visitedOn) : undefined;
+  // The day does not close at midnight: on an earlier day the same card asks about each stop left unticked.
+  const isPast = !!day && day.date < localToday();
+  const unticked = isPast && trip ? visibleItems.filter((e) => !e.visitedOn && canSkip(trip, day.date, e)) : [];
+  const nextUp = isToday ? visibleItems.find((e) => !e.visitedOn) : unticked[0];
   // Clock time only for bookings, flights and check-in/out; otherwise 아침 · 점심 · 오후 · 저녁.
   const nextLocation = nextUp ? entryLocation(nextUp) : undefined;
   const firstStop = locatedStops[0]?.location;
@@ -564,8 +567,11 @@ export default function Itinerary() {
       : undefined;
   // The one Google photo on this screen (each counts against the free monthly limit).
   const nextSaved = nextUp && savedPlaces.get(nextLocation?.placeId || nextUp.placeId || "");
+  // Google photos are paid for by the view: only today's card asks for one.
   const nextPhoto =
-    nextSaved && photoTarget(nextSaved, !("matchStatus" in nextSaved) || nextSaved.matchStatus === "confirmed");
+    isToday && nextSaved
+      ? photoTarget(nextSaved, !("matchStatus" in nextSaved) || nextSaved.matchStatus === "confirmed")
+      : undefined;
   // Leaving the hotel: one quiet line before the first stop. On a day with a flight or two cities
   // it opens by itself; a tap opens or folds it on any day.
   const departure =
@@ -996,10 +1002,12 @@ export default function Itinerary() {
                 />
                 <View
                   accessible
-                  accessibilityLabel={`다음 일정 ${whenLabel(trip, day.date, nextUp)} ${placeText(nextUp.name)}`}
+                  accessibilityLabel={`${isPast ? "다녀왔는지 확인할 곳" : "다음 일정"} ${whenLabel(trip, day.date, nextUp)} ${placeText(nextUp.name)}`}
                   style={{ flex: 1, minWidth: 0 }}
                 >
-                  <Text style={styles.nextLabel}>다음 · {whenLabel(trip, day.date, nextUp)}</Text>
+                  <Text style={styles.nextLabel}>
+                    {isPast ? `여기 다녀왔나요? · ${unticked.length}곳 남음` : `다음 · ${whenLabel(trip, day.date, nextUp)}`}
+                  </Text>
                   <Text style={styles.nextName} numberOfLines={2}>
                     {placeText(nextUp.name)}
                   </Text>
@@ -1026,7 +1034,7 @@ export default function Itinerary() {
                 )}
               </View>
               <View style={styles.nextRow}>
-                {!!nextLocation && (
+                {!!nextLocation && !isPast && (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${placeText(nextUp.name)} 길찾기`}
@@ -1040,22 +1048,22 @@ export default function Itinerary() {
                 {!!trip && canSkip(trip, day.date, nextUp) && (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`${placeText(nextUp.name)} 건너뛰기`}
+                    accessibilityLabel={`${placeText(nextUp.name)} ${isPast ? "못 갔어요" : "건너뛰기"}`}
                     onPress={() => skip(nextUp)}
                     style={styles.nextButton}
                   >
-                    <Text style={styles.nextButtonText} numberOfLines={1}>건너뛰기</Text>
+                    <Text style={styles.nextButtonText} numberOfLines={1}>{isPast ? "못 갔어요" : "건너뛰기"}</Text>
                   </Pressable>
                 )}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${placeText(nextUp.name)} 완료`}
+                  accessibilityLabel={`${placeText(nextUp.name)} ${isPast ? "다녀왔어요" : "완료"}`}
                   onPress={() => toggleVisit(nextUp)}
                   style={[styles.nextButton, { flex: narrow ? 1 : 1.25, backgroundColor: ui.ink, borderColor: ui.ink }]}
                 >
                   {!narrow && <Ionicons name="checkmark" size={18} color="#fff" />}
                   <Text style={[styles.nextButtonText, { color: "#fff" }]} numberOfLines={1}>
-                    {!narrow && trip && visitEligible(nextUp, trip) ? "방문 완료" : "완료"}
+                    {isPast ? "다녀왔어요" : !narrow && trip && visitEligible(nextUp, trip) ? "방문 완료" : "완료"}
                   </Text>
                 </Pressable>
               </View>
@@ -2143,6 +2151,9 @@ export default function Itinerary() {
           {(
             [
               // This menu has to be gone before the next sheet can open (iOS shows one at a time).
+              ...(changeRow && changeFor && day && canSkip(trip, day.date, changeFor)
+                ? [["close-circle-outline", "못 간 곳으로 남기기", (e: Entry) => setTimeout(() => skip(e), 400)]]
+                : []),
               ...(changeRow && changeFor
                 ? [
                     [openStops.has(changeFor.id) ? "chevron-up" : "chevron-down", openStops.has(changeFor.id) ? "접기" : "자세히 펼치기", (e: Entry) => toggleStop(e.id)],
@@ -2150,9 +2161,6 @@ export default function Itinerary() {
                     ["restaurant-outline", "아침·점심·저녁 정하기", (e: Entry) => setTimeout(() => setMealFor(e), 400)],
                     ["location-outline", entryLocation(changeFor) ? "연결된 장소 바꾸기" : "장소 정하기", (e: Entry) => editLocation(e)],
                   ]
-                : []),
-              ...(changeRow && changeFor && day && canSkip(trip, day.date, changeFor)
-                ? [["close-circle-outline", "못 간 곳으로 남기기", (e: Entry) => setTimeout(() => skip(e), 400)]]
                 : []),
               ...(changeRow && changeFor && day && !canFallThrough(trip, day.date, changeFor)
                 ? []

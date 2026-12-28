@@ -4815,6 +4815,34 @@ test("schedule: 건너뛰기 on the next card keeps the stop on the day as 못 �
   await act(async () => view.tree.unmount());
 });
 
+test("schedule: after midnight yesterday's unticked stops can still be marked 못 갔어요 or 다녀왔어요", async () => {
+  const flight = { id: "fly", name: "비행기", time: "07:00", anchorKey: "flight-1" };
+  const stop = (id, name, time) => ({ id, name, time });
+  const trip = {
+    id: "paris", name: "Paris", city: "Paris", start: "2026-11-13", end: "2026-11-15", candidates: [], inspirations: [], importedPlaces: [],
+    days: [
+      { date: "2026-11-13", items: [flight, stop("a", "Garden A", "10:00"), stop("b", "Museum B", "19:00")] },
+      { date: "2026-11-14", items: [] },
+      { date: "2026-11-15", items: [stop("c", "Tower C", "10:00")] },
+    ],
+  };
+  const h = harness({ tripId: "paris", date: "2026-11-13" }, JSON.stringify([trip]));
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  const day = () => view.store.trips[0].days[0].items;
+  // A flight never holds the card up.
+  assert.ok(words(view.tree).includes("2곳 남음"));
+  await act(async () => tapLabel(view, "Garden A 못 갔어요"));
+  assert.deepEqual([...view.store.trips[0].skipped.map((x) => [x.date, x.entry.id].join())], ["2026-11-13,a"]);
+  assert.ok(words(view.tree).includes("1곳 남음"));
+  await act(async () => tapLabel(view, "Museum B 다녀왔어요"));
+  assert.ok(day().find((e) => e.id === "b").visitedOn);
+  assert.ok(!words(view.tree).includes("여기 다녀왔나요?"));
+  await act(async () => view.tree.unmount());
+  const later = await mountScreen(harness({ tripId: "paris", date: "2026-11-15" }, JSON.stringify([trip])), "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  assert.ok(!words(later.tree).includes("못 갔어요"));
+  await act(async () => later.tree.unmount());
+});
+
 test("a stop's memo is written and changed on the schedule itself, and only the memo changes", async () => {
   const auto = "게시물에서 고른 장소예요. 지도에서 방문할 지점이 맞는지 확인해 주세요.";
   const saved = (id, name, extra = {}) => ({
