@@ -371,7 +371,41 @@ function spend(n) {
     throw Error("오늘 지도 조회가 많았어요. 잠시 후 다시 시도해 주세요.");
 }
 
-async function routeMatrix(addresses, modes, key) {
+// Transit depends on when you leave: without a departure time Google answers for "now", so a plan
+// opened after midnight got night buses instead of the day's ferry. Times are "YYYY-MM-DDTHH:MM" on
+// the clock of the place itself.
+const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
+const WEEK_MS = 7 * 86400000;
+const offsetOk = (n) => Number.isFinite(n) && Math.abs(n) <= 14 * 60;
+/** Google only knows transit from 7 days back to 100 days ahead; outside that, the same weekday inside it. */
+function departureTime(local, offsetMinutes, now = Date.now()) {
+  let at = Date.parse(local + ":00Z") - offsetMinutes * 60000;
+  if (!Number.isFinite(at)) return undefined;
+  const first = now - WEEK_MS + 3600000,
+    last = now + 99 * 86400000;
+  if (at < first) at += Math.ceil((first - at) / WEEK_MS) * WEEK_MS;
+  if (at > last) at -= Math.ceil((at - last) / WEEK_MS) * WEEK_MS;
+  return new Date(at).toISOString();
+}
+/** Minutes ahead of UTC that a time zone's clocks show at a local time (daylight saving included). */
+function zoneOffset(timeZone, local) {
+  try {
+    const wall = Date.parse(local + ":00Z");
+    const shown = (at) => {
+      const p = Object.fromEntries(
+        new Intl.DateTimeFormat("en-US", {
+          timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+        }).formatToParts(new Date(at)).map((x) => [x.type, x.value]),
+      );
+      return Math.round((Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`) - at) / 60000);
+    };
+    return shown(wall - shown(wall) * 60000);
+  } catch {
+    return undefined;
+  }
+}
+
+async function routeMatrix(addresses, modes, key, departAt, utcOffsetMinutes) {
   if (
     !Array.isArray(addresses) ||
     addresses.length < 1 ||
@@ -385,7 +419,9 @@ async function routeMatrix(addresses, modes, key) {
     modes.some((m) => !MODE_MAP[m])
   )
     throw Error("한 번에 비교할 주소는 최대 12개예요. 제안받을 기간이나 장소를 줄여 주세요.");
-  const cacheKey = JSON.stringify([addresses, modes]);
+  const leaving =
+    LOCAL_TIME.test(departAt || "") && offsetOk(utcOffsetMinutes) ? departureTime(departAt, utcOffsetMinutes) : undefined;
+  const cacheKey = JSON.stringify([addresses, modes, leaving]);
   const old = matrixCache.get(cacheKey);
   if (old && Date.now() - old.at < 3600000) return old.value;
   spend(addresses.length ** 2 * modes.length);
@@ -409,6 +445,7 @@ async function routeMatrix(addresses, modes, key) {
           destinations: destinations.map((address) => ({ waypoint: { address } })),
           travelMode: MODE_MAP[mode],
           ...(mode === "driving" ? { routingPreference: "TRAFFIC_UNAWARE" } : {}),
+          ...(mode === "transit" && leaving ? { departureTime: leaving } : {}),
         }),
         signal: AbortSignal.timeout(25000),
       });
@@ -449,10 +486,9 @@ async function routeMatrix(addresses, modes, key) {
   return value;
 }
 
-async function routeLeg({ from, to, mode }, key) {
-  if (typeof from !== "string" || typeof to !== "string" || !from.trim() || !to.trim() || from.length > 400 || to.length > 400)
-    throw Error("출발·도착 주소를 확인해 주세요.");
-  if (!MODE_MAP[mode]) throw Error("이동 방식을 선택해 주세요.");
+const LONG_RIDE_SECONDS = 40 * 60;
+const seconds = (v) => (typeof v === "string" && /^\d+(?:\.\d+)?s$/.test(v) ? Number(v.slice(0, -1)) : NaN);
+async function googleRoutes({ from, to, mode }, key, transit) {
   spend(1);
   let response;
   try {
@@ -461,13 +497,16 @@ async function routeLeg({ from, to, mode }, key) {
       headers: {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": key,
-        "X-Goog-FieldMask": "routes.duration,routes.distanceMeters",
+        "X-Goog-FieldMask":
+          "routes.duration,routes.distanceMeters" +
+          (transit ? ",routes.legs.steps.staticDuration,routes.legs.steps.transitDetails" : ""),
       },
       body: JSON.stringify({
         origin: { address: from.trim() },
         destination: { address: to.trim() },
         travelMode: MODE_MAP[mode],
         ...(mode === "driving" ? { routingPreference: "TRAFFIC_UNAWARE" } : {}),
+        ...(transit ? { computeAlternativeRoutes: true, departureTime: transit } : {}),
       }),
       signal: AbortSignal.timeout(15000),
     });
@@ -483,18 +522,82 @@ async function routeLeg({ from, to, mode }, key) {
         : `Google 경로 조회를 완료하지 못했어요 (${status}).`,
     );
   }
-  const route = result?.routes?.[0];
-  const duration =
-    typeof route?.duration === "string" && /^\d+(?:\.\d+)?s$/.test(route.duration) ? Number(route.duration.slice(0, -1)) : NaN;
-  if (!Number.isFinite(duration) || duration < 0 || !Number.isFinite(route?.distanceMeters) || route.distanceMeters < 0)
-    throw Error("이 이동 방식의 경로를 찾지 못했어요. 다른 방식이나 주소를 확인해 주세요.");
+  return (result?.routes || [])
+    .map((route) => ({ ...readTransit(route), durationSeconds: seconds(route?.duration), distanceMeters: route?.distanceMeters }))
+    .filter((r) => r.durationSeconds >= 0 && Number.isFinite(r.distanceMeters) && r.distanceMeters >= 0);
+}
+/** When a transit route gets there, the zone its clocks run on, and whether most of the ride is a ferry. */
+function readTransit(route) {
+  const steps = (route?.legs || []).flatMap((l) => l?.steps || []);
+  let walked = 0,
+    arrives = NaN,
+    timeZone,
+    longest = 0,
+    ferry = false;
+  for (const step of steps) {
+    const t = step?.transitDetails;
+    if (!t) {
+      walked += seconds(step?.staticDuration) || 0;
+      continue;
+    }
+    timeZone ||= t.localizedValues?.departureTime?.timeZone;
+    const off = Date.parse(t.stopDetails?.arrivalTime),
+      ride = off - Date.parse(t.stopDetails?.departureTime);
+    if (Number.isFinite(off)) (arrives = off), (walked = 0);
+    if (ride > longest) (longest = ride), (ferry = t.transitLine?.vehicle?.type === "FERRY");
+  }
+  return { arrives: arrives + walked * 1000, timeZone, ferry };
+}
+/** Of Google's alternatives, the one that gets there first (a ferry in ten minutes beats a long bus now). */
+const soonest = (routes) =>
+  [...routes].sort((a, b) => (a.arrives || Infinity) - (b.arrives || Infinity) || a.durationSeconds - b.durationSeconds)[0];
+
+/** Transit for the hour of the plan. The caller's clock is a first guess; the answer names the real time zone. */
+async function transitAt(leg, local, guess, key) {
+  let offset = guess;
+  let routes = await googleRoutes(leg, key, departureTime(local, offset));
+  // Nothing at the guessed hour: ask for now, only to learn the zone.
+  const known = routes.length ? routes : await googleRoutes(leg, key, new Date().toISOString());
+  const zone = known.find((r) => r.timeZone)?.timeZone;
+  const real = zone ? zoneOffset(zone, local) : undefined;
+  if (offsetOk(real) && real !== offset) {
+    offset = real;
+    routes = await googleRoutes(leg, key, departureTime(local, offset));
+  }
+  return { best: soonest(routes), offset };
+}
+
+async function routeLeg({ from, to, mode, departAt, utcOffsetMinutes }, key) {
+  if (typeof from !== "string" || typeof to !== "string" || !from.trim() || !to.trim() || from.length > 400 || to.length > 400)
+    throw Error("출발·도착 주소를 확인해 주세요.");
+  if (!MODE_MAP[mode]) throw Error("이동 방식을 선택해 주세요.");
+  const leg = { from, to, mode };
+  const timed = mode === "transit" && LOCAL_TIME.test(departAt || "") && offsetOk(utcOffsetMinutes);
+  let best, daytime;
+  if (timed) {
+    const found = await transitAt(leg, departAt, utcOffsetMinutes, key);
+    best = found.best;
+    // Ferries stop early. A long evening or early ride may be a short one by day: worth telling.
+    const hour = Number(departAt.slice(11, 13));
+    if ((hour < 9 || hour >= 16) && (!best || best.durationSeconds >= LONG_RIDE_SECONDS)) {
+      const day = soonest(
+        await googleRoutes(leg, key, departureTime(departAt.slice(0, 11) + "13:00", found.offset)).catch(() => []),
+      );
+      if (day && (!best || day.durationSeconds <= best.durationSeconds * 0.6))
+        daytime = { durationSeconds: day.durationSeconds, distanceMeters: day.distanceMeters, ferry: day.ferry };
+    }
+  } else best = (await googleRoutes(leg, key))[0];
+  if (!best) throw Error("이 이동 방식의 경로를 찾지 못했어요. 다른 방식이나 주소를 확인해 주세요.");
   return {
     provider: "Google Maps",
     mode,
-    durationSeconds: duration,
-    distanceMeters: route.distanceMeters,
+    durationSeconds: best.durationSeconds,
+    distanceMeters: best.distanceMeters,
+    ...(best.ferry ? { ferry: true } : {}),
+    ...(timed ? { departAt } : {}),
+    ...(daytime ? { daytime } : {}),
     retrievedAt: new Date().toISOString(),
-    timeBasis: "조회 시점 참고 · 여행 날짜의 시간표 확정 아님",
+    timeBasis: timed ? "일정의 날짜와 때에 출발하는 시간표 기준" : "조회 시점 참고 · 여행 날짜의 시간표 확정 아님",
   };
 }
 
@@ -671,7 +774,7 @@ async function handleRoutes(request, env) {
     if (data.kind === "place-search") return json(await placeSearch(data, key));
     if (data.kind === "leg") return json(await routeLeg(data, key));
     if (data.kind === "locate") return json(await locate(data.addresses, key));
-    const result = { ...(await routeMatrix(data.addresses, data.modes, key)) };
+    const result = { ...(await routeMatrix(data.addresses, data.modes, key, data.departAt, data.utcOffsetMinutes)) };
     if (data.geography) {
       try {
         result.geography = await geography(data.geography, key);
