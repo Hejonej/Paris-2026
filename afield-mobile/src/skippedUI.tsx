@@ -7,16 +7,21 @@ import { Sheet } from "./sheet";
 import type { SkippedStop } from "./skipped";
 import { ui } from "./theme";
 
-export function MissedRow({ stop, when, onOpen, onMenu, rail }: {
+export function MissedRow({ stop, when, onOpen, onMenu, rail, compact, blocked }: {
   stop: SkippedStop;
   when: string;
   onOpen?: () => void;
   onMenu: () => void;
   rail: React.ReactNode;
+  /** While any row is dragged: the name only. Hidden, never unmounted (see liveReorder). */
+  compact?: boolean;
+  /** A press that only ended a drag. */
+  blocked?: () => boolean;
 }) {
+  const hide = compact ? st.gone : undefined;
   const name = placeText(stop.entry.name);
   return (
-    <View style={st.row}>
+    <View style={[st.row, compact && st.rowCompact]}>
       {rail}
       <View style={st.markerCell}>
         <View style={st.marker}>
@@ -27,13 +32,13 @@ export function MissedRow({ stop, when, onOpen, onMenu, rail }: {
         accessibilityRole={onOpen ? "button" : undefined}
         accessibilityLabel={`못 간 곳, ${when} ${name}`}
         disabled={!onOpen}
-        onPress={onOpen}
+        onPress={() => !blocked?.() && onOpen?.()}
         style={st.text}
       >
-        <Text style={st.name}>{name}</Text>
-        <Text style={st.label}>못 간 곳 · {when}</Text>
+        <Text style={st.name} numberOfLines={compact ? 1 : undefined}>{name}</Text>
+        <Text style={[st.label, hide]}>못 간 곳 · {when}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${name} 못 간 곳 메뉴`} onPress={onMenu} style={st.menu}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${name} 못 간 곳 메뉴`} onPress={() => !blocked?.() && onMenu()} style={[st.menu, hide]}>
         <Ionicons name="ellipsis-horizontal" size={20} color={ui.muted} />
       </Pressable>
     </View>
@@ -76,6 +81,8 @@ export function MissedMenu({ stop, onClose, onBack, onVisited, onWish, onRemove 
 
 const st = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
+  rowCompact: { paddingVertical: 2, backgroundColor: ui.bg },
+  gone: { display: "none" },
   markerCell: { width: 48, alignItems: "center" },
   marker: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: ui.line, backgroundColor: ui.bg, alignItems: "center", justifyContent: "center" },
   text: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: "center" },

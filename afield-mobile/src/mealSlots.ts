@@ -131,6 +131,8 @@ export function dropToken(
   tokens: Token[],
   id: string,
   to: number,
+  /** Nothing (a 못 간 곳) lies between it and the row above. */
+  touches = true,
 ): { order: Entry[]; meals: Record<string, Meal> } | null {
   const from = tokens.findIndex((t) => tokenId(t) === id);
   if (from < 0 || tokens[from].type !== "item") return null;
@@ -141,7 +143,7 @@ export function dropToken(
   const meals: Record<string, Meal> = {};
   for (const t of next) if (t.type === "item" && t.meal) meals[t.entry.id] = t.meal;
   const above = next[at - 1];
-  if (above?.type === "slot" && !above.skipped && moved.type === "item") meals[moved.entry.id] = above.meal;
+  if (touches && above?.type === "slot" && !above.skipped && moved.type === "item") meals[moved.entry.id] = above.meal;
   return { order: next.filter((t) => t.type === "item").map((t) => (t as { entry: Entry }).entry), meals };
 }
 

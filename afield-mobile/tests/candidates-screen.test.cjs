@@ -4866,6 +4866,50 @@ test("schedule: after midnight yesterday's unticked stops can still be marked �
   await act(async () => later.tree.unmount());
 });
 
+test("schedule: a 못 간 곳 is dragged like any stop, others can pass it, and 되돌리기 brings the order back", async () => {
+  const date = "2026-11-14";
+  const trip = {
+    id: "paris", name: "Paris", city: "Paris", start: date, end: date, candidates: [], inspirations: [], importedPlaces: [],
+    days: [{ date, skipMeals: [], items: [["a", "Garden A", "10:00"], ["b", "Museum B", "15:00"], ["c", "Tower C", "17:00"]].map(([id, name, time]) => ({ id, name, time })) }],
+    skipped: [{ date, entry: { id: "x", name: "Market X", time: "11:00" }, next: "b", skippedAt: "2026-11-14T03:00:00.000Z" }],
+  };
+  const h = harness({ tripId: "paris", date }, JSON.stringify([trip]));
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  const rows = () => {
+    const seen = new Set();
+    return view.tree.root.findAll((n) => n.props.id && n.props.boxes && !seen.has(n.props.id) && seen.add(n.props.id));
+  };
+  const order = () => rows().map((n) => n.props.id).filter((id) => !id.startsWith("slot:")).join();
+  /** Hold `id`, move it over row `over`, let go. */
+  const drag = async (id, over) => {
+    const list = rows();
+    list.forEach((n, i) => (n.props.boxes.current[n.props.id] = { y: i * 50, h: 50 }));
+    const at = (k) => list.findIndex((n) => n.props.id === k);
+    const by = (at(over) - at(id)) * 50 + (at(over) > at(id) ? 5 : -5);
+    const { api } = list.find((n) => n.props.api).props;
+    await act(async () => api.current.start(id, 400, false));
+    await act(async () => api.current.move(by, 400));
+    await act(async () => api.current.end());
+  };
+  assert.equal(order(), "a,missed:x,b,c");
+  await drag("missed:x", "c");
+  assert.equal(order(), "a,b,c,missed:x");
+  assert.equal(view.store.trips[0].days[0].items.map((e) => e.time).join(), "10:00,15:00,17:00");
+  await act(async () => tapText(view, "되돌리기"));
+  assert.equal(order(), "a,missed:x,b,c");
+  // Moving a stop past it leaves the 못 간 곳 where it is.
+  await drag("b", "missed:x");
+  assert.equal(order(), "a,b,missed:x,c");
+  await act(async () => tapText(view, "되돌리기"));
+  assert.equal(order(), "a,missed:x,b,c");
+  await drag("a", "c");
+  assert.equal(order(), "missed:x,b,c,a");
+  await act(async () => tapText(view, "되돌리기"));
+  assert.equal(order(), "a,missed:x,b,c");
+  assert.equal(view.store.trips[0].days[0].items.map((e) => e.time).join(), "10:00,15:00,17:00");
+  await act(async () => view.tree.unmount());
+});
+
 test("a stop's memo is written and changed on the schedule itself, and only the memo changes", async () => {
   const auto = "게시물에서 고른 장소예요. 지도에서 방문할 지점이 맞는지 확인해 주세요.";
   const saved = (id, name, extra = {}) => ({

@@ -1,7 +1,7 @@
 // 기록 as a travel diary: saved records arranged by day and place. Read-only; stored records are never changed here.
 import type { JournalEntry, Trip } from "./data";
 import { cityName, citiesOn } from "./segments";
-import { skippedSpots, skippedStops } from "./skipped";
+import { missedInOrder, skippedStops } from "./skipped";
 import { dayVisits } from "./visits";
 
 /** Everything written about one place on one day (a place can hold several records, one photo each). */
@@ -37,7 +37,7 @@ export function diaryDays(trip: Trip): DiaryDay[] {
         stops: list,
         photos: list.flatMap((s) => s.photos),
         visited: day ? dayVisits(trip, day).done.length : 0,
-        missed: day ? [...skippedSpots(trip, day).values()].flat().map((x) => x.entry.name) : [],
+        missed: day ? missedInOrder(trip, day).map((x) => x.entry.name) : [],
       };
     });
 }

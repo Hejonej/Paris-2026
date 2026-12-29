@@ -6,7 +6,8 @@ import { tripPlaces } from "./data";
 import { canFallThrough } from "./cantGo";
 import { pinnedTime } from "./dayReorder";
 import { returnToCandidates } from "./manualEditing";
-import { type FixedEvent, localToday } from "./planner";
+import { type Token, mealMinutes, tokenId } from "./mealSlots";
+import { type FixedEvent, clock, localToday, minutes } from "./planner";
 
 export type SkippedStop = {
   date: string;
@@ -14,6 +15,10 @@ export type SkippedStop = {
   entry: Entry;
   /** The stop that came right after it, to show it in its old spot. */
   next?: string;
+  /** Set once the day was ordered by hand: the row (stop or empty meal) it sits right above … */
+  before?: string;
+  /** … or, with nothing below it, the row it sits under ("" = the day has no other rows). */
+  after?: string;
   skippedAt: string;
   /** It was in 가고 싶은 곳 (and picked for the AI plan) at the time; needed to put it back. */
   wish?: { index: number; selected?: boolean; must?: boolean };
@@ -102,12 +107,97 @@ export function undoAddMissed(trip: Trip, date: string, entryId: string): Trip |
   return back && { ...back, days: trip.days, planDraft: trip.planDraft };
 }
 
-/** Where a 못 간 곳 belongs among the day's stops now: before this index. */
-function spotOf(items: Entry[], s: SkippedStop): number {
-  const next = s.next ? items.findIndex((e) => e.id === s.next) : -1;
-  if (next >= 0) return next;
-  const later = items.findIndex((e) => e.time > s.entry.time);
-  return later < 0 ? items.length : later;
+/** A row of the day as shown: a stop, an empty meal, or a 못 간 곳. */
+export type DayRow = Token | { type: "missed"; stop: SkippedStop };
+export const rowId = (r: DayRow) => (r.type === "missed" ? `missed:${r.stop.entry.id}` : tokenId(r));
+const rowMinutes = (r: DayRow) =>
+  r.type === "slot" ? mealMinutes(r.meal) : minutes(r.type === "missed" ? r.stop.entry.time : r.entry.time);
+const itemTokens = (items: Entry[]): Token[] => items.map((entry) => ({ type: "item", entry }));
+
+/** The day's rows with every 못 간 곳 in its place: where it was dragged to, else its old spot in the plan. */
+export function dayRows(tokens: Token[], missed: SkippedStop[]): DayRow[] {
+  const rows: DayRow[] = [...tokens];
+  const at = (id?: string) => (id === undefined ? -1 : rows.findIndex((r) => rowId(r) === id));
+  const floating: SkippedStop[] = [];
+  // Those placed by hand come in list order, so several in one spot keep the order they were given.
+  for (const stop of missed) {
+    const below = at(stop.before);
+    let i = below >= 0 ? below : stop.after === "" ? rows.length : at(stop.after) + 1;
+    if (below < 0 && stop.after !== undefined) while (i > 0 && rows[i]?.type === "missed") i++;
+    if (below >= 0 || i > 0 || stop.after === "") rows.splice(i, 0, { type: "missed", stop });
+    else floating.push(stop);
+  }
+  floating.sort((a, b) => a.entry.time.localeCompare(b.entry.time));
+  for (const stop of floating) {
+    // One skipped right after another points at a stop that is itself gone: follow it to the one still there.
+    let next = stop.next;
+    for (let n = 0; n < missed.length && next && at(next) < 0; n++) next = missed.find((x) => x.entry.id === next)?.next;
+    let end = at(next);
+    if (end < 0) end = rows.findIndex((r) => r.type === "item" && r.entry.time > stop.entry.time);
+    if (end < 0) end = rows.length;
+    let start = end;
+    while (start > 0 && rows[start - 1].type !== "item") start--;
+    // Within that gap, by time of day.
+    while (start < end && rowMinutes(rows[start]) <= minutes(stop.entry.time)) start++;
+    rows.splice(start, 0, { type: "missed", stop });
+  }
+  return rows;
+}
+
+/** The day's 못 간 곳 in the order they are shown. */
+export const missedInOrder = (trip: Trip, day: Day): SkippedStop[] =>
+  dayRows(itemTokens(day.items), skippedStops(trip, day.date)).flatMap((r) => (r.type === "missed" ? [r.stop] : []));
+
+/** A time of day that fits between the rows around it; its own when that already fits. */
+function timeBetween(own: string, above?: DayRow, below?: DayRow): string {
+  const t = minutes(own),
+    lo = above ? rowMinutes(above) : NaN,
+    hi = below ? rowMinutes(below) : NaN;
+  if (!(t < lo) && !(t > hi)) return own;
+  if (Number.isNaN(lo)) return clock(Math.max(0, hi - 30));
+  if (Number.isNaN(hi)) return clock(Math.min(1439, lo + 30));
+  return clock(hi > lo ? Math.max(lo, Math.round((lo + hi) / 10) * 5) : lo);
+}
+
+/**
+ * Keeps the 못 간 곳 where the traveler sees them after a drag. `rows` is the new order; `tokens` the
+ * stops and empty meals as they will be once it is saved (a meal goes away when a stop fills it, and
+ * moves by itself when the stops around it change). `movedId`:
+ * the 못 간 곳 that was dragged. It takes the time of day of its new spot, except a booking. The day's plan is not touched.
+ */
+export function placeMissed(trip: Trip, date: string, rows: DayRow[], movedId?: string, tokens?: Token[]): Trip | undefined {
+  const placed: SkippedStop[] = [];
+  const stopsAbove = (list: DayRow[], id: string) => {
+    const at = list.findIndex((x) => rowId(x) === id);
+    return at < 0 ? -1 : list.slice(0, at).filter((x) => x.type === "item").length;
+  };
+  const keeps = (r: DayRow) => r.type === "item" || !tokens || stopsAbove(tokens, rowId(r)) === stopsAbove(rows, rowId(r));
+  rows.forEach((row, i) => {
+    if (row.type !== "missed") return;
+    const { before: _b, after: _a, next: _n, ...s } = row.stop;
+    const solid = (r: DayRow) => r.type !== "missed" && keeps(r);
+    const below = rows.slice(i + 1).find(solid);
+    const above = rows.slice(0, i).reverse().find(solid);
+    const nextStop = rows.slice(i + 1).find((r) => r.type === "item");
+    let entry = s.entry;
+    if (entry.id === movedId && !s.fixed && !/^fixed-/.test(entry.anchorKey || "")) {
+      const time = timeBetween(entry.time, rows[i - 1], rows[i + 1]);
+      if (time !== entry.time) {
+        const { meal: _m, part: _p, ...rest } = entry;
+        entry = { ...rest, time };
+      }
+    }
+    placed.push({
+      ...s,
+      entry,
+      ...(nextStop ? { next: rowId(nextStop) } : {}),
+      ...(below ? { before: rowId(below) } : { after: above ? rowId(above) : "" }),
+    });
+  });
+  // Skipped or put back meanwhile: the picture this order came from is old.
+  const now = skippedStops(trip, date);
+  if (now.length !== placed.length || !now.every((s) => placed.some((p) => p.entry.id === s.entry.id))) return undefined;
+  return { ...trip, skipped: [...(trip.skipped || []).filter((s) => !now.includes(s)), ...placed] };
 }
 
 /** 되돌리기 · 일정에 다시 넣기: the day, 가고 싶은 곳 and the booking as they were. */
@@ -116,7 +206,9 @@ export function unskipStop(trip: Trip, date: string, entryId: string, visited = 
   const day = trip.days.find((d) => d.date === date);
   if (!s || !day || day.items.some((e) => e.id === entryId)) return undefined;
   const items = [...day.items];
-  items.splice(spotOf(items, s), 0, visited ? { ...s.entry, visitedOn: date } : s.entry);
+  const rows = dayRows(itemTokens(items), skippedStops(trip, date));
+  const spot = rows.slice(0, rows.findIndex((r) => r.type === "missed" && r.stop === s)).filter((r) => r.type === "item").length;
+  items.splice(spot, 0, visited ? { ...s.entry, visitedOn: date } : s.entry);
   const id = placeIdOf(s.entry);
   const candidates = [...trip.candidates];
   const back = !!id && !!s.wish && !candidates.includes(id) && tripPlaces(trip).some((p) => p.id === id);
@@ -151,23 +243,3 @@ export function skippedToWish(trip: Trip, date: string, entryId: string): Trip |
 
 export const removeSkipped = (trip: Trip, date: string, entryId: string): Trip | undefined =>
   find(trip, date, entryId) && without(trip, date, entryId);
-
-/** The day's 못 간 곳 by the id of the stop they are shown above; "" for the end of the day. */
-export function skippedSpots(trip: Trip, day: Day, items: Entry[] = day.items): Map<string, SkippedStop[]> {
-  const spots = new Map<string, SkippedStop[]>();
-  // One skipped right after another points at a stop that is itself gone: follow it to the one still there.
-  const all = skippedStops(trip, day.date);
-  const follow = (s: SkippedStop): SkippedStop => {
-    let next = s.next;
-    for (let n = 0; n < all.length && next && !items.some((e) => e.id === next); n++) next = all.find((x) => x.entry.id === next)?.next;
-    return { ...s, next };
-  };
-  const placed = all.map((s) => ({ s, at: spotOf(items, follow(s)) }));
-  // Array.sort is stable: those with the same time keep the order they were skipped in.
-  placed.sort((a, b) => a.at - b.at || a.s.entry.time.localeCompare(b.s.entry.time));
-  for (const { s, at } of placed) {
-    const key = items[at]?.id || "";
-    spots.set(key, [...(spots.get(key) || []), s]);
-  }
-  return spots;
-}
