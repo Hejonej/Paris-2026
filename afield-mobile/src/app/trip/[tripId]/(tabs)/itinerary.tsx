@@ -4,7 +4,7 @@ import { TripShareSheet } from "../../../../tripShareUI";
 import { dayVisits, visitEligible } from "../../../../visits";
 import { Sheet } from "../../../../sheet";
 import { LiveRow, StaticRow, useLiveReorder } from "../../../../liveReorder";
-import { MEALS, type Meal, type Token, dayMeals, dayTokens, dropToken, mealMinutes, slotId, stretchLabels, tokenId, withMeals } from "../../../../mealSlots";
+import { MEALS, type Meal, type Token, dayMeals, dayTokens, dropToken, slotId, stretchLabels, tokenId, withMeals } from "../../../../mealSlots";
 import { moveItem, nearestOrder, pathKm, pinnedTime, reorderedDays } from "../../../../dayReorder";
 import { locatePlaces } from "../../../../liveRoutes";
 import { QuickAdd } from "../../../../quickAddUI";
@@ -78,7 +78,7 @@ import { Keep } from "../../../../keep";
 import { cityName, citiesOn } from "../../../../segments";
 import { CantGo } from "../../../../cantGoUI";
 import { canFallThrough, kindsOf } from "../../../../cantGo";
-import { type SkippedStop, addMissed, undoAddMissed, canSkip, removeSkipped, skipStop, skippedSpots, skippedStops, skippedToWish, unskipStop } from "../../../../skipped";
+import { type DayRow, type SkippedStop, addMissed, undoAddMissed, canSkip, removeSkipped, skipStop, dayRows, placeMissed, rowId, skippedStops, skippedToWish, unskipStop } from "../../../../skipped";
 import { MissedMenu, MissedRow } from "../../../../skippedUI";
 import { MoveDay } from "../../../../moveDayUI";
 import { shownWhen } from "../../../../moveDay";
@@ -316,49 +316,95 @@ export default function Itinerary() {
     return true;
   }
   const [missedFor, setMissedFor] = useState<SkippedStop | null>(null);
+  const missedToWish = (x: SkippedStop) =>
+    void changeMissed((t) => skippedToWish(t, x.date, x.entry.id), `${placeText(x.entry.name)}, 가고 싶은 곳으로 보냈어요.`);
+  const eraseMissed = (x: SkippedStop) => {
+    const old = trip?.skipped;
+    changeMissed(
+      (t) => removeSkipped(t, x.date, x.entry.id),
+      `${placeText(x.entry.name)}, 못 간 곳에서 지웠어요.`,
+      (t) => ({ ...t, skipped: old }),
+    );
+  };
   const visibleItems = day?.items.filter((e) => e.id !== arrivalEntry?.id) || [];
   // Meal slots (아침 · 점심 · 저녁): a stop dropped under an empty slot becomes that meal.
   const mealKind = (e: Entry) => (trip && flightStep(e, trip) ? ("flight" as const) : entryActivity(e, trip));
   const meals = day ? dayMeals(day, visibleItems, mealKind) : {};
   const tokens: Token[] = day ? dayTokens(visibleItems, meals, day.skipMeals) : [];
   const stretch = stretchLabels(tokens);
+  // What is on the screen, top to bottom: stops, empty meals and 못 간 곳. All of them take part in a drag.
+  const missedStops = trip && day ? skippedStops(trip, day.date) : [];
+  const rowsOf = (list: Token[]) => dayRows(list, missedStops);
+  const rows = rowsOf(tokens);
   function withArrival(order: Entry[]) {
     if (!day || !arrivalEntry) return order;
     const at = day.items.findIndex((e) => e.id === arrivalEntry.id);
     return at >= 0 ? [...order.slice(0, at), arrivalEntry, ...order.slice(at)] : order;
   }
-  function saveMeals(order: Entry[], next: Record<string, Meal>, message: string, skip?: string[]) {
-    if (!trip || !day) return;
+  function saveMeals(order: Entry[], next: Record<string, Meal>, message: string, skip?: string[]): string {
+    if (!trip || !day) return "";
     const sameOrder = order.every((e, i) => e.id === visibleItems[i]?.id);
     const days = sameOrder ? trip.days : reorderedDays(trip, day.date, withArrival(order));
-    saveDays(
+    return saveDays(
       days.map((d) => (d.date === day.date ? withMeals(d, d.items, next, skip) : d)),
       message,
       false,
     );
   }
-  function dropAt(id: string, to: number) {
+  /** `to` counts stops and empty meals. `shown`: the whole new order after a drag, 못 간 곳 included. */
+  function dropAt(id: string, to: number, shown?: DayRow[]) {
     if (!trip || !day) return;
-    const r = dropToken(tokens, id, to);
+    const at = shown?.findIndex((x) => rowId(x) === id) ?? -1;
+    const r = dropToken(tokens, id, to, !shown || shown[at - 1]?.type !== "missed");
     const item = visibleItems.find((e) => e.id === id);
     if (!r || !item) return;
     const meal = r.meals[id];
-    confirmPinned(item, "옮길까요", () =>
-      saveMeals(
+    // Only passed a 못 간 곳: the plan itself is the same, so there is nothing to retime.
+    if (shown && meal === meals[id] && r.order.every((e, i) => e.id === visibleItems[i].id)) {
+      const old = trip.skipped;
+      changeMissed((t) => placeMissed(t, day.date, shown, undefined, tokens), `${placeText(item.name)}, 자리를 옮겼어요.`, (t) => ({ ...t, skipped: old }));
+      return;
+    }
+    confirmPinned(item, "옮길까요", () => {
+      const failed = saveMeals(
         r.order,
         r.meals,
         meal && meal !== meals[id] ? `${placeText(item.name)}을 ${meal}으로 넣었어요.` : "순서를 바꾸고 시간을 다시 맞췄어요.",
-      ),
-    );
+      );
+      if (failed || !shown || !missedStops.length) return;
+      // The 못 간 곳 stay where they are on the screen, and 되돌리기 brings both back.
+      const old = trip.skipped;
+      changeSkipped(tripId, (t) => {
+        // From the day as saved: its new times decide where the empty meals are now.
+        const saved = t.days.find((d) => d.date === day.date)!.items.filter((e) => e.id !== arrivalEntry?.id);
+        return placeMissed(t, day.date, shown, undefined, dayTokens(saved, r.meals, day.skipMeals));
+      });
+      toastUndo.current = () => {
+        const undone = undoManualEdit(tripId);
+        if (undone.ok) changeSkipped(tripId, (t) => ({ ...t, skipped: old }));
+        return undone;
+      };
+    });
+  }
+  function dropRow(id: string, to: number) {
+    if (!trip || !day) return;
+    const shown = moveItem(rows, rows.findIndex((x) => rowId(x) === id), to);
+    const moved = rows.find((x) => rowId(x) === id);
+    if (moved?.type === "missed") {
+      const old = trip.skipped;
+      changeMissed(
+        (t) => placeMissed(t, day.date, shown, moved.stop.entry.id),
+        `${placeText(moved.stop.entry.name)}, 자리를 옮겼어요.`,
+        (t) => ({ ...t, skipped: old }),
+      );
+    } else if (moved?.type === "item")
+      dropAt(id, shown.slice(0, shown.indexOf(moved)).filter((x) => x.type !== "missed").length, shown);
   }
   const live = useLiveReorder({
-    ids: tokens.map(tokenId),
+    ids: rows.map(rowId),
     scroll: pageScroll,
     scrollY: pageOffset,
-    onDrop: (id, to) => {
-      if (id.startsWith("slot:")) return;
-      dropAt(id, to);
-    },
+    onDrop: dropRow,
   });
   /** Put a stop into an empty slot, as if it were dragged right under it. */
   function fillSlot(meal: Meal, id: string) {
@@ -522,7 +568,7 @@ export default function Itinerary() {
         const message = `직선거리로 ${kmText(saved)} 줄었어요.`;
         // Meals that kept their place also keep their name, instead of being guessed again from the new order.
         const shown = order.filter((e) => e.id !== arrivalEntry?.id);
-        await live.glideTo(dayTokens(shown, meals, day.skipMeals).map(tokenId), () => {
+        await live.glideTo(rowsOf(dayTokens(shown, meals, day.skipMeals)).map(rowId), () => {
           if (Object.keys(meals).some((id) => picked.has(id))) saveDays(reorderedDays(trip, day.date, order), message, false);
           else saveMeals(shown, meals, message);
         });
@@ -702,55 +748,47 @@ export default function Itinerary() {
     });
   }
   const returnRow = renderReturn();
-  const missed = trip && day ? skippedSpots(trip, day, visibleItems) : new Map<string, SkippedStop[]>();
-  const missedCount = trip && day ? skippedStops(trip, day.date).length : 0;
-  type GapRow = { id: string; slot: Extract<Token, { type: "slot" }> } | { id: string; missed: SkippedStop };
-  /** What is shown above a stop ("" = after the last one): empty meals and 못 간 곳, by time of day. */
-  function gapRows(key: string): GapRow[] {
-    const end = key ? tokens.findIndex((t) => tokenId(t) === key) : tokens.length;
-    const slots: Extract<Token, { type: "slot" }>[] = [];
-    for (let k = end - 1; k >= 0; k--) {
-      const t = tokens[k];
-      if (t.type !== "slot") break;
-      slots.unshift(t);
-    }
-    const rows: GapRow[] = [];
-    for (const x of missed.get(key) || []) {
-      const [h, m] = x.entry.time.split(":").map(Number);
-      while (slots.length && mealMinutes(slots[0].meal) <= h * 60 + m) {
-        const slot = slots.shift()!;
-        rows.push({ id: tokenId(slot), slot });
-      }
-      rows.push({ id: `missed:${x.entry.id}`, missed: x });
-    }
-    return [...rows, ...slots.map((slot) => ({ id: tokenId(slot), slot }))];
-  }
+  const missedCount = missedStops.length;
   // The line runs from the first marker of the day to the last one.
-  const firstRow = gapRows(visibleItems[0]?.id || "")[0]?.id || visibleItems[0]?.id;
-  const lastRow = gapRows("").at(-1)?.id || visibleItems.at(-1)?.id;
+  const firstRow = rows.length ? rowId(rows[0]) : "";
+  const lastRow = rows.length ? rowId(rows[rows.length - 1]) : "";
   const railTop = (id: string) => id !== firstRow || !!departure;
   const railBottom = (id: string) => id !== lastRow || !!returnRow;
-  const renderGap = (key: string) =>
-    gapRows(key).map((row) => {
-      if ("slot" in row) return renderSlot(row.slot);
-      const x = row.missed;
-      const detailId = trip && placeIdOfEntry(trip, x.date, x.entry);
-      return (
-        // Not part of the list that can be dragged: hidden while a stop is moved, like the rows' details.
-        <View key={row.id} style={live.active ? styles.gone : undefined}>
-          <MissedRow
-            stop={x}
-            when={x.entry.meal || whenLabel(trip!, x.date, x.entry)}
-            rail={<Rail top={railTop(row.id)} bottom={railBottom(row.id)} />}
-            onOpen={detailId ? () => router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: detailId } }) : undefined}
-            onMenu={() => {
-              editHaptic();
-              setMissedFor(x);
-            }}
-          />
-        </View>
-      );
-    });
+  /** What is shown above a stop ("" = after the last one): empty meals and 못 간 곳. */
+  function renderGap(key: string) {
+    const end = key ? rows.findIndex((x) => rowId(x) === key) : rows.length;
+    let start = end;
+    while (start > 0 && rows[start - 1].type !== "item") start--;
+    return rows.slice(start, end).map((x) => (x.type === "slot" ? renderSlot(x) : x.type === "missed" ? renderMissed(x.stop) : null));
+  }
+  function renderMissed(x: SkippedStop) {
+    const id = `missed:${x.entry.id}`;
+    const name = placeText(x.entry.name);
+    const detailId = trip && placeIdOfEntry(trip, x.date, x.entry);
+    return (
+      <LiveRow
+        key={id}
+        {...live.rowProps(id)}
+        label={`${name} 못 간 곳`}
+        onDelete={() => missedToWish(x)}
+        onErase={() => eraseMissed(x)}
+        onSwiping={live.setSwiping}
+      >
+        <MissedRow
+          stop={x}
+          when={whenLabel(trip, x.date, x.entry)}
+          compact={!!live.active}
+          blocked={live.pressBlocked}
+          rail={!live.active && <Rail top={railTop(id)} bottom={railBottom(id)} />}
+          onOpen={detailId ? () => router.push({ pathname: "/trip/[tripId]/place/[placeId]", params: { tripId, placeId: detailId } }) : undefined}
+          onMenu={() => {
+            editHaptic();
+            setMissedFor(x);
+          }}
+        />
+      </LiveRow>
+    );
+  }
   const cities = trip && day ? citiesOn(trip, day.date) : [];
   const jumpCities = (trip?.segments?.length || 0) > 1;
   /** The bookmark on a row: a stop to keep whatever else changes. */
@@ -2201,14 +2239,8 @@ export default function Itinerary() {
             if (changeMissed((t) => unskipStop(t, x.date, x.entry.id, true), `${placeText(x.entry.name)}, 다녀온 곳으로 바꿨어요.`))
               void rememberVisit(tripId, x.date, x.entry.id, true);
           }}
-          onWish={(x) => changeMissed((t) => skippedToWish(t, x.date, x.entry.id), `${placeText(x.entry.name)}, 가고 싶은 곳으로 보냈어요.`)}
-          onRemove={(x) =>
-            changeMissed(
-              (t) => removeSkipped(t, x.date, x.entry.id),
-              `${placeText(x.entry.name)}, 못 간 곳에서 지웠어요.`,
-              (t) => ({ ...t, skipped: [...(t.skipped || []), x] }),
-            )
-          }
+          onWish={missedToWish}
+          onRemove={eraseMissed}
         />
       )}
       {!!trip && (
