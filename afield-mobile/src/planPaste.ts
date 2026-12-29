@@ -200,6 +200,15 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
     const slotted: string[] = [];
     const added: Entry[] = [],
       already: string[] = [];
+    // A place listed twice is visited twice: each line stands for its own stop, the one at its time first.
+    const claimed = new Set<string>();
+    const own = (s: PastedStop) => {
+      const left = list.filter((e) => !claimed.has(e.id) && same(e, s));
+      const others = stops.filter((x) => x !== s && x.time !== s.time && (x.name === s.name || (!!find(x) && find(x) === find(s))));
+      const e = left.find((x) => x.time === s.time) || left.find((x) => !others.some((o) => o.time === x.time));
+      if (e) claimed.add(e.id);
+      return e;
+    };
     for (const s of stops) {
       const place = find(s);
       if (s.from) {
@@ -213,7 +222,7 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
         continue;
       }
       if (s.set || s.remove) {
-        const e = list.find((x) => same(x, s));
+        const e = own(s);
         const note = s.note && (!s.wasNote || (e?.note && s.wasNote.includes(e.note))) ? s.note : e?.note;
         if (!e) {
           if (s.set) skipped.push(s.name);
@@ -249,7 +258,8 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
         }
         continue;
       }
-      const twin = list.some((e) => e !== old && (same(e, s) || (!!s.unless && norm(e.name).includes(norm(s.unless)))));
+      const plainStop = !target && !s.add && !s.after;
+      const twin = plainStop ? !!own(s) : list.some((e) => e !== old && (same(e, s) || (!!s.unless && norm(e.name).includes(norm(s.unless)))));
       if (s.replaces && !old) {
         if (!twin) skipped.push(s.name);
         continue;
@@ -283,6 +293,7 @@ export function pastePlan(trip: Trip, plan: PastedPlan, options: { replace: bool
         ...(s.meal && day.mealsSet ? { meal: s.meal } : {}),
       };
       added.push(entry);
+      claimed.add(entry.id);
       if (!s.time) slotted.push(entry.id);
       list.splice(at, 0, entry);
     }

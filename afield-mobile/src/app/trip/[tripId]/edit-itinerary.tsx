@@ -407,7 +407,7 @@ export default function EditItinerary() {
           } else {
             setDays(d.before);
             model.current.days = d.before;
-            setError("이날에는 이 장소가 이미 있어요. 다른 날을 골라 주세요.");
+            setError("이날로 옮기지 못했어요. 다시 끌어 주세요.");
           }
         } else if (to === m.date) {
           setDays(d.before);

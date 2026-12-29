@@ -115,3 +115,10 @@ test("edits by hand may sit close together and change meals, but not double a ti
   assert.equal(validateEdit(t, r.days, { free: true }), "");
   assert.notEqual(validateEdit(t, r.days), "");
 });
+
+test("a stop can move to a day that already has the same place", () => {
+  const t = trip([{ ...stop("a", "10:00"), placeId: "p" }, stop("b", "14:00")]);
+  t.days.push({ date: "2026-12-29", items: [{ ...stop("z", "09:00"), placeId: "p" }] });
+  const r = moveStop(t, "z", D, "오후", "b");
+  assert.equal(r.days.find((d) => d.date === D).items.map((e) => e.id).join(), "a,b,z");
+});

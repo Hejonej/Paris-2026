@@ -74,11 +74,13 @@ test("saved results: this trip's list only, the searched city first, with every 
   assert.equal(datesText(["2026-12-25", "2026-12-27", "2027-01-01"]), "12월 25일 (금), 27일 (일), 1월 1일 (금)");
 });
 
-test("a saved place added from the + sheet stays linked, and not twice on one day", () => {
+test("a saved place added from the + sheet stays linked, and can be there twice on one day", () => {
   const input = { name: "로열 보태닉 가든스 멜버른", time: "15:00", address: "q", note: "해 질 때", place: { id: "garden", category: "관광" } };
   const e = addQuickEntry(trip, "2026-12-23", input).days[0].items[0];
   assert.equal(e.placeId, "garden");
   assert.equal(e.location.placeId, "garden");
   assert.equal(e.note, "해 질 때");
-  assert.match(addQuickEntry(trip, "2026-12-25", input).error, /이미/);
+  const again = addQuickEntry(trip, "2026-12-25", input);
+  assert.equal(again.error, "");
+  assert.equal(again.days.find((d) => d.date === "2026-12-25").items.filter((x) => x.placeId === "garden").length, 2);
 });

@@ -226,14 +226,14 @@ export function insertStop(trip: Trip, to: string, entry: Entry, pick: WhenPick)
 
 /**
  * The trip's days with the stop moved. `when` is one of the choices above, or HH:MM for a booking or
- * flight; `after` is the stop it follows. Undefined when the stop or the day is gone, or the day
- * already has this same place.
+ * flight; `after` is the stop it follows. Undefined when the stop or the day is gone. A day may have
+ * the same place more than once.
  */
 export function moveStop(trip: Trip, entryId: string, to: string, when: string, after?: string): { days: Day[]; message: string } | undefined {
   const from = trip.days.find((d) => d.items.some((e) => e.id === entryId));
   const target = trip.days.find((d) => d.date === to);
   const entry = from?.items.find((e) => e.id === entryId);
-  if (!from || !target || !entry || alreadyOn(trip, entry, to)) return undefined;
+  if (!from || !target || !entry) return undefined;
   const byClock = /^([01]\d|2[0-3]):[0-5]\d$/.test(when);
   if (!byClock && !SPAN[when]) return undefined;
   const { meal: _meal, part: _part, visitedOn, ...rest } = entry;

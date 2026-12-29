@@ -54,7 +54,7 @@ export function MoveDay({ trip, date, entryId, target, onMove }: {
   const after = read?.spot?.after;
   const reordered = !byClock && to === date && when === start && after !== stopBefore(trip, date, entryId);
   const changed = to !== date || when !== start || reordered;
-  const twice = alreadyOn(trip, entry, to);
+  const twice = to !== date && alreadyOn(trip, entry, to);
 
   function save() {
     const r = moveStop(trip, entryId, to, when, after);
@@ -121,13 +121,13 @@ export function MoveDay({ trip, date, entryId, target, onMove }: {
         />
       )}
       <StopHours target={target} date={to} when={when} />
-      {twice && <Text style={st.muted}>이날에는 이 장소가 이미 있어요. 다른 날을 골라 주세요.</Text>}
+      {twice && <Text style={st.muted}>이날 일정에 이미 있는 곳이에요. 옮기면 이날 두 번 가요.</Text>}
       {!!error && <Text accessibilityRole="alert" style={[st.muted, { color: ui.danger }]}>{error}</Text>}
       <View style={{ marginTop: 12 }}>
         <Action
           title={!changed ? "옮길 날을 골라 주세요" : reordered ? "이 순서로 옮기기" : to === date ? `${toWhen(when)} 옮기기` : `${datesText([to])} ${toWhen(when)} 옮기기`}
           tone="primary"
-          disabled={!changed || twice || !when}
+          disabled={!changed || !when}
           onPress={press}
         />
       </View>

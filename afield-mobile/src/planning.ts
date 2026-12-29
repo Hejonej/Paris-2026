@@ -24,8 +24,6 @@ export function addToPlan(
   if (!day) return fail("배치할 여행 날짜를 선택해 주세요.");
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
     return fail("시간은 09:30처럼 입력해 주세요.");
-  if (day.items.some((x) => x.placeId === placeId))
-    return fail("이 날짜에 이미 추가한 장소예요.");
   if (day.items.some((x) => x.time === time))
     return fail("이미 일정이 있는 시간이에요. 다른 시간을 선택해 주세요.");
   return {

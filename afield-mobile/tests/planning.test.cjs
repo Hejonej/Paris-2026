@@ -63,11 +63,10 @@ test("explicit placement preserves originals, other dates, candidates and other 
   assert.equal(next.trips[0].days[1], trips[0].days[1]);
   assert.equal(next.trips[1], trips[1]);
   assert.equal(next.trips[0].candidates.length, 0);
-  assert.equal(
-    addToPlan(next.trips, "paris", "ofr", "Ofr. Paris", "2026-11-12", "12:00")
-      .ok,
-    false,
-  );
+  // The same place once more that day is a second visit.
+  const again = addToPlan(next.trips, "paris", "ofr", "Ofr. Paris", "2026-11-12", "12:00");
+  assert.equal(again.ok, true);
+  assert.equal(again.trips[0].days[0].items.filter((e) => e.placeId === "ofr").length, 2);
 });
 test("undated trip and invalid time reject placement", () => {
   assert.equal(

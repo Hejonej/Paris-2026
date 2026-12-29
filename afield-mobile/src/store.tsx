@@ -967,7 +967,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
                     ? {
                         ...d,
                         items: d.items.map((e) =>
-                          e.placeId === p
+                          e.placeId === p && !old.some((x) => x.id === e.id)
                             ? {
                                 ...e,
                                 location: {

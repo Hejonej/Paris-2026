@@ -660,7 +660,7 @@ function Place() {
       >
         {editor}
       </Sheet>
-      <Sheet visible={moreOpen} title="다른 날에 한 번 더 가기" onClose={() => setMoreOpen(false)}>
+      <Sheet visible={moreOpen} title="한 번 더 가기" onClose={() => setMoreOpen(false)}>
         <MoreDays trip={trip} entry={draft} placeId={placeId} city={city} category={info.category} target={photoTarget(info, confirmed)} onAdd={addDays} />
       </Sheet>
       <Sheet visible={!!moveFor} title="날짜 변경" onClose={() => setMoveFor(null)}>
