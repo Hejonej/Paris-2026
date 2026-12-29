@@ -52,12 +52,12 @@ export function PlaceVisits({ trip, visits, onOpen, onMove, onMore }: {
           </View>
         );
       })}
-      {!!onMore && <Action title="＋ 다른 날에 한 번 더 가기" tone="link" onPress={onMore} />}
+      {!!onMore && <Action title="＋ 한 번 더 가기" tone="link" onPress={onMore} />}
     </View>
   );
 }
 
-/** Pick one or more other days for a place already on the schedule, each with its own part of the day. */
+/** Pick one or more days for one more visit to a place already on the schedule (its own day too), each with its own part of the day. */
 export function MoreDays({ trip, entry, placeId, city, category, target, onAdd }: {
   trip: Trip;
   /** The visit about to be added, for the times of day that suit it. */
@@ -77,7 +77,7 @@ export function MoreDays({ trip, entry, placeId, city, category, target, onAdd }
   const on = new Set(placeDates(trip, placeId));
   const inCity = (date: string) => !city || citiesOn(trip, date).some((c) => c.city.toLowerCase() === city.toLowerCase());
   const today = localToday();
-  const free = trip.days.filter((d) => !on.has(d.date) && (d.date >= today || trip.end < today));
+  const free = trip.days.filter((d) => (d.date >= today || trip.end < today));
   const here = free.filter((d) => inCity(d.date));
   const elsewhere = free.filter((d) => !inCity(d.date));
   const dates = Object.keys(picked).sort();
@@ -117,8 +117,8 @@ export function MoreDays({ trip, entry, placeId, city, category, target, onAdd }
   );
   return (
     <View>
-      <P>{datesText([...on])} 일정은 그대로 두고 더 넣어요. 더 가고 싶은 날을 모두 고르세요.</P>
-      {!free.length && <P>남은 날에 모두 들어 있어요.</P>}
+      <P>{datesText([...on])} 일정은 그대로 두고 더 넣어요. 같은 날 또 가도 돼요. 가고 싶은 날을 모두 고르세요.</P>
+      {!free.length && <P>앞으로 남은 여행 날이 없어요.</P>}
       {chips(here)}
       {!!elsewhere.length && (
         <>

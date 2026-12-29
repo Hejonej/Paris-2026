@@ -533,3 +533,17 @@ test("the Worker passes photos and PDFs to the model and drops anything else", a
   assert.equal(content[2].filename, "t.pdf");
   assert.ok(content[3].text.includes("dinner 7pm"));
 });
+
+test("a second visit on the same day is added with |again; without it the stop still moves", () => {
+  const t = trip();
+  t.days[0].items = [{ id: "h", time: "09:00", name: "Hotel", location: { label: "Hotel", query: "1 Pitt St", description: "" } }];
+  const run = (days, action) => chat.applyItineraryChat({ ...t, days }, { suggestions: [{ action }] }, "2027-02-01").days;
+  const show = (days) => days[0].items.map((e) => `${e.name}@${e.time}`).join();
+  for (const action of ["ADD|2027-02-01|15:00|60|h|again", "ADDNEW|2027-02-01|15:00|60|Hotel|1 Pitt St|again"]) {
+    const once = run(t.days, action);
+    assert.equal(show(once), "Hotel@09:00,Hotel@15:00");
+    assert.equal(once[0].items[1].location.query, "1 Pitt St");
+    assert.equal(show(run(once, action)), "Hotel@09:00,Hotel@15:00");
+  }
+  assert.equal(show(run(t.days, "ADD|2027-02-01|15:00|60|h")), "Hotel@15:00");
+});

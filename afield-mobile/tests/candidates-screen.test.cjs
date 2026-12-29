@@ -4544,6 +4544,28 @@ test("the + sheet: a saved place typed in the other language is found at once, w
   await act(async () => view.tree.unmount());
 });
 
+test("the + sheet: the hotel already on this day can be added again, and stays there after a restart", async () => {
+  const h = harness({ tripId: "paris", date: "2026-11-12" }, null, { fetcher: async () => { throw Error("no"); } });
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  await act(async () => view.store.addManualPlace("paris", "더 풀러튼 호텔", "1 Rue Test, Paris", "숙소"));
+  const pid = view.store.trips[0].importedPlaces.find((p) => p.name === "더 풀러튼 호텔").id;
+  await act(async () => assert.equal(view.store.place("paris", pid, "더 풀러튼 호텔", "2026-11-12", "08:10").ok, true));
+  const before = view.store.trips[0].days[0].items.map((e) => e.id);
+  await act(async () => tapLabel(view, "이 날 일정에 장소 바로 추가"));
+  const box = view.tree.root.findAll((n) => n.type === "TextInput" && n.props.accessibilityLabel === "장소 검색어")[0];
+  await act(async () => box.props.onChangeText("풀러튼"));
+  await act(async () => tapLabel(view, "저장한 곳 선택: 더 풀러튼 호텔"));
+  assert.ok(words(view.tree).includes("이날 일정에 있어요. 한 번 더 넣을 수 있어요."));
+  await act(async () => tapText(view, "더 풀러튼 호텔 추가"));
+  const items = view.store.trips[0].days[0].items;
+  assert.equal(items.filter((e) => e.placeId === pid).length, 2);
+  assert.deepEqual([...items.map((e) => e.id).filter((id) => before.includes(id))], [...before]);
+  await act(async () => view.tree.unmount());
+  const later = await mountScreen(harness({ tripId: "paris", date: "2026-11-12" }, h.raw), "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  assert.equal(later.store.trips[0].days[0].items.filter((e) => e.placeId === pid).length, 2);
+  await act(async () => later.tree.unmount());
+});
+
 test("the + sheet: a saved place without an address gets the Google one and is added", async () => {
   const h = harness({ tripId: "paris", date: "2026-11-12" }, null, {
     fetcher: async () => ({
@@ -4584,7 +4606,7 @@ test("a scheduled place can be added to several other days at once, and every da
 
   const ph = harness({ tripId: "paris", placeId: pid }, seed.raw);
   const view = await mountScreen(ph, "src/app/trip/[tripId]/place/[placeId].tsx");
-  await act(async () => tapText(view, "＋ 다른 날에 한 번 더 가기"));
+  await act(async () => tapText(view, "＋ 한 번 더 가기"));
   await act(async () => tapLabel(view, "11월 14일 (토)에 추가"));
   await act(async () => tapLabel(view, "11월 16일 (월)에 추가"));
   await act(async () => tapText(view, "2일에 추가"));
@@ -4632,7 +4654,7 @@ test("날짜 변경 on the place screen moves that visit in one step and goes ba
   await act(async () => list.tree.unmount());
 });
 
-test("moving a stop keeps its identity, drops a stale visit mark and never doubles a place or a start time", async () => {
+test("moving a stop keeps its identity, drops a stale visit mark and never doubles a start time", async () => {
   const h = harness({ tripId: "paris" });
   const v = await mount(h);
   const { moveStop } = h.load("src/moveDay.ts");
@@ -4660,7 +4682,8 @@ test("moving a stop keeps its identity, drops a stale visit mark and never doubl
     assert.equal(new Set(out.days[1].items.map((e) => e.time)).size, 7);
     if (when === "저녁") assert.equal(mealTaken(now, "c", "2027-01-02", "저녁").id, "a");
   }
-  assert.equal(moveStop(t, "b", "2027-01-02", "아침"), undefined);
+  // The day already has this place: it is simply visited twice there.
+  assert.equal(moveStop(t, "b", "2027-01-02", "아침").days[1].items.filter((e) => e.placeId === "q").length, 2);
   assert.equal(moveStop(t, "gone", "2027-01-02", "아침"), undefined);
   await act(async () => v.tree.unmount());
 });

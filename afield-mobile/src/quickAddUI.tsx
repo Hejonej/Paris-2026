@@ -138,6 +138,7 @@ export function QuickAdd({
     time: "12:00",
     name,
     tag: picked ? inferActivity(picked.name, picked.saved?.place.category) : "other",
+    ...(picked?.saved ? { placeId: picked.saved.place.id } : {}),
     ...(picked ? { location: { label: name, query: address, description: "" } } : {}),
   };
   const { spots } = useGoodSpots(trip, picked ? draft : undefined, {
@@ -159,7 +160,7 @@ export function QuickAdd({
             <Text style={qs.name}>{picked.name}</Text>
             <Text style={qs.detail}>{picked.address}</Text>
             {!!picked.saved?.dates.length && (
-              <Text style={qs.detail}>이미 일정에 있음 · {datesText(picked.saved.dates)}</Text>
+              <Text style={qs.detail}>{picked.saved.dates.includes(day.date) ? "이날 일정에 있어요. 한 번 더 넣을 수 있어요." : `이미 일정에 있음 · ${datesText(picked.saved.dates)}`}</Text>
             )}
           </View>
           <Pressable

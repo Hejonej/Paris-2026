@@ -160,7 +160,7 @@ export function buildItineraryChatRequest(
     "After ORDER, a move or a meal change, check the description of every stop on that day: one that now mentions a meal it no longer is, or a place before/after it that is no longer there (\"X에서 점심을 먹은 뒤\", \"Y 대신\"), gets a DESC that fits the new day (or DESC with a short neutral line).",
     "REPLY: one or two short, plain sentences saying only what the traveler will now SEE changed on the schedule (e.g. \"퀸 빅토리아 마켓을 점심 칸에서 빼고 쇼핑으로 바꿨어요. 점심은 김렛이에요.\"). No internal words (끼니 슬롯, 명령, 데이터), no clock times, and never claim a change you did not send a command for.",
     "Do EVERYTHING the message asks in one answer: one command per change (e.g. a DROP and two ADDs). To remove a stop, find it in that day's items by name (any spelling or case) and DROP its entryId.",
-    "Never add a place that is already in that day's items: move it with SET instead. An ORDER list should contain every stop the traveler named, in their order, and ONLY those: stops the traveler did not mention keep their order and time, even when they come earlier in the day (e.g. hotel check-in before the first named stop). Never re-time or re-order unmentioned stops to make room.",
+    "A place that is already in that day's items is moved with SET, not added. The exception is a SECOND visit on the same day (back to the hotel to rest or drop bags, the same café again, '숙소 들렀다가', '또', '다시', '한 번 더'): keep the first visit untouched and add the new one with |again at the end: ADD|date|HH:MM|minutes|<placeId or the entryId of the first visit>|again, or ADDNEW|date|HH:MM|minutes|name|address|again (e.g. for the day's hotel). An ORDER list should contain every stop the traveler named, in their order, and ONLY those: stops the traveler did not mention keep their order and time, even when they come earlier in the day (e.g. hotel check-in before the first named stop). Never re-time or re-order unmentioned stops to make room.",
     "If the earlier conversation shows the app asked when an earlier stop really happened and the traveler now answers, SET that stop to the answered time and send the traveler's previous ORDER again.",
     "Hotel check-in/luggage drop items can be moved with SET when the traveler says when they actually did it; keep them before the day's visits they came before.",
     "Rules: prefer the traveler's saved places when one fits. New places must really exist: search the web, prefer well reviewed ones near the day's hotel or neighbouring stops, give their real address. Do not touch flights, hotel steps, reservations, MUST or visited stops unless the traveler asks about them. Plan around flights, hotel check-in/out and reservations. Keep local times, avoid overlaps, leave travel time between stops. Use entryId values exactly as given.",
@@ -808,7 +808,10 @@ export function applyItineraryChat(
       continue;
     }
     if (op === "ADD" || op === "ADDNEW") {
-      const [date, time, mins, ...rest] = f;
+      const [date, time, mins, ...args] = f;
+      // "again": one more visit to a place this day already has (back to the hotel, the same café twice).
+      const again = args.slice(1).some((v) => /^again$/i.test(v));
+      const rest = args.filter((v, i) => !i || !/^again$/i.test(v));
       if (outOfTrip(date)) continue;
       const next = open.has(date) && Number.isFinite(minutes(time)) ? target(op === "ADD" ? "SWAP" : "SWAPNEW", rest) : undefined;
       if (!next) {
@@ -821,13 +824,14 @@ export function applyItineraryChat(
         skipped.push(action);
         continue;
       }
-      // Asked twice? The stop is already there: move it instead of adding a copy.
+      // Asked twice? The stop is already there: move it instead of adding a copy. A second visit is
+      // only a copy when it is at the very same time.
       const twin = days
         .find((d) => d.date === date)
         ?.items.find(
           (e) =>
-            (next.placeId && (e.placeId || e.location?.placeId) === next.placeId) ||
-            sameName(e.name, next.name),
+            (!again || e.time === time) &&
+            ((next.placeId && (e.placeId || e.location?.placeId) === next.placeId) || sameName(e.name, next.name)),
         );
       if (twin) {
         if (twin.time !== time) {
@@ -1012,8 +1016,6 @@ export function addQuickEntry(
   if (!trip.days.some((d) => d.date === date))
     return { days: trip.days, error: "여행 날짜를 다시 골라 주세요." };
   const placeId = input.place?.id;
-  if (placeId && trip.days.some((d) => d.date === date && d.items.some((e) => (e.placeId || e.location?.placeId) === placeId)))
-    return { days: trip.days, error: "이 날 일정에 이미 있는 곳이에요." };
   const note = (input.note || "").replace(/\s+/g, " ").trim().slice(0, 160);
   const entry: Entry = {
     id: `quick-${now.toString(36)}`,

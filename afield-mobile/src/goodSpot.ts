@@ -82,6 +82,7 @@ export function goodSpots(trip: Trip, ask: SpotAsk): GoodSpot[] {
   const dates = ask.dates || openDates(trip, entry.placeId, ask.city, today);
   const here = where(entryLocation(entry)?.query.trim() || "");
   const window = visitWindow(entry.name, ask.category);
+  const placeId = entry.placeId || entry.location?.placeId;
   const counts = new Map(dates.map((d) => [d, (trip.days.find((x) => x.date === d)?.items || []).filter((e) => !flightStep(e, trip)).length]));
   const fewest = Math.min(...counts.values());
   const quietest = [...counts.values()].filter((n) => n === fewest).length === 1;
@@ -97,6 +98,8 @@ export function goodSpots(trip: Trip, ask: SpotAsk): GoodSpot[] {
       for (const spot of spotsFor(trip, date, entry, when)) {
         const items = spot.day.items;
         const at = items.findIndex((e) => e.id === entry.id);
+        // A second visit right before or after the first is no second visit.
+        if (placeId && [items[at - 1], items[at + 1]].some((e) => (e?.placeId || e?.location?.placeId) === placeId)) continue;
         const t = minutes(items[at].time);
         const [before, after] = [items[at - 1], items[at + 1]];
         const leaving = (e?: Entry) => !!e && !!flightStep(e, trip)?.leaving;

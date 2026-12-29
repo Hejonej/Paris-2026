@@ -313,3 +313,18 @@ test("a block may carry only what to buy, under the name each place has in the t
   ]);
   assert.equal(parsePlan(JSON.stringify({ afieldPlan: 2, days: [], shopping: [] })).ok, false);
 });
+
+test("a place listed twice on a day is visited twice, and pasting again adds nothing", () => {
+  const { plan } = parsePlan(block([{ date: D2, items: [{ time: "10:00", name: "Hotel" }, { time: "12:00", name: "Lunch" }, { time: "15:00", name: "Hotel" }] }]));
+  const show = (r) => r.days[1].items.map((e) => `${e.name}@${e.time}`).join();
+  const want = "다음 날@09:00,Hotel@10:00,Lunch@12:00,Hotel@15:00";
+  const t = trip();
+  const once = pastePlan(t, plan, { replace: false, now: 1 });
+  assert.equal(show(once), want);
+  assert.equal(show(pastePlan({ ...t, days: once.days }, plan, { replace: false, now: 2 })), want);
+  // Only the later visit is there: the earlier one is the one missing.
+  t.days[1].items.push({ id: "h", time: "15:00", name: "Hotel" });
+  const r = pastePlan(t, plan, { replace: false, now: 3 });
+  assert.equal(show(r), want);
+  assert.equal(r.days[1].items.at(-1).id, "h");
+});

@@ -114,3 +114,10 @@ test("a long trip with full days is worked out quickly", () => {
   console.log("ms", Math.round(ms));
   assert.ok(ms < 1500, `${ms}ms`);
 });
+
+test("one more visit on a day is never suggested right next to the first one", () => {
+  const t = trip([{ date: "2026-12-24", items: [stop("new", "10:00"), stop("market", "13:00"), stop("library", "16:00")] }]);
+  const spots = goodSpots(t, ask({ dates: ["2026-12-24"] }));
+  assert.ok(spots.length);
+  assert.ok(spots.every((s) => s.spot.after && s.spot.after !== "new"));
+});
