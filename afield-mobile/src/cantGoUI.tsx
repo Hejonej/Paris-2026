@@ -1,7 +1,7 @@
 // The "못 가게 됐어요" sheet: pick what to do instead, see exactly what changes, then confirm.
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type CantGoOption, type LatLng, type Leg, canFallThrough, cantGoOptions, km, standIns } from "./cantGo";
 import type { Trip } from "./data";
 import { pinnedTime } from "./dayReorder";
@@ -12,7 +12,9 @@ import { dayBase, localToday } from "./planner";
 import { placeText } from "./placeText";
 import { StopHours, HoursSource, useHoursList } from "./placeHoursUI";
 import { photoTarget } from "./placePhotos";
-import { entryLocation, placePageUrl } from "./routing";
+import { entryLocation, mapName, placePageUrl } from "./routing";
+import { openMap } from "./openMap";
+import { citiesOn } from "./segments";
 import { ui } from "./theme";
 import { whenLabel } from "./timeOfDay";
 import { Action } from "./ui";
@@ -176,11 +178,11 @@ function Choices({
             <Text style={st.body}>가기 전에 지금 여는지 지도에서 한 번 더 봐 주세요.</Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${placeText(option.place.name)} 구글 지도에서 보기`}
-              onPress={() => Linking.openURL(placePageUrl(option.place!)).catch(() => setError("지도를 열지 못했어요."))}
+              accessibilityLabel={`${placeText(option.place.name)} ${mapName(option.place.query, citiesOn(trip, date))}에서 보기`}
+              onPress={() => openMap(placePageUrl(option.place!, citiesOn(trip, date))).catch(() => setError("지도를 열지 못했어요."))}
               style={st.link}
             >
-              <Text style={st.linkText}>구글 지도에서 보기 ↗</Text>
+              <Text style={st.linkText}>{`${mapName(option.place.query, citiesOn(trip, date))}에서 보기 ↗`}</Text>
             </Pressable>
           </View>
         )}

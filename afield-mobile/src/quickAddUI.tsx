@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Keyboard, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { Day, Entry, Trip } from "./data";
 import { citiesOn, cityName, searchCities } from "./segments";
+import { inChina } from "./chinaMaps";
+import { openMap } from "./openMap";
+import { mapSearchUrl } from "./routing";
 import { inferActivity } from "./activities";
 import { addQuickEntry } from "./itineraryChat";
 import { type WhenPick, defaultWhen, insertStop } from "./moveDay";
@@ -55,6 +58,7 @@ export function QuickAdd({
   const request = useRef(0);
   const q = query.trim();
   const found = google && google.query === q && google.city === city ? google.rows : undefined;
+  const here = [{ city, country: cities.find((c) => c.city === city)?.country || (city === trip.city ? trip.country : undefined) }];
   const saved = linking || picked ? [] : searchSaved(trip, q, city, found?.map((r) => r.googlePlaceId));
   const savedIds = new Set(saved.map((h) => ("googlePlaceId" in h.place && h.place.googlePlaceId) || ""));
   const fresh = found?.filter((r) => !savedIds.has(r.googlePlaceId)) || [];
@@ -274,12 +278,10 @@ export function QuickAdd({
                 <>
                   <Text accessibilityRole="alert" style={[qs.detail, { paddingTop: 10 }]}>{searchNote}</Text>
                   <Action
-                    title="Google Maps에서 보기 ↗"
+                    title={`${inChina("", here) ? "고덕지도" : "Google Maps"}에서 보기 ↗`}
                     tone="link"
                     onPress={() =>
-                      void Linking.openURL(
-                        "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(`${q}, ${cityName(city)}`),
-                      ).catch(() => setSearchNote("지도를 열지 못했어요."))
+                      void openMap(mapSearchUrl(q, `${q}, ${cityName(city)}`, here)).catch(() => setSearchNote("지도를 열지 못했어요."))
                     }
                   />
                 </>

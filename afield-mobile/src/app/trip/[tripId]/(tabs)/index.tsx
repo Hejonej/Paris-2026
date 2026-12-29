@@ -8,8 +8,9 @@ import { TaskRow } from "../../../../taskRow";
 import { TripOverview } from "../../../../overviewUI";
 import { nextPostToReview, reviewProgress } from "../../../../inspirationProgress";
 import { useRouter } from "expo-router";
-import { Text, Pressable, View, Image, StyleSheet, Linking, ScrollView } from "react-native";
+import { Text, Pressable, View, Image, StyleSheet, ScrollView } from "react-native";
 import { entryLocation, navigationUrl } from "../../../../routing";
+import { openMap } from "../../../../openMap";
 import { planningModes } from "../../../../planner";
 import { Ionicons } from "@expo/vector-icons";
 import { Page, H, P, Action } from "../../../../ui";
@@ -144,7 +145,7 @@ export default function Home() {
         <Text style={styles.nextLabel}>{`다음 · ${whenLabel(trip, next.date, nextUp)}`}</Text>
         <Text style={styles.nextName} numberOfLines={2}>{nextUp.name}</Text>
         <View style={styles.nextButtons}>
-          {!!nextLocation && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 길찾기`} onPress={() => Linking.openURL(navigationUrl(nextLocation, planningModes(trip.planning)[0])).catch(() => undefined)} style={styles.bigButton}>
+          {!!nextLocation && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 길찾기`} onPress={() => openMap(navigationUrl(nextLocation, planningModes(trip.planning)[0], next && citiesOn(trip, next.date))).catch(() => undefined)} style={styles.bigButton}>
             <Ionicons name="navigate" size={20} color={ui.ink} /><Text style={styles.bigText}>길찾기</Text>
           </Pressable>}
           {isToday && canSkip(trip, next.date, nextUp) && <Pressable accessibilityRole="button" accessibilityLabel={`${nextUp.name} 건너뛰기`} onPress={skip} style={styles.bigButton}>

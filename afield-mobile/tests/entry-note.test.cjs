@@ -11,7 +11,7 @@ function load(path) {
   vm.runInNewContext(source, {
     module,
     exports: module.exports,
-    require: (name) => (name === "./data" ? load("src/data.ts") : require(name)),
+    require: (name) => (name === "./data" ? load("src/data.ts") : name === "./chinaMaps" ? load("src/chinaMaps.ts") : require(name)),
     Date,
     Math,
     Set,

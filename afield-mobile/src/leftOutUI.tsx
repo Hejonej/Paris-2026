@@ -1,5 +1,8 @@
 import React, { useState } from "react";
-import { Linking, Pressable, Text, View } from "react-native";
+import { openMap } from "./openMap";
+import { mapSearchUrl } from "./routing";
+import { tripCities } from "./segments";
+import { Pressable, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { Trip } from "./data";
 import { groupLeftOut, LEFT_TEXT, type LeftOut } from "./leftOut";
@@ -51,8 +54,8 @@ export function LeftOutList({
                   accessibilityRole="link"
                   accessibilityLabel={`${placeText(p.name)} 지도에서 영업시간 보기`}
                   onPress={() =>
-                    Linking.openURL(
-                      "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([p.name, p.query].filter(Boolean).join(", ")),
+                    openMap(
+                      mapSearchUrl(p.name, [p.name, p.query].filter(Boolean).join(", "), tripCities(trip)),
                     ).catch(() => onMapError?.())
                   }
                   style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingLeft: 14 }}

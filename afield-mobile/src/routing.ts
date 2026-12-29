@@ -1,5 +1,6 @@
 import { PICKED_FROM_POST, places, tripPlaces } from "./data";
 import type { Entry, EntryLocation, ImportedPlace, Trip, TravelMode } from "./data";
+import { amapUrl, inChina, type Here } from "./chinaMaps";
 export const travelModes: TravelMode[] = ["walking", "transit", "driving"];
 export const modeLabels: Record<TravelMode, string> = {
   walking: "도보",
@@ -64,27 +65,28 @@ export function notePlace(entry: Entry, trip?: Trip): ImportedPlace | undefined 
       : undefined)
   );
 }
-export function locationUrl(location: EntryLocation): string {
-  return (
-    "https://www.google.com/maps/search/?api=1&query=" +
-    encodeURIComponent(location.query)
-  );
+/** `here`: the cities the traveler is in that day. Places in mainland China open in 고덕지도 (Amap). */
+export function mapSearchUrl(name: string, query: string, here?: Here): string {
+  if (inChina(`${name}, ${query}`, here)) return amapUrl(name, query, here);
+  return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query);
 }
+export const mapName = (text: string, here?: Here) => (inChina(text, here) ? "고덕지도" : "구글 지도");
+export const locationUrl = (location: EntryLocation, here?: Here) => mapSearchUrl(location.label, location.query, here);
 /** The place's own Google Maps page (rating, hours, photos): exact when its Google id is known. */
-export function placePageUrl(place: { name: string; query: string; googlePlaceId?: string }): string {
+export function placePageUrl(place: { name: string; query: string; googlePlaceId?: string }, here?: Here): string {
   const text = place.query.toLocaleLowerCase().includes(place.name.toLocaleLowerCase())
     ? place.query
     : `${place.name}, ${place.query}`;
-  return (
-    "https://www.google.com/maps/search/?api=1&query=" +
-    encodeURIComponent(text) +
-    (place.googlePlaceId ? "&query_place_id=" + encodeURIComponent(place.googlePlaceId) : "")
-  );
+  const url = mapSearchUrl(place.name, text, here);
+  return url.includes("google.com") && place.googlePlaceId ? url + "&query_place_id=" + encodeURIComponent(place.googlePlaceId) : url;
 }
 export function navigationUrl(
   location: EntryLocation,
   mode: TravelMode = "walking",
+  here?: Here,
 ): string {
+  // Amap opens on the place, where 路线 starts the route: its route link needs coordinates to be dependable.
+  if (inChina(`${location.label}, ${location.query}`, here)) return amapUrl(location.label, location.query, here);
   return (
     "https://www.google.com/maps/dir/?api=1&destination=" +
     encodeURIComponent(location.query) +
@@ -93,22 +95,28 @@ export function navigationUrl(
     "&dir_action=navigate"
   );
 }
+/** A route between two addresses; in China, the place to go to. */
+export function routeUrl(from: string, to: string, mode: TravelMode, here?: Here, toName = ""): string {
+  if (inChina(`${toName}, ${to}`, here)) return amapUrl(toName, to, here);
+  return (
+    "https://www.google.com/maps/dir/?api=1&origin=" +
+    encodeURIComponent(from) +
+    "&destination=" +
+    encodeURIComponent(to) +
+    "&travelmode=" +
+    mode
+  );
+}
 export function directionsUrl(
   from: Entry,
   to: Entry,
   mode: TravelMode,
+  here?: Here,
 ): string | undefined {
   const origin = entryLocation(from);
   const destination = entryLocation(to);
   if (!origin || !destination || !travelModes.includes(mode)) return undefined;
-  return (
-    "https://www.google.com/maps/dir/?api=1&origin=" +
-    encodeURIComponent(origin.query) +
-    "&destination=" +
-    encodeURIComponent(destination.query) +
-    "&travelmode=" +
-    mode
-  );
+  return routeUrl(origin.query, destination.query, mode, here, destination.label);
 }
 export function bindEntryLocation(
   trips: Trip[],

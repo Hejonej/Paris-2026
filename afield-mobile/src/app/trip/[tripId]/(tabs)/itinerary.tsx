@@ -40,7 +40,6 @@ import {
   View,
   Pressable,
   FlatList,
-  Linking,
   Alert,
   ScrollView,
   StyleSheet,
@@ -76,6 +75,7 @@ import { NextPhoto, NextPhotoCredit } from "../../../../placePhotoUI";
 import { JournalPhoto } from "../../../../journalUI";
 import { Keep } from "../../../../keep";
 import { cityName, citiesOn } from "../../../../segments";
+import { openMap } from "../../../../openMap";
 import { CantGo } from "../../../../cantGoUI";
 import { canFallThrough, kindsOf } from "../../../../cantGo";
 import { type DayRow, type SkippedStop, addMissed, undoAddMissed, canSkip, removeSkipped, skipStop, dayRows, placeMissed, rowId, skippedStops, skippedToWish, unskipStop } from "../../../../skipped";
@@ -184,6 +184,7 @@ export default function Itinerary() {
     trip?.days.find((d) => d.date === selection) ||
     trip?.days.find((d) => d.date === localToday()) ||
     trip?.days[0];
+  const here = trip && day ? citiesOn(trip, day.date) : undefined;
   // The date strip follows the open day: a long trip's later days start off screen.
   const dateStrip = useRef<FlatList<Day> | null>(null);
   function showOpenDate(animated: boolean) {
@@ -817,7 +818,7 @@ export default function Itinerary() {
       params: { tripId, date: day!.date, entryId: item.id },
     });
   const open = (url: string) =>
-    Linking.openURL(url).catch(() =>
+    openMap(url).catch(() =>
       setError("지도를 열지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요."),
     );
   return (
@@ -1076,7 +1077,7 @@ export default function Itinerary() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${placeText(nextUp.name)} 길찾기`}
-                    onPress={() => open(navigationUrl(nextLocation, day.travelModes?.[legKey("origin", nextUp.id)] || planningModes(trip?.planning)[0]))}
+                    onPress={() => open(navigationUrl(nextLocation, day.travelModes?.[legKey("origin", nextUp.id)] || planningModes(trip?.planning)[0], here))}
                     style={styles.nextButton}
                   >
                     {!narrow && <Ionicons name="navigate" size={16} color={ui.ink} />}
@@ -1300,7 +1301,7 @@ export default function Itinerary() {
             const route =
               nextStop &&
               !sameStart &&
-              directionsUrl(stop.entry, nextStop.entry, mode);
+              directionsUrl(stop.entry, nextStop.entry, mode, here);
             const mealHere = meals[item.id];
             const detailId = trip && placeIdOfEntry(trip, day.date, item);
             const done = !!item.visitedOn;
@@ -1633,6 +1634,7 @@ export default function Itinerary() {
                                 navigationUrl(
                                   location,
                                   routeMode(trip?.planning),
+                                  here,
                                 ),
                               )
                             : editLocation(item)

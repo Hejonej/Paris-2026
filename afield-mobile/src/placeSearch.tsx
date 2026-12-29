@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { cityName } from "./segments";
-import { View, Text, Linking, Pressable, Keyboard } from "react-native";
+import { inChina } from "./chinaMaps";
+import { openMap } from "./openMap";
+import { mapSearchUrl } from "./routing";
+import { View, Text, Pressable, Keyboard } from "react-native";
 import { ui } from "./theme";
 import {
   SearchDropdown,
@@ -223,13 +226,10 @@ export function PlaceSearch({
         </Text>
       )}
       <Action
-        title="Google Maps에서 보기 ↗"
+        title={`${inChina("", [{ city, country }]) ? "고덕지도" : "Google Maps"}에서 보기 ↗`}
         tone="link"
         onPress={() => {
-          Linking.openURL(
-            "https://www.google.com/maps/search/?api=1&query=" +
-              encodeURIComponent(`${query || name}, ${city}`),
-          ).catch(() => setMessage("지도를 열지 못했어요."));
+          openMap(mapSearchUrl(query || name, `${query || name}, ${city}`, [{ city, country }])).catch(() => setMessage("지도를 열지 못했어요."));
         }}
       />
     </View>

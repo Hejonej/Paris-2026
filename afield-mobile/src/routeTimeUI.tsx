@@ -1,10 +1,12 @@
 import { formatSeconds } from "./duration";
 import React, { useEffect, useState } from "react";
-import { View, Text, Pressable, Linking } from "react-native";
+import { View, Text, Pressable } from "react-native";
 import type { TravelMode } from "./data";
 import { shownRide, type RouteFact } from "./routeFacts";
 import { liveLeg } from "./liveRoutes";
-import { modeLabels } from "./routing";
+import { modeLabels, routeUrl } from "./routing";
+import { inChina } from "./chinaMaps";
+import { openMap } from "./openMap";
 import { ui } from "./theme";
 import { Ionicons } from "@expo/vector-icons";
 const MODE_ICON: Record<TravelMode, React.ComponentProps<typeof Ionicons>["name"]> = {
@@ -147,18 +149,12 @@ export function RouteTime({
         <Pressable
           accessibilityRole="button"
           onPress={() =>
-            Linking.openURL(
-              "https://www.google.com/maps/dir/?api=1&origin=" +
-                encodeURIComponent(from) +
-                "&destination=" +
-                encodeURIComponent(to) +
-                "&travelmode=transit",
-            ).catch(() => setError("지도를 열지 못했어요."))
+            openMap(routeUrl(from, to, "transit")).catch(() => setError("지도를 열지 못했어요."))
           }
           style={{ minHeight: 44, justifyContent: "center" }}
         >
           <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue }}>
-            Google Maps에서 전철·버스 확인 ↗
+            {`${inChina(to) ? "고덕지도" : "Google Maps"}에서 전철·버스 확인 ↗`}
           </Text>
         </Pressable>
         {!!error && <Text>{error}</Text>}

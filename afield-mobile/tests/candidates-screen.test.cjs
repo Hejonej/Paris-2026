@@ -5011,3 +5011,14 @@ test("transit is asked for the day and hour of the plan, and a ferry is called a
   assert.equal(departAt(undefined, "2026-12-28", items, 0), "2026-12-28T12:30");
   assert.equal(departAt(undefined, "2026-12-28", items, 1), "2026-12-28T18:30");
 });
+test("a stop in Shanghai opens 고덕지도 from its place screen, by street address", async () => {
+  const seed = harness({}), source = JSON.parse(JSON.stringify(seed.load("src/data.ts").trips));
+  const t = source[0];
+  t.city = "Shanghai"; t.country = "China";
+  t.days[0].items = [{ id: "sh", time: "10:00", name: "Test Books", tag: "shopping", location: { label: "Test Books", query: "Test Books, 上海市福州路465号 2层", description: "" } }];
+  const h = harness({ tripId: t.id, placeId: "entry:sh", date: t.days[0].date }, JSON.stringify(source));
+  const view = await mountScreen(h, "src/app/trip/[tripId]/place/[placeId].tsx");
+  await act(async () => tapText(view, "고덕지도에서 보기"));
+  assert.equal(h.openedUrls.at(-1), "iosamap://poi?sourceApplication=afield&name=" + encodeURIComponent("上海市福州路465号") + "&dev=0");
+  assert.ok(!words(view.tree).includes("구글 지도에서 보기"));
+});

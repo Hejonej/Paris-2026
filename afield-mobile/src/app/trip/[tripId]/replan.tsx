@@ -1,4 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
+import { openMap } from "../../../openMap";
+import { routeUrl } from "../../../routing";
+import { tripCities } from "../../../segments";
 import { partOfDay, rowWhen } from "../../../timeOfDay";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -6,7 +9,6 @@ import {
   Text,
   Pressable,
   ActivityIndicator,
-  Linking,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Page, H, P, Label, Action, s } from "../../../ui";
@@ -188,13 +190,7 @@ export default function Replan() {
                 title="대중교통 경로 확인 ↗"
                 secondary
                 onPress={() =>
-                  Linking.openURL(
-                    "https://www.google.com/maps/dir/?api=1&origin=" +
-                      encodeURIComponent(leg.from) +
-                      "&destination=" +
-                      encodeURIComponent(leg.to) +
-                      "&travelmode=transit",
-                  ).catch(() => setError("지도를 열지 못했어요."))
+                  openMap(routeUrl(leg.from, leg.to, "transit", trip && tripCities(trip), leg.toName)).catch(() => setError("지도를 열지 못했어요."))
                 }
               />
             </View>

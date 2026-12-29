@@ -7,7 +7,7 @@ import type { LatLng } from "./dayGroups";
 import { ui } from "./theme";
 
 /**
- * A small still map of one address; a tap opens it in Google Maps. The phone's own map draws it.
+ * A small still map of one address; a tap opens it in the map app. The phone's own map draws it.
  * Coordinates are looked up once per address and kept on the phone (shared with 발자취).
  * Nothing is shown while the position is unknown.
  */
@@ -33,7 +33,7 @@ export function PlaceMap({ name, query, onPress }: { name: string; query: string
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${name} 위치 지도. 누르면 구글 지도에서 열려요`}
+      accessibilityLabel={`${name} 위치 지도. 누르면 지도 앱에서 열려요`}
       onPress={onPress}
       style={{ marginTop: 14, height: 160, borderRadius: 14, overflow: "hidden", backgroundColor: ui.subtle }}
     >
