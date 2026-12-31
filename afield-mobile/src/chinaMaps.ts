@@ -58,7 +58,7 @@ export function amapKeyword(name: string, query: string, here: Here = []): strin
 export function addressCity(address: string, adcode?: string, here: Here = []): string {
   const byCode: Record<string, string> = { "11": "北京市", "12": "天津市", "31": "上海市", "50": "重庆市" };
   return (
-    address.match(new RegExp(`[${HAN}]{2,3}市`))?.[0] ||
+    address.replace(/省|自治[区州]/g, " ").match(new RegExp(`[${HAN}]{2,3}市`))?.[0] ||
     byCode[(adcode || "").slice(0, 2)] ||
     CITIES.find(([r]) => here.some((c) => chinese(c) && r.test(c.city)))?.[1] || ""
   );

@@ -19,6 +19,11 @@ test("reads a place from the link, with its address and coordinates", () => {
   assert.equal(p.query, `测试书店, ${p.address}`);
   assert.deepEqual(p.point, { lat: 31.2345, lng: 121.4567 });
   assert.equal(p.googlePlaceId, "");
+  // The city without its province or prefecture in front.
+  const city = (area, code) => A.toAmapPlace(A.readAmapUrl(wb("B0", "30.1", "120.1", "测试湖", area, code)), undefined, here).address;
+  assert.equal(city("浙江省杭州市", "330100"), "杭州市 测试湖");
+  assert.equal(city("甘孜藏族自治州康定市", "513300"), "康定市 测试湖");
+  assert.equal(city("上海市", "310101"), "上海市 测试湖");
 });
 test("takes the street from the copied words when the link only has the city", () => {
   const text = "【高德地图】测试书店\n福州路465号\nhttps://surl.amap.com/abc123";
