@@ -5,7 +5,7 @@ export type Here = { city: string; country?: string }[];
 
 const HAN = "\\u4e00-\\u9fff";
 /** "上海市静安区巨鹿路820弄6号", up to the building number; floors and units confuse a map search. */
-const STREET = new RegExp(`[${HAN}]{1,24}(?:路|街|道|巷)\\s*\\d+(?:-\\d+)?\\s*(?:弄(?:\\s*\\d+(?:-\\d+)?\\s*号)?|号)`);
+export const STREET = new RegExp(`[${HAN}]{1,24}(?:路|街|道|巷)\\s*\\d+(?:-\\d+)?\\s*(?:弄(?:\\s*\\d+(?:-\\d+)?\\s*号)?|号)`);
 const CITIES: [RegExp, string][] = [
   [/shanghai|상하이|상해|上海/i, "上海市"],
   [/beijing|베이징|북경|北京/i, "北京市"],
@@ -49,9 +49,19 @@ export function amapKeyword(name: string, query: string, here: Here = []): strin
     CITIES.find(([r]) => here.some((c) => chinese(c) && r.test(c.city)))?.[1] || "";
   const street = query.match(STREET)?.[0].replace(/\s+/g, "");
   if (street) return /市/.test(street) ? street : city + street;
-  const han = all.match(new RegExp(`[${HAN}]{3,}`))?.[0];
+  const han = all.replace(/[\u4e00-\u9fff]{2,3}市/g, " ").match(new RegExp(`[${HAN}]{3,}`))?.[0];
   if (han) return city && !han.includes(city.slice(0, -1)) ? city + han : han;
   return [city, (name || query.split(",")[0]).trim()].filter(Boolean).join(" ");
+}
+
+/** The city an address belongs to, in Chinese: from the address, Amap's area code, or where the traveler is. */
+export function addressCity(address: string, adcode?: string, here: Here = []): string {
+  const byCode: Record<string, string> = { "11": "北京市", "12": "天津市", "31": "上海市", "50": "重庆市" };
+  return (
+    address.match(new RegExp(`[${HAN}]{2,3}市`))?.[0] ||
+    byCode[(adcode || "").slice(0, 2)] ||
+    CITIES.find(([r]) => here.some((c) => chinese(c) && r.test(c.city)))?.[1] || ""
+  );
 }
 
 const WEB = "https://uri.amap.com/search?keyword=";

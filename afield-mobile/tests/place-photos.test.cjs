@@ -7,10 +7,12 @@ const test = require("node:test"),
   { pathToFileURL } = require("node:url"),
   ts = require("typescript");
 const workerUrl = pathToFileURL(path.resolve("worker-proposals/afield-claude-ai.js")).href;
+const chinaMaps = { exports: {} };
+vm.runInNewContext(ts.transpileModule(fs.readFileSync("src/chinaMaps.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module: chinaMaps, exports: chinaMaps.exports, require });
 const mod = { exports: {} };
 vm.runInNewContext(
   ts.transpileModule(fs.readFileSync("src/placePhotos.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
-  { module: mod, exports: mod.exports, setTimeout, clearTimeout, AbortController, Date, Map, Set, JSON, Object, Number, Math, Promise },
+  { module: mod, exports: mod.exports, require: () => chinaMaps.exports, setTimeout, clearTimeout, AbortController, Date, Map, Set, JSON, Object, Number, Math, Promise },
 );
 const { createPlacePhotos, photoTarget, MONTHLY_PHOTOS, billingMonth, PLACE_PHOTOS_KEY } = mod.exports;
 const T0 = Date.parse("2026-12-22T12:00:00Z");
@@ -35,6 +37,7 @@ test("only a confirmed place with an address is looked up", () => {
   assert.equal(photoTarget({ name: "Lune", address: "119 Rose St" }, false), undefined);
   assert.equal(photoTarget({ name: "Lune", address: " " }, true), undefined);
   assert.equal(photoTarget({ name: "Lune", address: "119 Rose St" }, true).query, "Lune, 119 Rose St");
+  assert.equal(photoTarget({ name: "书店", address: "上海市福州路465号" }, true), undefined);
 });
 
 test("asks for shown rows in small batches, once, and keeps only place ids on the device", async () => {

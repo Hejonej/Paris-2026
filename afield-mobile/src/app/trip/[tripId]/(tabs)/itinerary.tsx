@@ -647,6 +647,7 @@ export default function Itinerary() {
     const { from, to, entry } = end;
     const time = (compact: boolean) => (
       <RouteTime
+        here={here}
         compact={compact}
         line={compact}
         key={from.query + to.query}
@@ -1227,6 +1228,7 @@ export default function Itinerary() {
                       다음 · {placeText(airportNext.entry.name)}
                     </Text>
                     <RouteTime
+                      here={here}
                       from={arrivalFlight.query}
                       to={airportNext.location.query}
                       departAt={`${day.date}T${arrivalFlight.time}`}
@@ -1721,6 +1723,7 @@ export default function Itinerary() {
                     style={hide}
                   >
                     <RouteTime
+                      here={here}
                       compact
                       line
                       unavailableTransit={japanTransit}
@@ -1742,6 +1745,7 @@ export default function Itinerary() {
                       {placeText(laterLocated.entry.name)}
                     </Text>
                     <RouteTime
+                      here={here}
                       unavailableTransit={japanTransit}
                       key={location.query + laterLocated.location.query}
                       from={location.query}
@@ -1774,6 +1778,7 @@ export default function Itinerary() {
                       <Text style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>바로 이어서 산책</Text>
                     ) : (
                       <RouteTime
+                        here={here}
                         compact
                         line
                         unavailableTransit={japanTransit}
@@ -1840,6 +1845,7 @@ export default function Itinerary() {
                         {route ? (
                           <View>
                             <RouteTime
+                              here={here}
                               unavailableTransit={japanTransit}
                               key={JSON.stringify([
                                 location?.query,

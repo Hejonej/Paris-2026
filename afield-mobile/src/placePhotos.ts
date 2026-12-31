@@ -4,6 +4,8 @@
 // - a monthly stop below Google's free 1,000 photos, so photos never cost money;
 // - nothing goes into trips or backups. Google allows keeping only the place id, so photo links
 //   live in memory until the app closes, and one small record holds ids and this month's count.
+import { inChina } from "./chinaMaps";
+
 export const PLACE_PHOTOS_KEY = "afield:placePhotos:v1";
 export const MONTHLY_PHOTOS = 900;
 const BATCH = 8;
@@ -25,6 +27,8 @@ export function photoTarget(
   const address = place.address?.trim();
   if (!confirmed || !address) return undefined;
   const query = `${place.name.trim()}, ${address}`.slice(0, 400);
+  // In China the traveler uses 고덕지도; Google knows little there. Used for hours too.
+  if (inChina(query)) return undefined;
   return { query, ...(place.googlePlaceId ? { googlePlaceId: place.googlePlaceId } : {}) };
 }
 

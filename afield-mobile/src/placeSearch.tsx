@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { cityName } from "./segments";
 import { inChina } from "./chinaMaps";
+import { AmapFind } from "./amapFind";
 import { openMap } from "./openMap";
 import { mapSearchUrl } from "./routing";
 import { View, Text, Pressable, Keyboard } from "react-native";
@@ -68,6 +69,8 @@ export function PlaceSearch({
   const choice = choices && choices.length > 1 ? choices[Math.min(picked, choices.length - 1)] : undefined;
   const city = choice?.city ?? defaultCity;
   const country = choice ? choice.country || "" : defaultCountry;
+  const here = [{ city, country }];
+  const china = inChina("", here);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<GoogleMatch[]>([]);
   const [message, setMessage] = useState("");
@@ -94,7 +97,7 @@ export function PlaceSearch({
   );
   const typed = useRef(false);
   useEffect(() => {
-    if (!live || !typed.current || query.trim().length < 2) return;
+    if (china || !live || !typed.current || query.trim().length < 2) return;
     const t = setTimeout(() => void search(), 600);
     return () => clearTimeout(t);
   }, [query, city, live]);
@@ -173,7 +176,7 @@ export function PlaceSearch({
           maxLength={120}
           returnKeyType="search"
           onSubmitEditing={() => {
-            if (query.trim() && !busy) void search();
+            if (query.trim() && !busy && !china) void search();
           }}
         />
         {!!results.length && (
@@ -208,7 +211,16 @@ export function PlaceSearch({
           </SearchDropdown>
         )}
       </View>
-      {live ? (
+      {china ? (
+        <AmapFind
+          query={query}
+          here={here}
+          onPick={(place) => {
+            onSelect(place);
+            setMessage("선택한 장소의 주소를 가져왔어요.");
+          }}
+        />
+      ) : live ? (
         <P>{busy ? "찾는 중…" : "이름을 쓰면 바로 찾아요. 결과를 누르면 주소가 채워져요."}</P>
       ) : (
         <>
@@ -225,13 +237,13 @@ export function PlaceSearch({
           {message}
         </Text>
       )}
-      <Action
-        title={`${inChina("", [{ city, country }]) ? "고덕지도" : "Google Maps"}에서 보기 ↗`}
+      {!china && <Action
+        title="Google Maps에서 보기 ↗"
         tone="link"
         onPress={() => {
-          openMap(mapSearchUrl(query || name, `${query || name}, ${city}`, [{ city, country }])).catch(() => setMessage("지도를 열지 못했어요."));
+          openMap(mapSearchUrl(query || name, `${query || name}, ${city}`, here)).catch(() => setMessage("지도를 열지 못했어요."));
         }}
-      />
+      />}
     </View>
   );
 }

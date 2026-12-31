@@ -5022,3 +5022,35 @@ test("a stop in Shanghai opens 고덕지도 from its place screen, by street add
   assert.equal(h.openedUrls.at(-1), "iosamap://poi?sourceApplication=afield&name=" + encodeURIComponent("上海市福州路465号") + "&dev=0");
   assert.ok(!words(view.tree).includes("구글 지도에서 보기"));
 });
+test("adding a place in Shanghai uses 고덕지도 and the link copied there, never Google", async () => {
+  const seed = harness({}), source = JSON.parse(JSON.stringify(seed.load("src/data.ts").trips));
+  const t = source[0];
+  t.city = "Shanghai"; t.country = "China";
+  const asked = [];
+  const link = "http://wb.amap.com/?p=" + encodeURIComponent("B0TEST,31.2345,121.4567,测试书店,福州路465号,310101");
+  const options = { clipboard: "", fetcher: async (url) => (asked.push(String(url)), { ok: true, json: async () => ({ url: link }) }) };
+  const h = harness({ tripId: t.id }, JSON.stringify(source), options);
+  const view = await mountScreen(h, "src/app/trip/[tripId]/(tabs)/itinerary.tsx");
+  const trip = view.store.trips[0];
+  let saved, sheet;
+  await act(async () => {
+    sheet = create(React.createElement(h.load("src/quickAddUI.tsx").QuickAdd, { trip, day: trip.days[0], onSave: (days) => ((saved = days), "") }));
+  });
+  const v = { tree: sheet };
+  await act(async () => sheet.root.findAllByType("TextInput")[0].props.onChangeText("Test Books"));
+  await act(async () => new Promise((r) => setTimeout(r, 800)));
+  assert.ok(!words(sheet).includes("구글"));
+  await act(async () => tapText(v, "고덕지도에서 ‘Test Books’ 찾기 ↗"));
+  assert.match(h.openedUrls.at(-1), /^iosamap:\/\/poi/);
+  await act(async () => tapText(v, "복사한 장소 가져오기"));
+  assert.ok(words(sheet).includes("복사한 고덕지도 링크가 없어요"));
+  assert.equal(asked.length, 0);
+  options.clipboard = "测试书店 https://surl.amap.com/abc123";
+  await act(async () => tapText(v, "복사한 장소 가져오기"));
+  assert.ok(words(sheet).includes("测试书店"));
+  assert.ok(asked.every((u) => u.endsWith("/amap-link")));
+  const add = sheet.root.findAll((n) => n.props.accessibilityRole === "button" && /추가/.test(n.findAllByType("Text").map((x) => x.children.join("")).join("")));
+  await act(async () => add.at(-1).props.onPress());
+  assert.match(saved[0].items.find((e) => e.name === "测试书店").location.query, /上海市福州路465号/);
+  await act(async () => { sheet.unmount(); view.tree.unmount(); });
+});

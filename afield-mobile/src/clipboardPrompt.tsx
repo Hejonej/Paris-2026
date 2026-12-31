@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { Ionicons } from "@expo/vector-icons";
 import { useInbox } from "./inboxStore";
+import { inAmapVisit } from "./amapVisit";
 import { ui } from "./theme";
 
 export function ClipboardPrompt() {
@@ -23,7 +24,7 @@ export function ClipboardPrompt() {
     let alive = true;
     const check = () =>
       Clipboard.hasUrlAsync()
-        .then((has) => alive && setOffer(has))
+        .then((has) => alive && setOffer(has && !inAmapVisit()))
         .catch(() => {});
     check();
     const sub = AppState.addEventListener("change", (s) => {

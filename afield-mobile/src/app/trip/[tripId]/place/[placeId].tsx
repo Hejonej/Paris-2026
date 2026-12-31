@@ -19,6 +19,7 @@ import { inferActivity } from "../../../../activities";
 import { localToday } from "../../../../planner";
 import { mapName, navigationUrl, placePageUrl } from "../../../../routing";
 import { openMap } from "../../../../openMap";
+import { inChina } from "../../../../chinaMaps";
 import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
@@ -544,7 +545,7 @@ function Place() {
         <View style={ps.section}>
           {/* Hours come first: they decide whether to go. */}
           <InfoRow icon="time-outline" label="영업시간">
-            <PlaceHoursBlock target={photoTarget(info, confirmed)} name={placeText(info.name)} date={hereDay?.date} />
+            <PlaceHoursBlock target={photoTarget(info, confirmed)} name={placeText(info.name)} date={hereDay?.date} china={confirmed && inChina(info.query, here)} />
             <Pressable accessibilityRole="link" accessibilityLabel={`${placeText(info.name)} ${mapName(info.query, here)}에서 보기`} onPress={openMapPage} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
               <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>{`${mapName(info.query, here)}에서 보기`}</Text>
             </Pressable>
