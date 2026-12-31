@@ -1,8 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Keyboard, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { Day, Entry, Trip } from "./data";
 import { citiesOn, cityName, searchCities } from "./segments";
+import { inChina } from "./chinaMaps";
+import { AmapFind } from "./amapFind";
+import { openMap } from "./openMap";
+import { mapSearchUrl } from "./routing";
 import { inferActivity } from "./activities";
 import { addQuickEntry } from "./itineraryChat";
 import { type WhenPick, defaultWhen, insertStop } from "./moveDay";
@@ -55,13 +59,15 @@ export function QuickAdd({
   const request = useRef(0);
   const q = query.trim();
   const found = google && google.query === q && google.city === city ? google.rows : undefined;
+  const here = [{ city, country: cities.find((c) => c.city === city)?.country || (city === trip.city ? trip.country : undefined) }];
+  const china = inChina("", here);
   const saved = linking || picked ? [] : searchSaved(trip, q, city, found?.map((r) => r.googlePlaceId));
   const savedIds = new Set(saved.map((h) => ("googlePlaceId" in h.place && h.place.googlePlaceId) || ""));
   const fresh = found?.filter((r) => !savedIds.has(r.googlePlaceId)) || [];
 
   useEffect(() => () => void request.current++, []);
   // Nothing saved by that name: look on Google without being asked, once typing pauses.
-  const auto = !picked && !linking && q.length >= 2 && !saved.length && !found && !busy && !searchNote;
+  const auto = !china && !picked && !linking && q.length >= 2 && !saved.length && !found && !busy && !searchNote;
   useEffect(() => {
     if (!auto) return;
     const t = setTimeout(() => void search(q, city), 700);
@@ -78,6 +84,7 @@ export function QuickAdd({
     setError("");
   }
   async function search(text: string, where: string) {
+    if (inChina("", [{ city: where, country: cities.find((c) => c.city === where)?.country }])) return;
     const token = ++request.current;
     setBusy(true);
     setSearchNote("");
@@ -187,7 +194,7 @@ export function QuickAdd({
             returnKeyType="search"
             clearButtonMode="while-editing"
             onSubmitEditing={() => {
-              if (q && !busy && !found) void search(q, city);
+              if (q && !busy && !found && !china) void search(q, city);
             }}
             style={{ marginBottom: 0 }}
           />
@@ -221,7 +228,7 @@ export function QuickAdd({
           )}
           {!!q && (
             <View style={{ marginTop: 14 }}>
-              <Text style={qs.head}>구글 지도</Text>
+              <Text style={qs.head}>{china ? "고덕지도" : "구글 지도"}</Text>
               {cities.length > 1 && (
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8, marginBottom: 4 }}>
                   {cities.map((c) => {
@@ -249,6 +256,7 @@ export function QuickAdd({
                   })}
                 </View>
               )}
+              {china ? <AmapFind query={q} here={here} onPick={pickGoogle} /> : <>
               {fresh.map((r) => (
                 <Row
                   key={r.googlePlaceId}
@@ -277,13 +285,12 @@ export function QuickAdd({
                     title="Google Maps에서 보기 ↗"
                     tone="link"
                     onPress={() =>
-                      void Linking.openURL(
-                        "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(`${q}, ${cityName(city)}`),
-                      ).catch(() => setSearchNote("지도를 열지 못했어요."))
+                      void openMap(mapSearchUrl(q, `${q}, ${cityName(city)}`, here)).catch(() => setSearchNote("지도를 열지 못했어요."))
                     }
                   />
                 </>
               )}
+              </>}
             </View>
           )}
         </View>

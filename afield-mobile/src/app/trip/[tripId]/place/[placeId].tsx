@@ -1,5 +1,5 @@
 import { placeText } from "../../../../placeText";
-import { cityName, searchCities } from "../../../../segments";
+import { citiesOn, cityName, searchCities, tripCities } from "../../../../segments";
 import { multiCity, placeCity } from "../../../../tripCity";
 import { shownWhen } from "../../../../moveDay";
 import React, { useEffect, useMemo, useState } from "react";
@@ -17,7 +17,9 @@ import { PlaceSearch } from "../../../../placeSearch";
 import { ActivityBadge } from "../../../../activityUI";
 import { inferActivity } from "../../../../activities";
 import { localToday } from "../../../../planner";
-import { navigationUrl, placePageUrl } from "../../../../routing";
+import { mapName, navigationUrl, placePageUrl } from "../../../../routing";
+import { openMap } from "../../../../openMap";
+import { inChina } from "../../../../chinaMaps";
 import { postLink, platformLabel, platformOf } from "../../../../capture";
 import { useTripParams } from "../../../../route";
 import { dateLabel, tripPlaces } from "../../../../data";
@@ -133,6 +135,7 @@ function Place() {
   };
   // The same city the lists sort it under, read from its address first (not the old default area).
   const city = placeCity(trip, info) || (multiCity(trip) ? "" : info.area || trip.city);
+  const here = initialDate ? citiesOn(trip, initialDate) : tripCities(trip).filter((c) => !city || c.city === city);
   const pickedCity = picked && multiCity(trip) ? placeCity(trip, { ...info, address: picked.address, ...(cityPick ? { city: cityPick } : {}) }) : "";
   const postId = checkingPost(trip, placeId, fromPost);
   const progress = addressProgress(trip, postId);
@@ -213,8 +216,8 @@ function Place() {
             title="지도에서 보기 ↗"
             tone="link"
             onPress={() =>
-              Linking.openURL(
-                placePageUrl(picked),
+              openMap(
+                placePageUrl(picked, here),
               ).catch(() => setMessage("지도를 열지 못했어요."))
             }
           />
@@ -314,12 +317,12 @@ function Place() {
           : "주소 확인 필요",
   ].filter(Boolean).join(" · ");
   const directions = () =>
-    Linking.openURL(
-      navigationUrl({ label: info.name, query: info.query, description: info.description }),
+    openMap(
+      navigationUrl({ label: info.name, query: info.query, description: info.description }, undefined, here),
     ).catch(() => setMessage("경로를 열지 못했어요."));
-  const openMap = () =>
-    Linking.openURL(
-      placePageUrl({ name: info.name, query: info.query, googlePlaceId: "googlePlaceId" in info ? info.googlePlaceId : undefined }),
+  const openMapPage = () =>
+    openMap(
+      placePageUrl({ name: info.name, query: info.query, googlePlaceId: "googlePlaceId" in info ? info.googlePlaceId : undefined }, here),
     ).catch(() => setMessage("지도를 열지 못했어요."));
   const openAdd = () => {
     setMessage("");
@@ -542,16 +545,16 @@ function Place() {
         <View style={ps.section}>
           {/* Hours come first: they decide whether to go. */}
           <InfoRow icon="time-outline" label="영업시간">
-            <PlaceHoursBlock target={photoTarget(info, confirmed)} name={placeText(info.name)} date={hereDay?.date} />
-            <Pressable accessibilityRole="link" accessibilityLabel={`${placeText(info.name)} 구글 지도에서 보기`} onPress={openMap} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
-              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>구글 지도에서 보기</Text>
+            <PlaceHoursBlock target={photoTarget(info, confirmed)} name={placeText(info.name)} date={hereDay?.date} china={confirmed && inChina(info.query, here)} />
+            <Pressable accessibilityRole="link" accessibilityLabel={`${placeText(info.name)} ${mapName(info.query, here)}에서 보기`} onPress={openMapPage} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
+              <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>{`${mapName(info.query, here)}에서 보기`}</Text>
             </Pressable>
           </InfoRow>
           <InfoRow icon="location-outline" label="주소">
             <Text selectable style={ps.value}>{info.query}</Text>
           </InfoRow>
           {kindRow}
-          <PlaceMap name={placeText(info.name)} query={info.query} onPress={openMap} />
+          <PlaceMap name={placeText(info.name)} query={info.query} onPress={openMapPage} />
         </View>
       )}
       {!savedNote && memo}

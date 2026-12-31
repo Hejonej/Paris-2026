@@ -8,16 +8,17 @@ import {
   Pressable,
   KeyboardAvoidingView,
   Platform,
-  Linking,
 } from "react-native";
 import { Page, H, P, Label, Field, Action, s } from "../../../../ui";
 import { useTripParams } from "../../../../route";
 import { useTrips } from "../../../../store";
 import { PICKED_FROM_POST, places, tripPlaces } from "../../../../data";
 import { entryLocation, locationUrl } from "../../../../routing";
+import { inChina } from "../../../../chinaMaps";
+import { openMap } from "../../../../openMap";
 import { ui } from "../../../../theme";
 import { PlaceSearch } from "../../../../placeSearch";
-import { cityName, searchCities } from "../../../../segments";
+import { citiesOn, cityName, searchCities } from "../../../../segments";
 import { multiCity, placeCity } from "../../../../tripCity";
 import { entryCity } from "../../../../entryPlace";
 export default function EntryPlace() {
@@ -29,6 +30,7 @@ export default function EntryPlace() {
     .find((d) => d.date === date)
     ?.items.find((e) => e.id === entryId);
   const day = trip?.days.find((d) => d.date === date);
+  const here = trip && citiesOn(trip, date);
   const index = day?.items.findIndex((e) => e.id === entryId) ?? -1;
   const stop =
     trip && day && index >= 0 ? journeyStop(trip, day, index) : undefined;
@@ -181,11 +183,11 @@ export default function EntryPlace() {
           placeholder="장소 이름, 도로명, 도시를 구체적으로 입력"
         />
         <Action
-          title="Google Maps에서 위치 보기 ↗"
+          title={`${inChina(query, here) ? "고덕지도" : "Google Maps"}에서 위치 보기 ↗`}
           tone="link"
           disabled={!query.trim()}
           onPress={() =>
-            Linking.openURL(locationUrl({ label, query, description })).catch(
+            openMap(locationUrl({ label, query, description }, here)).catch(
               () => setError("지도를 열지 못했어요. 다시 시도해 주세요."),
             )
           }

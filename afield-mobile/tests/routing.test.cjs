@@ -12,7 +12,7 @@ function load(path) {
     module,
     exports: module.exports,
     require: (name) =>
-      name === "./data" ? load("src/data.ts") : require(name),
+      name === "./data" ? load("src/data.ts") : name === "./chinaMaps" ? load("src/chinaMaps.ts") : require(name),
     Date,
     Math,
     Set,

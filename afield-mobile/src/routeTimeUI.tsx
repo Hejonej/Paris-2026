@@ -1,10 +1,12 @@
 import { formatSeconds } from "./duration";
 import React, { useEffect, useState } from "react";
-import { View, Text, Pressable, Linking } from "react-native";
+import { View, Text, Pressable } from "react-native";
 import type { TravelMode } from "./data";
 import { shownRide, type RouteFact } from "./routeFacts";
 import { liveLeg } from "./liveRoutes";
-import { modeLabels } from "./routing";
+import { modeLabels, routeUrl } from "./routing";
+import { inChina, type Here } from "./chinaMaps";
+import { openMap } from "./openMap";
 import { ui } from "./theme";
 import { Ionicons } from "@expo/vector-icons";
 const MODE_ICON: Record<TravelMode, React.ComponentProps<typeof Ionicons>["name"]> = {
@@ -57,6 +59,7 @@ export function RouteTime({
   compact = false,
   departAt,
   line = false,
+  here,
 }: {
   from: string;
   to: string;
@@ -69,16 +72,19 @@ export function RouteTime({
   compact?: boolean;
   /** With compact: an icon in front, for the pill on the timeline. A long move or a ride is bold. */
   line?: boolean;
+  /** Cities of the day: in China the time is looked up in 고덕지도, not Google. */
+  here?: Here;
 }) {
   const [fact, setFact] = useState<RouteFact>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const china = inChina(to, here);
   const needsMap = mode === "transit" && (pendingTransit || unavailableTransit);
   useEffect(() => {
     setFact(undefined);
     setError("");
-    if (needsMap) {
+    if (needsMap || china) {
       setBusy(false);
       return;
     }
@@ -100,15 +106,28 @@ export function RouteTime({
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [from, to, mode, needsMap, retry, mode === "transit" ? departAt : ""]);
+  }, [from, to, mode, needsMap, china, retry, mode === "transit" ? departAt : ""]);
   const label = fact?.ferry ? "페리" : modeLabels[mode];
+  if (china && !compact)
+    return (
+      <View style={{ gap: 4 }}>
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => openMap(routeUrl(from, to, mode, here)).catch(() => setError("지도를 열지 못했어요."))}
+          style={{ minHeight: 44, justifyContent: "center" }}
+        >
+          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>고덕지도에서 이동 시간 보기 ↗</Text>
+        </Pressable>
+        {!!error && <Text>{error}</Text>}
+      </View>
+    );
   if (compact && line) {
     const long = needsMap || mode !== "walking" || (!!fact && fact.durationSeconds >= LONG_WALK_SECONDS);
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Ionicons name={fact?.ferry ? "boat-outline" : MODE_ICON[mode]} size={16} color={long ? ui.ink : ui.faint} />
         <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, lineHeight: 22, color: ui.muted }}>
-          {needsMap ? (
+          {needsMap && !china ? (
             "대중교통 시간 미확인"
           ) : fact ? (
             <>
@@ -129,7 +148,7 @@ export function RouteTime({
   if (compact)
     return (
       <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, color: ui.muted }}>
-        {needsMap
+        {needsMap && !china
           ? "대중교통 시간 미확인"
           : fact
             ? `${label} ${formatSeconds(fact.durationSeconds)} · ${distanceText(fact.distanceMeters)}`
@@ -147,18 +166,12 @@ export function RouteTime({
         <Pressable
           accessibilityRole="button"
           onPress={() =>
-            Linking.openURL(
-              "https://www.google.com/maps/dir/?api=1&origin=" +
-                encodeURIComponent(from) +
-                "&destination=" +
-                encodeURIComponent(to) +
-                "&travelmode=transit",
-            ).catch(() => setError("지도를 열지 못했어요."))
+            openMap(routeUrl(from, to, "transit")).catch(() => setError("지도를 열지 못했어요."))
           }
           style={{ minHeight: 44, justifyContent: "center" }}
         >
           <Text style={{ fontSize: 16, fontWeight: "600", color: ui.blue }}>
-            Google Maps에서 전철·버스 확인 ↗
+            {`${inChina(to) ? "고덕지도" : "Google Maps"}에서 전철·버스 확인 ↗`}
           </Text>
         </Pressable>
         {!!error && <Text>{error}</Text>}

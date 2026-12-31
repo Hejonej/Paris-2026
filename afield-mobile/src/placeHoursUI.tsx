@@ -73,7 +73,7 @@ const same = (a: string, b: string) => {
 };
 
 /** Opening hours on a place page: the planned day (or today) first, the coming week behind a tap. */
-export function PlaceHoursBlock({ target, name, date }: { target?: HoursTarget; name: string; date?: string }) {
+export function PlaceHoursBlock({ target, name, date, china = false }: { target?: HoursTarget; name: string; date?: string; china?: boolean }) {
   const state = useHours(target);
   const [week, setWeek] = useState(false);
   const query = target?.query;
@@ -85,7 +85,9 @@ export function PlaceHoursBlock({ target, name, date }: { target?: HoursTarget; 
   if (!h)
     return (
       <Text style={[st.value, { color: ui.muted }]}>
-        {!target
+        {china
+          ? "중국에서는 고덕지도에서 확인해 주세요"
+          : !target
           ? "주소를 확인하면 볼 수 있어요"
           : state === "none"
             ? "구글에서 이 장소를 찾지 못했어요"

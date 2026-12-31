@@ -245,3 +245,12 @@ test("quick changes while the link is being sent are all kept", async () => {
   assert.ok(body.includes("Lune") && !body.includes("Alba") && !body.includes("TA1"));
   assert.deepEqual(S.parseShares(JSON.stringify({ t: { id: "a", editKey: "b", options: { dates: "oops" } } })).t.options.dates, []);
 });
+test("the shared page opens places in China in 고덕지도 and the rest in Google Maps", () => {
+  const src = fs.readFileSync("worker-proposals/afield-share.js", "utf8");
+  const from = src.indexOf("const STREET"), to = src.indexOf("const mapLink");
+  const mapUrl = new Function(src.slice(from, to) + "; return mapUrl;")();
+  const china = mapUrl({ name: "Test Books", map: "Test Books, 上海市福州路465号 2层" });
+  assert.ok(china.startsWith("https://uri.amap.com/search?keyword="));
+  assert.match(decodeURIComponent(china), /上海市福州路465号/);
+  assert.match(mapUrl({ name: "Lune", map: "Lune, 119 Rose St, Fitzroy" }), /google\.com\/maps/);
+});

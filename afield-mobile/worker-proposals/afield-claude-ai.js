@@ -1273,6 +1273,34 @@ async function placeHours(place, key) {
   };
 }
 
+// POST /amap-link { url }: where a 고덕지도 (Amap) short link leads. Only Amap's own hosts are asked,
+// only the redirect address is read, and no page content comes back.
+const AMAP_HOST = /^(?:[a-z0-9-]+\.)*amap\.com$/;
+async function handleAmapLink(request) {
+  let next;
+  try {
+    const raw = await request.text();
+    if (raw.length > 2000) throw Error();
+    next = new URL(JSON.parse(raw).url);
+  } catch {
+    return json({ error: "bad_link" }, 400);
+  }
+  for (let hop = 0; hop < 4; hop++) {
+    if (!/^https?:$/.test(next.protocol) || next.port || next.username || !AMAP_HOST.test(next.hostname)) return json({ error: "bad_link" }, 400);
+    if (/[?&]p=[^&]+/.test(next.search)) return json({ url: next.href });
+    next.protocol = "https:";
+    try {
+      const r = await fetch(next.href, { redirect: "manual", signal: AbortSignal.timeout(6000) });
+      const to = r.headers.get("Location");
+      if (!to) break;
+      next = new URL(to, next);
+    } catch {
+      return json({ error: "unreachable" }, 502);
+    }
+  }
+  return json({ error: "not_a_place" }, 404);
+}
+
 async function handleHours(request, env) {
   const { error, results } = await eachPlace(request, env, placeHours);
   return error || json({ hours: results });
@@ -1286,7 +1314,7 @@ export default {
       return json({
         ok: true,
         service: "Afield Claude AI",
-        routes: ["/extract-places", "/extract-flights", "/extract-products", "/read-post", "/chat", "/routes", "/photos", "/hours"],
+        routes: ["/extract-places", "/extract-flights", "/extract-products", "/read-post", "/chat", "/routes", "/photos", "/hours", "/amap-link"],
         maps: !!env.GOOGLE_MAPS_API_KEY,
         ai: !!env.OPENAI_API_KEY,
         model: env.EXTRACT_MODEL || DEFAULT_MODEL,
@@ -1314,6 +1342,7 @@ export default {
     if (url.pathname === "/routes" && request.method === "POST") return handleRoutes(request, env);
     if (url.pathname === "/photos" && request.method === "POST") return handlePhotos(request, env);
     if (url.pathname === "/hours" && request.method === "POST") return handleHours(request, env);
+    if (url.pathname === "/amap-link" && request.method === "POST") return handleAmapLink(request);
     return json({ error: "not_found" }, 404);
   },
 };

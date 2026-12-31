@@ -10,7 +10,8 @@ import { rowWhen } from "../../../timeOfDay";
 import { collectPendingTransfers } from "../../../routeChecks";
 import { lookUpLegs, planningRoutes } from "../../../liveRoutes";
 import { placeText } from "../../../placeText";
-import { entryNote } from "../../../routing";
+import { entryNote, mapSearchUrl, routeUrl } from "../../../routing";
+import { openMap } from "../../../openMap";
 import { Sheet } from "../../../sheet";
 import { AirportField } from "../../../airportField";
 import { FlightImport } from "../../../flightImportUI";
@@ -19,7 +20,7 @@ import { KIND_LABEL } from "../../../flightImportUI";
 import { FlightTicket } from "../../../flightTicket";
 import type { Flight } from "../../../planner";
 import { SegmentEditor, segmentText } from "../../../segmentUI";
-import { cityLabel, cityName, proposeSegments, sameSegments, searchCities, tripCities, tripSegments } from "../../../segments";
+import { cityLabel, cityName, citiesOn, proposeSegments, sameSegments, searchCities, tripCities, tripSegments } from "../../../segments";
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 import type { TripSegment } from "../../../data";
 import { PlaceSearch } from "../../../placeSearch";
@@ -890,9 +891,8 @@ export default function Plan() {
                 accessibilityRole="link"
                 accessibilityLabel={`${r.name} 지도에서 보기`}
                 onPress={() =>
-                  Linking.openURL(
-                    "https://www.google.com/maps/search/?api=1&query=" +
-                      encodeURIComponent([r.name, r.area].filter(Boolean).join(", ")),
+                  openMap(
+                    mapSearchUrl(r.name, [r.name, r.area].filter(Boolean).join(", "), r.date ? citiesOn(trip, r.date) : tripCities(trip)),
                   ).catch(() => setError("지도를 열지 못했어요."))
                 }
                 style={{ paddingVertical: 14, borderBottomWidth: 1, borderColor: ui.line }}
@@ -979,13 +979,7 @@ export default function Plan() {
                   title="지도에서 경로 확인 ↗"
                   tone="link"
                   onPress={() =>
-                    Linking.openURL(
-                      "https://www.google.com/maps/dir/?api=1&origin=" +
-                        encodeURIComponent(leg.from) +
-                        "&destination=" +
-                        encodeURIComponent(leg.to) +
-                        "&travelmode=transit",
-                    ).catch(() => setError("지도를 열지 못했어요."))
+                    openMap(routeUrl(leg.from, leg.to, "transit", tripCities(trip), leg.toName)).catch(() => setError("지도를 열지 못했어요."))
                   }
                 />
               </View>

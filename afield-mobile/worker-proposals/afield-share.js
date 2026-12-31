@@ -122,7 +122,17 @@ const md = (d) => (d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : "");
 const weekday = (d) => WEEK[new Date(d + "T00:00:00Z").getUTCDay()] || "";
 const longDate = (d) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일 ${weekday(d)}요일`;
 const stamp = (v) => (/^\d{4}-\d{2}-\d{2}/.test(v || "") ? `${md(v)} (${weekday(v.slice(0, 10))})${v.slice(10)}` : v || "");
+// Places in mainland China open in 고덕지도 (Amap), as in the app (src/chinaMaps.ts).
+const STREET = /[\u4e00-\u9fff]{1,24}(?:路|街|道|巷)\s*\d+(?:-\d+)?\s*(?:弄(?:\s*\d+(?:-\d+)?\s*号)?|号)/;
+const amapWord = (p) => {
+  if (/香港|澳门|台湾|日本/.test(p.map)) return "";
+  if (/浦东国际机场/.test(p.map)) return "上海浦东国际机场";
+  const street = p.map.match(STREET)?.[0].replace(/\s+/g, "");
+  if (street) return street;
+  return /上海|(?:^|[\s,])중국(?=$|[\s,])|\bShanghai\b.*\bChina\b/i.test(p.map) ? `上海 ${p.name}` : "";
+};
 const mapUrl = (p) =>
+  amapWord(p) ? "https://uri.amap.com/search?keyword=" + encodeURIComponent(amapWord(p)) + "&src=afield&callnative=1" :
   "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(p.map) + (p.gid ? "&query_place_id=" + encodeURIComponent(p.gid) : "");
 const mapLink = (p) => (p.map ? `<a class="map" href="${esc(mapUrl(p))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(p.name)} 지도에서 보기">지도</a>` : "");
 const must = (p) => (p.must ? `<span class="must">꼭 가기</span>` : "");
