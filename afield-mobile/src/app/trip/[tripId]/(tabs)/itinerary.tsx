@@ -547,10 +547,12 @@ export default function Itinerary() {
     });
   }
   const sortable = (e: Entry) => !!trip && !!day && !pinnedTime(trip, day.date, e) && !!entryLocation(e);
+  const allToSort = () =>
+    new Set((day?.items || []).filter((e) => sortable(e) && !e.visitedOn && !e.anchorKey).map((e) => e.id));
   function startSort() {
     if (!day) return;
     editHaptic();
-    setSortPick(new Set(day.items.filter((e) => sortable(e) && !e.visitedOn && !e.anchorKey).map((e) => e.id)));
+    setSortPick(allToSort());
   }
   async function runSort(picked: Set<string>) {
     if (!trip || !day || sortBusy) return;
@@ -2331,24 +2333,39 @@ export default function Itinerary() {
         </Sheet>
       )}
       {!!trip && <TripShareSheet trip={trip} visible={shareOpen} onClose={() => setShareOpen(false)} />}
-      <View style={{ height: 84 }} />
+      <View style={{ height: sortPick ? 128 : 84 }} />
     </Page>
     {!!trip?.days.length && !!sortPick && (
-      <View style={styles.bottomBar}>
-        <Pressable accessibilityRole="button" onPress={() => setSortPick(null)} style={[styles.chatBar, { flex: 0, paddingHorizontal: 18 }]}>
-          <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>취소</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: sortPick.size < 2 || sortBusy }}
-          disabled={sortPick.size < 2 || sortBusy}
-          onPress={() => runSort(sortPick)}
-          style={[styles.chatBar, { backgroundColor: ui.ink, borderColor: ui.ink, justifyContent: "center", opacity: sortPick.size < 2 ? 0.4 : 1 }]}
-        >
-          <Text style={{ fontSize: 16, fontWeight: "600", color: "#fff" }}>
-            {sortBusy ? "정렬하는 중…" : `고른 ${sortPick.size}곳 가까운 순으로`}
-          </Text>
-        </Pressable>
+      <View style={[styles.bottomBar, { flexDirection: "column", alignItems: "stretch", gap: 0, paddingTop: 0 }]}>
+        <View style={styles.sortHead}>
+          <Text style={{ fontSize: 16, color: ui.muted }}>{sortPick.size}곳 선택</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: sortBusy }}
+            disabled={sortBusy}
+            onPress={() => setSortPick(sortPick.size ? new Set() : allToSort())}
+            hitSlop={{ left: 16, right: 16 }}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>{sortPick.size ? "전체 해제" : "전체 선택"}</Text>
+          </Pressable>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Pressable accessibilityRole="button" onPress={() => setSortPick(null)} style={styles.sortCancel}>
+            <Text style={{ fontSize: 16, fontWeight: "600", color: ui.ink }}>취소</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: sortPick.size < 2 || sortBusy }}
+            disabled={sortPick.size < 2 || sortBusy}
+            onPress={() => runSort(sortPick)}
+            style={[styles.chatBar, { backgroundColor: ui.ink, borderColor: ui.ink, justifyContent: "center", opacity: sortPick.size < 2 ? 0.4 : 1 }]}
+          >
+            <Text style={{ fontSize: 16, fontWeight: "600", color: "#fff" }}>
+              {sortBusy ? "정렬하는 중…" : sortPick.size < 2 ? "2곳 이상 골라 주세요" : `고른 ${sortPick.size}곳 가까운 순으로`}
+            </Text>
+          </Pressable>
+        </View>
       </View>
     )}
     {!!trip?.days.length && !sortPick && (
@@ -2554,6 +2571,8 @@ const styles = StyleSheet.create({
   },
   // Right above the list it changes: one tap to sort, one to reorder by hand.
   orderRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 },
+  sortHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  sortCancel: { minHeight: 44, borderRadius: radius.control, paddingHorizontal: 18, justifyContent: "center", backgroundColor: ui.subtle },
   nearPill: {
     flexDirection: "row",
     alignItems: "center",

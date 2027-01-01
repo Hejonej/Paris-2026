@@ -1660,6 +1660,22 @@ test("가까운 순 sorts what lies ahead in one tap, keeps meals and evening pl
   assert.deepEqual(names(), ["A", "C", "Lunch", "D", "B", "Wine Bar"]);
   await act(async () => view.store.undoManualEdit("paris"));
   assert.deepEqual(names(), before);
+  // Picking by hand starts with everything ticked: one tap clears it, so only a few need ticking.
+  const ticked = () => view.tree.root.findAll((n) => n.type === "Icon" && n.props.name === "checkbox").length;
+  await act(async () => tapLabel(view, "일정 메뉴 더 보기"));
+  await act(async () => tapText(view, "장소를 골라 가까운 순으로 정렬"));
+  assert.equal(ticked(), 5);
+  await act(async () => tapText(view, "전체 해제"));
+  assert.equal(ticked(), 0);
+  assert.ok(words(view.tree).includes("2곳 이상 골라 주세요"));
+  await act(async () => tapText(view, "전체 선택"));
+  assert.equal(ticked(), 5);
+  await act(async () => tapText(view, "전체 해제"));
+  await act(async () => tapLabel(view, "B 방문 완료"));
+  await act(async () => tapLabel(view, "C 방문 완료"));
+  assert.equal(ticked(), 2);
+  await act(async () => tapText(view, "고른 2곳 가까운 순으로"));
+  assert.deepEqual(names(), ["A", "C", "Lunch", "B", "D", "Wine Bar"]);
   await act(async () => view.tree.unmount());
 });
 
